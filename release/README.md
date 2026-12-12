@@ -72,6 +72,15 @@ the changelog has at least one section.
    - Attach the APK and `changelog.json`.
 6. Deploy the site. The app and site both resolve the new release from GitHub.
 
+## Debug signing key
+
+Debug builds are signed with the committed, public debug key at
+`keystore/debug.keystore`. Its alias, password, SHA-256, and certificate
+fingerprints are documented in [`keystore/README.md`](../keystore/README.md).
+Never use that key for a release. The release keystore and
+`keystore.properties` stay outside the repository and must be backed up before
+uploading a build.
+
 ## v2.0.0 facts
 
 - APK: `Nebula-v2.0.0.apk`

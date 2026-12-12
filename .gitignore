@@ -9,10 +9,14 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# Signing material — never commit these
+# Signing material — never commit release keys or credentials
 keystore.properties
 *.jks
 *.keystore
+
+# The debug key is public by design and committed so debug builds are
+# reproducible. It can sign debug builds only; never use it for a release.
+!keystore/debug.keystore
 
 # Release artifacts
 *.apk

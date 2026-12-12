@@ -232,6 +232,11 @@ platform 37. Or via CLI:
 ./gradlew assembleDebug
 ```
 
+Debug builds are signed with the public debug key committed in
+[`keystore/`](keystore/README.md), so no local keystore setup is needed. Release
+builds use credentials from `keystore.properties` at the repo root; that file
+and the release key are never committed.
+
 Run tests:
 
 ```bash

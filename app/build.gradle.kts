@@ -18,9 +18,13 @@ plugins {
  * When the file is missing the RELEASE BUILD HARD FAILS. That is deliberate:
  * Gradle's default is to emit `app-release-unsigned.apk`, which looks exactly
  * like a release artifact but cannot be installed and is not what was asked
- * for. Failing loudly is the only safe outcome. Debug builds are untouched and
- * keep working with no keystore at all.
+ * for. Failing loudly is the only safe outcome.
+ *
+ * Debug builds use the committed, public debug key in `keystore/`, so every
+ * build has the same signing identity and never depends on a developer's home
+ * folder.
  */
+val debugKeystoreFile = rootProject.file("keystore/debug.keystore")
 val releaseSigningFile = rootProject.file("keystore.properties")
 val releaseSigning = Properties().apply {
     if (releaseSigningFile.exists()) {
@@ -45,6 +49,17 @@ android {
     }
 
     signingConfigs {
+        // Committed debug key. The password is the Android convention and is
+        // intentionally public; this key must never sign a release build.
+        create("debugRepo") {
+            storeFile = debugKeystoreFile
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
         if (hasReleaseSigning) {
             create("release") {
                 // storeFile is resolved against the repo root, so the property may
@@ -62,6 +77,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debugRepo")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
