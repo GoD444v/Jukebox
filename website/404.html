@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Served for missing paths at any depth. This site is a GitHub Pages
+       project site, so every relative asset resolves under /Jukebox/. -->
+  <base href="/Jukebox/">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>404 — Track skipped — Jukebox</title>
+  <meta name="description" content="This page is not in the jukebox. Head back to Jukebox and keep the music playing.">
+  <meta name="theme-color" content="#FFF6E9">
+  <meta name="robots" content="noindex, follow">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23FFF6E9'/%3E%3Ccircle cx='32' cy='33' r='14' fill='%23FF0080' stroke='%23111' stroke-width='3'/%3E%3Cpath d='M9 42c9 7 30 6 44-5' fill='none' stroke='%23111' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --cream: #fff6e9;
+      --paper: #fffbf2;
+      --ink: #111111;
+      --soft: #5d564d;
+      --pink: #ff0080;
+      --yellow: #ffde00;
+      --cyan: #00ffff;
+      --font: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      font-family: var(--font);
+      color: var(--ink);
+      background-color: var(--cream);
+      background-image: radial-gradient(rgba(17, 17, 17, 0.07) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    .wrap {
+      width: min(calc(100% - 40px), 1120px);
+      margin-inline: auto;
+    }
+
+    .topbar {
+      border-bottom: 3px solid var(--ink);
+      background: rgba(255, 246, 233, 0.94);
+    }
+
+    .topbar .wrap {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 70px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1;
+      text-decoration: none;
+      text-transform: uppercase;
+    }
+
+    .brand svg {
+      width: 40px;
+      height: 40px;
+      padding: 7px;
+      background: var(--pink);
+      border: 2px solid var(--ink);
+      border-radius: 11px;
+      box-shadow: 3px 3px 0 var(--ink);
+    }
+
+    .brand .dot {
+      color: var(--pink);
+    }
+
+    .top-code {
+      padding: 5px 10px;
+      border: 2px solid var(--ink);
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      place-items: center;
+      padding: 56px 0 64px;
+      overflow: hidden;
+    }
+
+    .error {
+      position: relative;
+      text-align: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      background: var(--yellow);
+      border: 2px solid var(--ink);
+      border-radius: 999px;
+      box-shadow: 3px 3px 0 var(--ink);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow svg {
+      width: 13px;
+      height: 13px;
+      fill: var(--ink);
+    }
+
+    .code {
+      margin: 24px 0 0;
+      font-size: clamp(7rem, 27vw, 19rem);
+      font-weight: 700;
+      letter-spacing: -0.09em;
+      line-height: 0.78;
+      text-shadow: 8px 8px 0 var(--pink), 16px 16px 0 var(--cyan);
+      animation: drift 7s ease-in-out infinite;
+    }
+
+    h1 {
+      margin: 34px 0 0;
+      font-size: clamp(1.7rem, 4.4vw, 2.8rem);
+      font-weight: 700;
+      letter-spacing: -0.045em;
+      line-height: 1;
+      text-transform: uppercase;
+    }
+
+    .copy {
+      max-width: 48ch;
+      margin: 16px auto 0;
+      color: var(--soft);
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 50px;
+      padding: 0 22px;
+      border: 3px solid var(--ink);
+      border-radius: 10px;
+      box-shadow: 4px 4px 0 var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      line-height: 1;
+      text-decoration: none;
+      text-transform: uppercase;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .btn svg {
+      width: 17px;
+      height: 17px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .btn:hover {
+      transform: translate(-2px, -2px);
+      box-shadow: 6px 6px 0 var(--ink);
+    }
+
+    .btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 2px 2px 0 var(--ink);
+    }
+
+    .btn:focus-visible {
+      outline: 3px solid var(--pink);
+      outline-offset: 3px;
+    }
+
+    .btn--pink {
+      background: var(--pink);
+    }
+
+    .btn--ghost {
+      background: var(--paper);
+    }
+
+    .tip {
+      margin-top: 30px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .tip a {
+      text-decoration-color: var(--pink);
+      text-decoration-thickness: 2px;
+    }
+
+    .star {
+      position: absolute;
+      fill: var(--yellow);
+      stroke: var(--ink);
+      stroke-width: 2;
+      pointer-events: none;
+      animation: twinkle 5s ease-in-out infinite;
+    }
+
+    .star--1 {
+      top: -8px;
+      left: 4%;
+      width: 54px;
+      height: 54px;
+      transform: rotate(-14deg);
+    }
+
+    .star--2 {
+      top: 32%;
+      right: 2%;
+      width: 34px;
+      height: 34px;
+      fill: var(--pink);
+      animation-delay: -2s;
+    }
+
+    .star--3 {
+      bottom: 4%;
+      left: 9%;
+      width: 26px;
+      height: 26px;
+      fill: var(--cyan);
+      animation-delay: -3.5s;
+    }
+
+    .orbit {
+      position: absolute;
+      z-index: -1;
+      top: 42%;
+      left: 50%;
+      width: min(620px, 90vw);
+      height: min(620px, 90vw);
+      border: 2px dashed rgba(17, 17, 17, 0.22);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .orbit::after {
+      content: "";
+      position: absolute;
+      top: 8%;
+      right: 16%;
+      width: 14px;
+      height: 14px;
+      background: var(--cyan);
+      border: 2px solid var(--ink);
+      border-radius: 50%;
+    }
+
+    footer {
+      border-top: 3px solid var(--ink);
+      padding: 22px 0;
+      font-size: 10.5px;
+      line-height: 1.5;
+      color: var(--soft);
+      text-align: center;
+    }
+
+    footer a {
+      color: var(--ink);
+      text-decoration-color: var(--pink);
+    }
+
+    @keyframes drift {
+      0%,
+      100% {
+        transform: translateY(0) rotate(-1deg);
+      }
+      50% {
+        transform: translateY(-12px) rotate(1deg);
+      }
+    }
+
+    @keyframes twinkle {
+      0%,
+      100% {
+        opacity: 0.65;
+        transform: scale(0.94);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.08);
+      }
+    }
+
+    @media (max-width: 600px) {
+      main {
+        padding: 38px 0 48px;
+      }
+
+      .code {
+        text-shadow: 5px 5px 0 var(--pink), 10px 10px 0 var(--cyan);
+      }
+
+      .actions .btn {
+        flex: 1 1 100%;
+      }
+
+      .star--1 {
+        width: 38px;
+        height: 38px;
+      }
+
+      .top-code {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="index.html" aria-label="Jukebox home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>
+        <span>Jukebox<span class="dot">.</span></span>
+      </a>
+      <span class="top-code">Error 404</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <div class="error">
+        <svg class="star star--1" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6v4h4v3h3v6h-3v3h-4v4H9v-4H5v-3H2V9h3V6h4Z"/></svg>
+        <svg class="star star--2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6v4h4v3h3v6h-3v3h-4v4H9v-4H5v-3H2V9h3V6h4Z"/></svg>
+        <svg class="star star--3" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6v4h4v3h3v6h-3v3h-4v4H9v-4H5v-3H2V9h3V6h4Z"/></svg>
+        <div class="orbit" aria-hidden="true"></div>
+
+        <span class="eyebrow">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6v4h4v3h3v6h-3v3h-4v4H9v-4H5v-3H2V9h3V6h4Z"/></svg>
+          Needle skip
+        </span>
+
+        <p class="code" aria-hidden="true">404</p>
+        <h1>This track skipped.</h1>
+        <p class="copy">This page was renamed, moved, or never made it into the queue. The music is still playing — head back to the landing page and pick another track.</p>
+
+        <div class="actions">
+          <a class="btn btn--pink" href="index.html">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4"/><path d="m10 18-6-6 6-6"/></svg>
+            Back to Jukebox
+          </a>
+          <a class="btn btn--ghost" href="index.html#download">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            Download the app
+          </a>
+        </div>
+
+        <p class="tip">Followed a broken link? <a href="https://github.com/GoD444v/Jukebox/issues" target="_blank" rel="noopener">Tell us on GitHub</a>.</p>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">© 2026 Jukebox · Independent client, not affiliated with YouTube or Google.</div>
+  </footer>
+</body>
+</html>

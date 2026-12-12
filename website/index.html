@@ -1,0 +1,1517 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Jukebox — Free, Open-Source YouTube Music Client for Android</title>
+  <meta name="description" content="Jukebox is a free, open-source YouTube Music client for Android with word-timed lyrics, offline downloads, a studio equalizer, Listen Together, and zero ads inside the app.">
+  <meta name="theme-color" content="#FFF6E9">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="index, follow">
+  <meta name="application-name" content="Jukebox">
+  <meta name="apple-mobile-web-app-title" content="Jukebox">
+
+  <link rel="canonical" href="https://god444v.github.io/Jukebox/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Jukebox">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://god444v.github.io/Jukebox/">
+  <meta property="og:title" content="Jukebox — Free, Open-Source YouTube Music Client for Android">
+  <meta property="og:description" content="Jukebox is a free, open-source YouTube Music client for Android with word-timed lyrics, offline downloads, a studio equalizer, Listen Together, and zero ads inside the app.">
+  <meta property="og:image" content="https://god444v.github.io/Jukebox/assets/brand/og-image.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="Jukebox app icon and wordmark on a cream neo-brutalist background">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Jukebox — Free, Open-Source YouTube Music Client for Android">
+  <meta name="twitter:description" content="Jukebox is a free, open-source YouTube Music client for Android with word-timed lyrics, offline downloads, a studio equalizer, Listen Together, and zero ads inside the app.">
+  <meta name="twitter:image" content="https://god444v.github.io/Jukebox/assets/brand/og-image.jpg">
+  <meta name="twitter:image:alt" content="Jukebox app icon and wordmark on a cream neo-brutalist background">
+
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="assets/brand/icon-32.png" sizes="32x32">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="preload" href="assets/fonts/space-grotesk-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/caveat-subset.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/crafted.css">
+
+  <script>document.documentElement.classList.add("js");</script>
+  <script>
+  (function () {
+    var root = document.documentElement;
+    // App arrivals (?download=1) must never paint the intro, even for one
+    // frame before main.js resolves the funnel.
+    if (/(?:\?|&)download=1(?:&|$)/.test(window.location.search) || window.location.hash === "#download") return;
+    try {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      var replay = /[?&]intro=1(?:&|$)/.test(window.location.search);
+      if (!replay && sessionStorage.getItem("jukebox-tuned-in")) return;
+      sessionStorage.setItem("jukebox-tuned-in", "1");
+      root.classList.add("intro-pending");
+      function finish() {
+        root.classList.remove("intro-pending");
+        root.classList.add("intro-done");
+      }
+      window.setTimeout(finish, 3400);
+      window.addEventListener("pointerdown", finish, { once: true, passive: true });
+      window.addEventListener("keydown", finish, { once: true });
+    } catch (error) { /* Storage can be unavailable; the page still works. */ }
+  })();
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "MobileApplication",
+    "name": "Jukebox",
+    "operatingSystem": "Android 7.0+",
+    "applicationCategory": "MultimediaApplication",
+    "applicationSubCategory": "Music player",
+    "description": "A free, open-source YouTube Music client for Android with word-timed lyrics, offline downloads, a studio equalizer, and Listen Together.",
+    "softwareVersion": "2.0.0",
+    "fileSize": "82MB",
+    "inLanguage": "en",
+    "isAccessibleForFree": true,
+    "softwareRequirements": "Android 7.0 or later",
+    "downloadUrl": "https://github.com/GoD444v/Jukebox/releases/latest",
+    "codeRepository": "https://github.com/GoD444v/Jukebox",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Organization",
+      "name": "Jukebox contributors",
+      "url": "https://github.com/GoD444v/Jukebox"
+    }
+  }
+  </script>
+
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is Jukebox really free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Jukebox is free to download and use. There is no subscription, no “pro” tier, and no advertising inside the app. The source is licensed under GPL-3.0, so you can inspect it, build it, and share it under the same terms. The ads on this website are how the domain, builds, and late-night bug fixes get paid for. The app stays clean."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Jukebox a YouTube Music client?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Jukebox is an independent, third-party client for YouTube Music. It is not affiliated with, endorsed by, or sponsored by YouTube or Google. Jukebox does not host or distribute any audio. Playback and metadata come from YouTube Music. Use the app only with content you have the right to access in your region, and respect the service's terms."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What Android version do I need?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Android 7.0 (Nougat) or newer. The current release is about 82 MB, so leave a little room for downloads and artwork."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it work offline?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, for music you have downloaded and for local files already on your phone. Search, streaming, and fetching fresh lyrics need an internet connection. Downloads can be set to Wi-Fi only, and whole playlists can be queued at once."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Why is there a 30-second download timer?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The timer gives an ad a chance to load, and those ads cover hosting and build costs. You will never see an ad inside the app. The APK itself is served straight from GitHub Releases, and the security page lists its checksum."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is it safe to install?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Jukebox is open source and releases are published through GitHub Releases. Every release publishes a SHA-256 checksum and its signing certificate so you can verify what you install. The current v2.0.0 build is debug-signed; the next build uses a release key. Check both on the security page before installing. You can also read every line, check the commit history, or build the APK yourself with Android Studio. No one can promise an app is risk-free, but with Jukebox you do not have to take our word for it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Why does the APK still say Nebula?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The current v2.0.0 APK was built before the Jukebox rename, so the file and the installed app still carry the old name. It is the same app. The next build uses the Jukebox name and the jukebox.music application ID. That build will also use a new release signing key, because the debug key used for v2.0.0 was not backed up. Android will not update the old install in place; the new package installs alongside it. Back up your playlists and settings, then uninstall the old app before installing the new build. The trust center explains the signing change in detail."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I play music already on my phone?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. The local library scans your device and organises songs by album, artist, folder, and album artist. You can sort, search, shuffle, and mix local tracks with downloads and streaming in the queue."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How can I help?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Star the GitHub repo, share Jukebox with someone who misses owning their music, or open an issue with a clear reproduction and logs. Code contributions are welcome too — it is GPL-3.0 and built with Kotlin and Jetpack Compose."
+      }
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="intro" data-intro aria-hidden="true">
+    <div class="intro__inner">
+      <div class="intro__mark">
+        <svg class="intro__jukebox" viewBox="16 0 280 250" focusable="false">
+          <defs>
+            <linearGradient id="jbFront" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#b57d4a"/>
+              <stop offset="1" stop-color="#8a5a32"/>
+            </linearGradient>
+            <linearGradient id="jbSide" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#7a4e2c"/>
+              <stop offset="1" stop-color="#54321b"/>
+            </linearGradient>
+            <linearGradient id="jbSlot" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#0a090c"/>
+              <stop offset="1" stop-color="#2b252b"/>
+            </linearGradient>
+            <pattern id="jbPlanks" width="80" height="28" patternUnits="userSpaceOnUse">
+              <path d="M0 27.5H80" stroke="#3d2414" stroke-opacity=".28" stroke-width="1.5"/>
+              <path d="M40 0V28" stroke="#3d2414" stroke-opacity=".18" stroke-width="1.5"/>
+            </pattern>
+            <pattern id="jbCarve" width="24" height="24" patternUnits="userSpaceOnUse">
+              <rect x="1" y="1" width="10" height="10" fill="#6f4526" stroke="#2a1a12" stroke-width="1.5"/>
+              <rect x="13" y="13" width="10" height="10" fill="#6f4526" stroke="#2a1a12" stroke-width="1.5"/>
+            </pattern>
+            <pattern id="jbPixel" width="12" height="12" patternUnits="userSpaceOnUse">
+              <rect x="1" y="1" width="4" height="4" fill="#3d2414" opacity=".5"/>
+              <rect x="7" y="7" width="4" height="4" fill="#3d2414" opacity=".34"/>
+            </pattern>
+          </defs>
+
+          <ellipse cx="154" cy="238" rx="112" ry="9" fill="#111" opacity=".12"/>
+
+          <polygon points="220,90 252,58 252,198 220,230" fill="url(#jbSide)" stroke="#111" stroke-width="4"/>
+          <polygon points="220,90 252,58 252,198 220,230" fill="url(#jbPixel)" opacity=".55"/>
+          <path d="M228 84v106M240 72v106" stroke="#3d2414" stroke-width="2" opacity=".45"/>
+          <polygon points="226,94 246,74 246,192 226,212" fill="none" stroke="#2f2a2e" stroke-width="5"/>
+
+          <polygon points="60,90 92,58 252,58 220,90" fill="#3b3438" stroke="#111" stroke-width="4"/>
+          <polygon points="70,86 97,63 243,63 215,86" fill="#4b4348"/>
+
+          <polygon points="100,84 214,84 229,66 115,66" fill="url(#jbSlot)" stroke="#111" stroke-width="2"/>
+          <polygon points="115,66 229,66 226,69 118,69" fill="#4b4348"/>
+          <ellipse class="jb-glow" cx="157" cy="79" rx="48" ry="9" fill="#ff0080" opacity="0"/>
+
+          <g class="jb-disc">
+            <g fill="#111">
+              <rect x="129" y="67" width="56" height="4"/>
+              <rect x="113" y="71" width="88" height="4"/>
+              <rect x="109" y="75" width="96" height="4"/>
+              <rect x="109" y="79" width="96" height="4"/>
+              <rect x="113" y="83" width="88" height="4"/>
+              <rect x="129" y="87" width="56" height="4"/>
+            </g>
+            <g fill="#8d8d8d">
+              <rect x="133" y="69" width="48" height="4"/>
+              <rect x="117" y="73" width="80" height="4"/>
+              <rect x="113" y="77" width="88" height="4"/>
+              <rect x="117" y="81" width="80" height="4"/>
+              <rect x="133" y="85" width="48" height="4"/>
+            </g>
+            <g fill="#707070">
+              <rect x="137" y="71" width="40" height="4"/>
+              <rect x="121" y="75" width="16" height="4"/>
+              <rect x="177" y="75" width="16" height="4"/>
+              <rect x="117" y="79" width="8" height="4"/>
+              <rect x="189" y="79" width="8" height="4"/>
+            </g>
+            <g fill="#b9b9b9">
+              <rect x="121" y="73" width="8" height="4"/>
+              <rect x="113" y="77" width="8" height="4"/>
+              <rect x="149" y="69" width="16" height="4"/>
+            </g>
+            <g fill="#1a1117">
+              <rect x="141" y="73" width="32" height="4"/>
+              <rect x="137" y="77" width="40" height="4"/>
+              <rect x="141" y="81" width="32" height="4"/>
+            </g>
+            <g fill="#ff2d6f">
+              <rect x="145" y="75" width="24" height="4"/>
+              <rect x="141" y="79" width="32" height="4"/>
+            </g>
+            <rect x="155" y="77" width="4" height="4" fill="#111"/>
+          </g>
+
+          <polygon points="100,84 214,84 220,90 94,90" fill="#3b3438" stroke="#111" stroke-width="2"/>
+          <path d="M100 84.5h114" stroke="#6a6068" stroke-width="1.5" opacity=".6"/>
+
+          <rect x="60" y="90" width="160" height="140" fill="url(#jbFront)" stroke="#111" stroke-width="4"/>
+          <rect x="60" y="90" width="160" height="140" fill="url(#jbPlanks)"/>
+          <rect x="60" y="90" width="160" height="140" fill="url(#jbPixel)" opacity=".55"/>
+          <rect x="66" y="96" width="148" height="128" fill="none" stroke="#2f2a2e" stroke-width="5"/>
+
+          <rect x="80" y="150" width="120" height="56" fill="url(#jbCarve)" stroke="#2a1a12" stroke-width="2"/>
+
+          <rect x="88" y="114" width="104" height="26" rx="2" fill="#fff6e9" stroke="#111" stroke-width="3"/>
+          <text x="140" y="132" text-anchor="middle" font-family="monospace" font-size="10" font-weight="700" letter-spacing="2.4" fill="#111">SIDE A</text>
+
+          <g fill="#fff6e9" stroke="#111" stroke-width="2">
+            <rect x="70" y="100" width="6" height="6"/>
+            <rect x="204" y="100" width="6" height="6"/>
+            <rect x="70" y="214" width="6" height="6"/>
+            <rect x="204" y="214" width="6" height="6"/>
+          </g>
+
+          <rect x="186" y="218" width="8" height="8" fill="#00ffff" stroke="#111" stroke-width="2"/>
+
+          <g class="jb-notes">
+            <text class="jb-note jb-note--1" x="82" y="52">♪</text>
+            <text class="jb-note jb-note--2" x="214" y="40">♫</text>
+            <text class="jb-note jb-note--3" x="202" y="80">♪</text>
+          </g>
+        </svg>
+      </div>
+      <span class="intro__word">Jukebox<span class="brand__dot">.</span></span>
+    </div>
+  </div>
+
+  <!-- Inline icon sprite. Stroke icons inherit currentColor; filled icons are marked. -->
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
+    <symbol id="i-star" viewBox="0 0 24 24">
+      <path d="m12 3 2.7 5.7 6.3.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.3-.9Z"/>
+    </symbol>
+    <symbol id="i-pixel-star" viewBox="0 0 24 24">
+      <path d="M9 2h6v4h4v3h3v6h-3v3h-4v4H9v-4H5v-3H2V9h3V6h4Z"/>
+    </symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24">
+      <path d="M4.5 14.5C3 9.5 9.5 3.5 15.5 4.6c5 1 6.4 7.4 2.2 11.3-4.1 3.8-11.2 3.2-13.7-1.1-1.8-3.1.1-7 3.5-8.8"/>
+      <circle cx="17.8" cy="7.2" r="1.4"/>
+    </symbol>
+    <symbol id="i-planet" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="6.2"/>
+      <path d="M2.8 15.4c-1.7 1.6 3.2 3.5 8.1 3.2 6.3-.4 11.7-3.7 10.5-5.8-.7-1.2-3.2-1.4-6.2-.9"/>
+      <circle cx="10" cy="10" r="1" fill="currentColor" stroke="none"/>
+      <path d="M14 14.6c.8.1 1.3.6 1.5 1.3"/>
+    </symbol>
+    <symbol id="i-comet" viewBox="0 0 24 24">
+      <path d="M8.5 15.5C11.5 10.8 15.8 7 21 5.2c-1.2 5-4.5 9.4-9.2 12"/>
+      <path d="M6.7 17.2c-1.7.8-3 2.1-3.8 3.9 1.9-.4 3.4-1.1 4.7-2.3"/>
+      <circle cx="17.2" cy="8.7" r="1.7"/>
+    </symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24">
+      <path d="M13.6 2.2 5.4 13.3h5.2L8.9 21.8l8.5-11.6h-5.3l1.5-8Z"/>
+    </symbol>
+    <symbol id="i-smiley" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.8"/>
+      <path d="M7.8 14.2c1 2 2.5 3 4.4 3 1.8 0 3.3-1 4.2-2.9"/>
+      <circle cx="9" cy="9.6" r=".9" fill="currentColor" stroke="none"/>
+      <circle cx="15" cy="9.6" r=".9" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-cassette" viewBox="0 0 24 24">
+      <rect x="3.2" y="6.5" width="17.6" height="12" rx="2.2"/>
+      <circle cx="8.4" cy="13" r="2.2"/>
+      <circle cx="15.6" cy="13" r="2.2"/>
+      <path d="M8 18.5v-2.2h8v2.2"/>
+      <path d="m5.8 6.5 1-2h10.4l1 2"/>
+    </symbol>
+    <symbol id="i-disc" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M12 3a9 9 0 0 1 8.5 6M21 12a9 9 0 0 1-6 8.5M3 12a9 9 0 0 1 6-8.5"/>
+    </symbol>
+    <symbol id="i-block" viewBox="0 0 24 24">
+      <path d="m12 2 9 5v10l-9 5-9-5V7Z"/>
+      <path d="m3 7 9 5 9-5M12 12v10"/>
+    </symbol>
+    <symbol id="i-jukebox" viewBox="0 0 24 24">
+      <path d="M4 21V9l4-6h8l4 6v12"/>
+      <path d="M4 21h16M6 9h12M8 13h8v5H8Z"/>
+      <circle cx="12" cy="15.5" r="1.5"/>
+    </symbol>
+    <symbol id="i-radio" viewBox="0 0 24 24">
+      <path d="m12 21.5-4-12h8l-4 12Z"/>
+      <path d="m8.2 9.5-2.4-3.2M15.8 9.5l2.4-3.2"/>
+      <path d="M5.6 6.2c3.6-3 9.2-3 12.8 0"/>
+      <path d="M3.2 3.4c5.1-4.2 12.5-4.2 17.6 0"/>
+      <path d="M9.2 21.5h5.6"/>
+    </symbol>
+    <symbol id="i-note" viewBox="0 0 24 24">
+      <path d="M9.5 17.2V5.8l8-1.8v11.2"/>
+      <ellipse cx="7" cy="18" rx="2.6" ry="2.1" transform="rotate(-12 7 18)"/>
+      <ellipse cx="15" cy="15.8" rx="2.6" ry="2.1" transform="rotate(-12 15 15.8)"/>
+    </symbol>
+    <symbol id="i-headphones" viewBox="0 0 24 24">
+      <path d="M3.8 14.2v-2a8.2 8.2 0 0 1 16.4 0v2"/>
+      <rect x="2.8" y="13" width="4.2" height="7.2" rx="2.1"/>
+      <rect x="17" y="13" width="4.2" height="7.2" rx="2.1"/>
+    </symbol>
+    <symbol id="i-squiggle" viewBox="0 0 24 24">
+      <path d="M2.5 16.5c3.5-.5 3.8-7.5 7.4-7.8 3.4-.3 3.2 5.2 6.3 5.2 2 0 3.4-1.4 5.3-3.4"/>
+      <path d="m17.6 9.3 4.2 1.1-2.3 3.6"/>
+    </symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24">
+      <path d="M3.2 3.5h7.1l10 10-6.8 6.8-10-10V3.5Z"/>
+      <circle cx="7.8" cy="7.8" r="1.4"/>
+      <path d="m12.5 8.5 4 4"/>
+    </symbol>
+    <symbol id="i-parcel" viewBox="0 0 24 24">
+      <path d="m12 2.8 8 4.1v9.4l-8 4.9-8-4.9V6.9Z"/>
+      <path d="m4 6.9 8 4.5 8-4.5M12 11.4v9.8"/>
+      <path d="m8.2 4.9 8 4.3"/>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <path d="M8 5v14M16 5v14"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>
+    </symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24">
+      <path d="M4 12h16"/><path d="m14 6 6 6-6 6"/>
+    </symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24">
+      <path d="M20 12H4"/><path d="m10 18-6-6 6-6"/>
+    </symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24">
+      <path d="M12 20V4"/><path d="m6 10 6-6 6 6"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="m5 12 5 5L20 7"/>
+    </symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>
+    </symbol>
+    <symbol id="i-lyrics" viewBox="0 0 24 24">
+      <path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>
+    </symbol>
+    <symbol id="i-eq" viewBox="0 0 24 24">
+      <path d="M6 4v16M6 9H3M6 15h3"/><path d="M12 4v16M12 7H9M12 13h3"/><path d="M18 4v16M18 9h-3M18 15h3"/>
+    </symbol>
+    <symbol id="i-cloud-download" viewBox="0 0 24 24">
+      <path d="M7 18a4 4 0 0 1-.9-7.9A5.5 5.5 0 0 1 17 9a3.5 3.5 0 0 1 1 6.9"/><path d="M12 12v7"/><path d="m9 16 3 3 3-3"/>
+    </symbol>
+    <symbol id="i-users" viewBox="0 0 24 24">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+    </symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>
+    </symbol>
+    <symbol id="i-code" viewBox="0 0 24 24">
+      <path d="m8 8-5 4 5 4"/><path d="m16 8 5 4-5 4"/><path d="M14 4 10 20"/>
+    </symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24">
+      <path d="M12 3 4.5 6v6c0 4.5 3.2 7.5 7.5 9 4.3-1.5 7.5-4.5 7.5-9V6Z"/><path d="m9 12 2 2 4-4"/>
+    </symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24">
+      <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>
+    </symbol>
+    <symbol id="i-share" viewBox="0 0 24 24">
+      <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4"/><path d="m8.6 13.5 6.8 4"/>
+    </symbol>
+    <symbol id="i-external" viewBox="0 0 24 24">
+      <path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="i-close" viewBox="0 0 24 24">
+      <path d="m6 6 12 12M18 6 6 18"/>
+    </symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24">
+      <path d="M4 7h16M4 12h16M4 17h16"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <path d="m8 5 11 7-11 7Z"/>
+    </symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24">
+      <path d="M3 7h3l4 10h4"/><path d="M3 17h3l4-10h4"/><path d="m14 4 3 3-3 3"/><path d="m14 14 3 3-3 3"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>
+    </symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24">
+      <rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>
+    </symbol>
+    <symbol id="i-github" viewBox="0 0 24 24">
+      <path d="M12 .5C5.73.5.99 5.24.99 11.5c0 4.86 3.15 8.98 7.52 10.44.55.1.75-.24.75-.53v-1.85c-3.06.67-3.7-1.48-3.7-1.48-.5-1.27-1.22-1.61-1.22-1.61-.99-.68.08-.67.08-.67 1.1.08 1.68 1.13 1.68 1.13.98 1.68 2.57 1.2 3.2.92.1-.71.38-1.2.69-1.47-2.44-.28-5.01-1.22-5.01-5.43 0-1.2.43-2.18 1.13-2.95-.11-.28-.49-1.4.11-2.91 0 0 .92-.29 3.01 1.12a10.5 10.5 0 0 1 5.48 0c2.09-1.41 3.01-1.12 3.01-1.12.6 1.51.22 2.63.11 2.91.7.77 1.13 1.75 1.13 2.95 0 4.22-2.58 5.15-5.03 5.42.39.34.74 1 .74 2.02v3c0 .29.2.64.76.53a10.52 10.52 0 0 0 7.51-10.44C23.01 5.24 18.27.5 12 .5Z"/>
+    </symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Jukebox home">
+        <img src="assets/brand/icon-180.png" width="42" height="42" alt="">
+        <span>Jukebox<span class="brand__dot">.</span></span>
+      </a>
+
+      <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+        <a class="nav-link" href="#screens">Screens</a>
+        <a class="nav-link" href="#features">Features</a>
+        <a class="nav-link" href="#together">Together</a>
+        <a class="nav-link" href="#faq">FAQ</a>
+        <a class="nav-link" href="security.html">Security</a>
+        <a class="btn btn--yellow btn--sm nav-download" href="https://github.com/GoD444v/Jukebox/releases/latest" data-download>
+          <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+          Download APK
+        </a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="icon-link" href="https://github.com/GoD444v/Jukebox" target="_blank" rel="noopener" aria-label="Jukebox on GitHub">
+          <svg class="icon icon--fill" aria-hidden="true"><use href="#i-github"/></svg>
+        </a>
+        <a class="btn btn--pink btn--sm" href="https://github.com/GoD444v/Jukebox/releases/latest" data-download>
+          <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+          Download
+        </a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" data-nav-toggle>
+          <svg class="icon nav-toggle__open" aria-hidden="true"><use href="#i-menu"/></svg>
+          <svg class="icon nav-toggle__close" aria-hidden="true"><use href="#i-close"/></svg>
+          <span class="visually-hidden">Menu</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <noscript>
+    <style>
+      @media (max-width: 920px) {
+        .nav-toggle { display: none !important; }
+        .nojs-nav {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 2px;
+          padding: 6px 18px;
+          background: var(--cream);
+          border-bottom: 2px solid var(--ink);
+        }
+        .nojs-nav a {
+          display: inline-flex;
+          align-items: center;
+          flex: 0 0 auto;
+          min-height: 40px;
+          padding: 0 5px;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+          text-underline-offset: 4px;
+        }
+      }
+      @media (min-width: 921px) {
+        .nojs-nav { display: none; }
+      }
+    </style>
+    <nav class="nojs-nav" aria-label="Sections">
+      <a href="#screens">Screens</a>
+      <a href="#features">Features</a>
+      <a href="#together">Together</a>
+      <a href="#download">Download</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </noscript>
+
+  <div class="scroll-progress" aria-hidden="true"><span data-scroll-progress></span></div>
+  <div class="scroll-journey" aria-hidden="true">
+    <svg viewBox="0 0 44 900" preserveAspectRatio="none" focusable="false">
+      <path class="scroll-journey__line" data-scroll-orbit pathLength="1" d="M24 6c-11 78 9 132 1 212s-13 138-3 218 15 158 3 228-7 142 4 228"/>
+      <circle class="scroll-journey__waypoint" cx="24" cy="220" r="2.6"/>
+      <circle class="scroll-journey__waypoint" cx="21" cy="436" r="2"/>
+      <circle class="scroll-journey__waypoint" cx="25" cy="654" r="3"/>
+      <circle class="scroll-journey__dot" data-scroll-dot cx="24" cy="6" r="4.5"/>
+    </svg>
+  </div>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-sky" aria-hidden="true">
+        <div class="hero-sky__stars hero-sky__stars--far" data-parallax="0.012"></div>
+        <div class="hero-sky__stars hero-sky__stars--near" data-parallax="0.026"></div>
+        <div class="hero-sky__wash hero-sky__wash--pink" data-parallax="0.018"></div>
+        <div class="hero-sky__wash hero-sky__wash--cyan" data-parallax="0.034"></div>
+        <svg class="hero-sky__star hero-sky__star--1" viewBox="0 0 24 24" data-parallax="0.045" focusable="false"><use href="#i-pixel-star"/></svg>
+        <svg class="hero-sky__star hero-sky__star--2" viewBox="0 0 24 24" data-parallax="0.06" focusable="false"><use href="#i-pixel-star"/></svg>
+        <svg class="hero-sky__star hero-sky__star--3" viewBox="0 0 24 24" data-parallax="0.038" focusable="false"><use href="#i-pixel-star"/></svg>
+        <span class="hero-sky__block hero-sky__block--1" data-parallax="0.04"></span>
+        <span class="hero-sky__block hero-sky__block--2" data-parallax="0.055"></span>
+        <span class="hero-sky__block hero-sky__block--3" data-parallax="0.03"></span>
+        <span class="hero-sky__shoot"></span>
+        <svg class="hero-sky__terrain" viewBox="0 0 1440 220" preserveAspectRatio="none" focusable="false">
+          <path class="hero-sky__hill hero-sky__hill--far" d="M0 158h120v-14h120v-18h120v-10h120v-20h120v-16h120v20h120v18h120v-14h120v-22h120v16h120v20h120v-14h120V220H0Z"/>
+          <path class="hero-sky__hill hero-sky__hill--near" d="M0 190h96v-16h120v-12h120v-20h120v14h120v18h120v-22h120v-10h120v20h120v16h120v-14h144V220H0Z"/>
+        </svg>
+      </div>
+
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <span class="eyebrow"><span class="dot" aria-hidden="true"></span> Free · Open source · Android</span>
+          <h1 id="hero-title">
+            <span class="line"><span class="line__in">Your music.</span></span>
+            <span class="line"><span class="line__in">One tap</span></span>
+            <span class="line"><span class="line__in"><span class="hl-pink">away.</span></span></span>
+          </h1>
+          <p class="hero-sub">Jukebox is a free, open-source YouTube Music client for Android. Word-timed lyrics, offline downloads, a real equalizer — and <strong>zero ads inside the app.</strong></p>
+
+          <div class="hero-actions">
+            <span class="hero-hand" aria-hidden="true">this way <svg class="doodle" aria-hidden="true"><use href="#i-squiggle"/></svg></span>
+            <a class="btn btn--pink" href="https://github.com/GoD444v/Jukebox/releases/latest" data-download>
+              <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+              Download APK
+            </a>
+            <a class="btn btn--ghost" href="https://github.com/GoD444v/Jukebox" target="_blank" rel="noopener">
+              <svg class="icon icon--fill" aria-hidden="true"><use href="#i-github"/></svg>
+              View source
+            </a>
+          </div>
+
+          <ul class="hero-meta">
+            <li><svg class="doodle" aria-hidden="true"><use href="#i-tag"/></svg> <span data-release-version>v2.0.0</span></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-cloud-download"/></svg> <span data-release-size>82 MB</span> APK</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg> Android 7.0+</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> GPL-3.0</li>
+          </ul>
+          <p class="hero-note">No sign-up. No subscription. No nonsense.</p>
+        </div>
+
+        <div class="hero-art">
+          <div class="hero-blob" aria-hidden="true"></div>
+
+          <svg class="hero-orbit-doodle" viewBox="0 0 560 560" aria-hidden="true" focusable="false" data-parallax="0.035">
+            <circle class="orbit-line" cx="280" cy="280" r="250"/>
+            <circle class="orbit-line" cx="280" cy="280" r="210"/>
+            <circle class="orbit-line orbit-line--solid" cx="280" cy="280" r="170"/>
+            <circle class="orbit-comet" cx="280" cy="30" r="4.5"/>
+          </svg>
+          <svg class="hero-doodle hero-doodle--disc" aria-hidden="true" focusable="false" data-parallax="0.07"><use href="#i-disc"/></svg>
+
+          <div class="hero-phone-wrap">
+            <a class="hero-phone" href="#screens" data-phone-cycle aria-label="Preview Jukebox screens. Showing the player.">
+              <span class="hero-phone__screen">
+                <img class="is-active" src="assets/screenshots/player.jpg" width="362" height="808" alt="" fetchpriority="high" decoding="async" data-phone-screen="player">
+                <img src="assets/screenshots/home.jpg" width="542" height="1200" alt="" loading="lazy" decoding="async" data-phone-screen="home">
+                <img src="assets/screenshots/lyrics.jpg" width="534" height="1200" alt="" loading="lazy" decoding="async" data-phone-screen="lyrics">
+              </span>
+            </a>
+            <span class="hero-phone-dots" aria-hidden="true"><i class="is-active"></i><i></i><i></i></span>
+            <span class="hero-phone-hint" aria-hidden="true">tap to flip</span>
+
+            <span class="hero-handmade" aria-hidden="true">
+              <svg class="doodle" aria-hidden="true"><use href="#i-disc"/></svg>
+              <span class="hand">block-built</span>
+            </span>
+          </div>
+
+          <span class="sticker sticker--yellow" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> No ads in app</span>
+          <span class="sticker sticker--cyan" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-lyrics"/></svg> Word-timed lyrics</span>
+
+          <div class="hero-nowplaying" aria-hidden="true">
+            <div class="hero-nowplaying__bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <div>
+              <small>Now playing</small>
+              <strong>Golden Brown · The Stranglers</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <a class="hero-scroll" href="#flight">
+        <span class="hero-scroll__word">Scroll to spin</span>
+        <span class="hero-scroll__rail" aria-hidden="true"><span class="hero-scroll__dot"></span></span>
+      </a>
+    </section>
+
+    <div class="ad-wrap">
+      <div class="ad-slot" data-ad-slot="top">
+        <span class="ad-label">Advertisement</span>
+        <div class="ad-body"></div>
+      </div>
+    </div>
+
+    <div class="marquee-shell">
+      <div class="marquee" data-marquee>
+        <span class="marquee__label">In the app</span>
+        <div class="marquee__viewport" aria-hidden="true">
+          <div class="marquee__track" data-marquee-track>
+            <div class="marquee__group">
+              <span class="marquee__item">Word-timed lyrics <svg class="doodle"><use href="#i-note"/></svg></span>
+              <span class="marquee__item">Offline downloads <svg class="doodle"><use href="#i-cassette"/></svg></span>
+              <span class="marquee__item">Studio equalizer <svg class="doodle"><use href="#i-bolt"/></svg></span>
+              <span class="marquee__item">Listen together <svg class="doodle"><use href="#i-headphones"/></svg></span>
+              <span class="marquee__item">Local library <svg class="doodle"><use href="#i-disc"/></svg></span>
+              <span class="marquee__item">Crossfade <svg class="doodle"><use href="#i-block"/></svg></span>
+              <span class="marquee__item">Open source <svg class="doodle"><use href="#i-jukebox"/></svg></span>
+              <span class="marquee__item">No ads in the app <svg class="doodle"><use href="#i-smiley"/></svg></span>
+            </div>
+            <div class="marquee__group" aria-hidden="true">
+              <span class="marquee__item">Word-timed lyrics <svg class="doodle"><use href="#i-note"/></svg></span>
+              <span class="marquee__item">Offline downloads <svg class="doodle"><use href="#i-cassette"/></svg></span>
+              <span class="marquee__item">Studio equalizer <svg class="doodle"><use href="#i-bolt"/></svg></span>
+              <span class="marquee__item">Listen together <svg class="doodle"><use href="#i-headphones"/></svg></span>
+              <span class="marquee__item">Local library <svg class="doodle"><use href="#i-disc"/></svg></span>
+              <span class="marquee__item">Crossfade <svg class="doodle"><use href="#i-block"/></svg></span>
+              <span class="marquee__item">Open source <svg class="doodle"><use href="#i-jukebox"/></svg></span>
+              <span class="marquee__item">No ads in the app <svg class="doodle"><use href="#i-smiley"/></svg></span>
+            </div>
+          </div>
+        </div>
+        <button class="marquee-toggle" type="button" data-marquee-toggle aria-pressed="false" aria-label="Pause scrolling text">
+          <svg class="icon marquee-toggle__pause" aria-hidden="true"><use href="#i-pause"/></svg>
+          <svg class="icon marquee-toggle__play" aria-hidden="true"><use href="#i-play"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <section class="flight" id="flight" aria-labelledby="flight-title" data-flight>
+      <div class="flight__pin">
+        <div class="flight__sky" aria-hidden="true">
+          <div class="flight__stars flight__stars--far"></div>
+          <div class="flight__stars flight__stars--near"></div>
+          <div class="flight__wash flight__wash--pink"></div>
+          <div class="flight__wash flight__wash--cyan"></div>
+          <div class="flight__record">
+            <span class="flight__record-label"><b>Jukebox</b><span>33⅓ RPM</span></span>
+            <span class="flight__record-hole"></span>
+          </div>
+          <div class="flight__horizon"></div>
+        </div>
+
+        <div class="container flight__grid">
+          <div class="flight__copy">
+            <span class="kicker kicker--light"><span class="kicker__num" aria-hidden="true">00</span><span class="kicker__slash" aria-hidden="true">/</span> The jukebox <svg class="doodle kicker__doodle" aria-hidden="true"><use href="#i-disc"/></svg></span>
+            <h2 class="h2" id="flight-title">A whole music room, <span class="scribble">one tap away.</span></h2>
+            <p class="flight__lede">No coins. No closing time. No browser in a trench coat. Just a player that opens fast, plays loud, and keeps your music yours.</p>
+
+            <ol class="flight__steps" aria-label="The Jukebox listening sequence">
+              <li class="flight-step is-active" data-flight-step="0">
+                <span class="flight-step__tag"><span aria-hidden="true">01</span> · Drop</span>
+                <h3>Open the app. Your library is already spinning.</h3>
+                <p>Speed dial, quick picks, and your queue are waiting. No setup wizard, no account, no detour.</p>
+              </li>
+              <li class="flight-step" data-flight-step="1">
+                <span class="flight-step__tag"><span aria-hidden="true">02</span> · Spin</span>
+                <h3>Stay in the song, not the settings.</h3>
+                <p>Word-timed lyrics, a full equalizer, crossfade, and chunky controls that work in the dark.</p>
+              </li>
+              <li class="flight-step" data-flight-step="2">
+                <span class="flight-step__tag"><span aria-hidden="true">03</span> · Pocket</span>
+                <h3>Take the whole jukebox offline.</h3>
+                <p>Download songs, albums, or playlists over Wi-Fi and keep listening when the signal drops.</p>
+              </li>
+            </ol>
+
+            <div class="flight__readout" aria-hidden="true">
+              <span class="flight__readout-label">RPM</span>
+              <span class="flight__readout-value"><b data-flight-alt>00</b> rpm</span>
+              <span class="flight__readout-route" data-flight-route>Drop</span>
+            </div>
+
+            <div class="flight__track" aria-hidden="true"><span class="flight__track-fill"></span></div>
+            <div class="flight__stops" aria-hidden="true">
+              <span>Drop</span><span>Spin</span><span>Pocket</span>
+            </div>
+
+            <a class="btn btn--yellow btn--sm flight__cta" href="#screens">
+              See the screens
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+            </a>
+          </div>
+
+          <div class="flight__visual" aria-hidden="true">
+            <svg class="flight__path" viewBox="0 0 600 620" preserveAspectRatio="none" focusable="false">
+              <path d="M62 512h74v-56h68v-74h74v-58h70v-86h78v-54h74v-64h64"/>
+            </svg>
+            <div class="flight__ring flight__ring--outer"></div>
+            <div class="flight__ring flight__ring--inner"></div>
+
+            <div class="flight__phone">
+              <span class="flight__phone-screen">
+                <img class="is-active" src="assets/screenshots/player.jpg" width="362" height="808" alt="" decoding="async" data-flight-screen="0">
+                <img src="assets/screenshots/lyrics.jpg" width="534" height="1200" alt="" loading="lazy" decoding="async" data-flight-screen="1">
+                <img src="assets/screenshots/home.jpg" width="542" height="1200" alt="" loading="lazy" decoding="async" data-flight-screen="2">
+              </span>
+              <span class="flight__phone-bar"></span>
+            </div>
+
+            <span class="flight__chip flight__chip--lyrics"><svg class="icon" aria-hidden="true"><use href="#i-lyrics"/></svg> Word-timed</span>
+            <span class="flight__chip flight__chip--eq"><svg class="icon" aria-hidden="true"><use href="#i-eq"/></svg> 6 presets</span>
+            <span class="flight__chip flight__chip--offline"><svg class="icon" aria-hidden="true"><use href="#i-cloud-download"/></svg> Offline</span>
+            <span class="flight__stamp">JBX-002<br>Listening log</span>
+          </div>
+        </div>
+
+        <div class="flight__cue" aria-hidden="true">
+          <span>Keep spinning</span>
+          <svg class="icon" viewBox="0 0 24 24" focusable="false"><use href="#i-arrow-right"/></svg>
+        </div>
+      </div>
+    </section>
+
+    <section class="section screens" id="screens" aria-labelledby="screens-title">
+      <div class="container">
+        <div class="section-head">
+          <span class="kicker kicker--yellow"><span class="kicker__num" aria-hidden="true">01</span><span class="kicker__slash" aria-hidden="true">/</span> The look <svg class="doodle kicker__doodle" aria-hidden="true"><use href="#i-disc"/></svg></span>
+          <h2 class="h2" id="screens-title">A player that feels like <span class="scribble">yours.</span></h2>
+          <p>No floating mystery buttons. No grey-on-grey menus. Just chunky controls, six palettes, and screens that get out of the way of the music.</p>
+        </div>
+
+        <div class="screens-toolbar">
+          <span class="screens-hint">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+            <span class="screens-hint__text">Swipe, drag, or use the arrows</span>
+            <span class="hand" aria-hidden="true">drag me</span>
+          </span>
+          <div class="carousel-controls">
+            <button class="carousel-btn" type="button" data-carousel-prev aria-label="Previous screenshots">
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>
+            </button>
+            <button class="carousel-btn" type="button" data-carousel-next aria-label="Next screenshots">
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="screens-progress" aria-hidden="true"><span data-carousel-progress></span></div>
+
+        <div class="screens-viewport">
+          <ul class="screens-track" data-carousel-track tabindex="0" aria-label="Jukebox app screenshots">
+            <li class="screen-card">
+              <div class="screen-card__top"><span>Screen 01</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="screen-card__media">
+                <span class="tuning-placeholder" aria-hidden="true"><i class="tuning-placeholder__dial"></i><span>spinning up…</span></span>
+                <div class="phone-frame">
+                  <img src="assets/screenshots/home.jpg" width="542" height="1200" alt="Jukebox home screen with genre speed dial and a list of songs" loading="lazy" decoding="async">
+                </div>
+              </div>
+              <div class="screen-card__body">
+                <h3>Home <span>01</span></h3>
+                <p>Speed dial, quick picks, and genre shelves built around what you actually play.</p>
+              </div>
+            </li>
+
+            <li class="screen-card">
+              <div class="screen-card__top"><span>Screen 02</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="screen-card__media">
+                <span class="tuning-placeholder" aria-hidden="true"><i class="tuning-placeholder__dial"></i><span>spinning up…</span></span>
+                <div class="phone-frame">
+                  <img src="assets/screenshots/player.jpg" width="362" height="808" alt="Jukebox now playing screen with album art and chunky playback controls" loading="lazy" decoding="async">
+                </div>
+              </div>
+              <div class="screen-card__body">
+                <h3>Now playing <span>02</span></h3>
+                <p>Full-resolution art, an Apple Music-inspired wash, a wavy seek bar, and controls you can hit in the dark.</p>
+              </div>
+            </li>
+
+            <li class="screen-card">
+              <div class="screen-card__top"><span>Screen 03</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="screen-card__media">
+                <span class="tuning-placeholder" aria-hidden="true"><i class="tuning-placeholder__dial"></i><span>spinning up…</span></span>
+                <div class="phone-frame">
+                  <img src="assets/screenshots/lyrics.jpg" width="534" height="1200" alt="Jukebox synced lyrics screen with the active line highlighted in pink" loading="lazy" decoding="async">
+                </div>
+              </div>
+              <div class="screen-card__body">
+                <h3>Lyrics <span>03</span></h3>
+                <p>Ten word-by-word styles, translation, and romanization — right in the player.</p>
+              </div>
+            </li>
+
+            <li class="screen-card">
+              <div class="screen-card__top"><span>Screen 04</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="screen-card__media">
+                <span class="tuning-placeholder" aria-hidden="true"><i class="tuning-placeholder__dial"></i><span>spinning up…</span></span>
+                <div class="phone-frame">
+                  <img src="assets/screenshots/search.jpg" width="544" height="1200" alt="Jukebox search screen with search history and song results" loading="lazy" decoding="async">
+                </div>
+              </div>
+              <div class="screen-card__body">
+                <h3>Search <span>04</span></h3>
+                <p>Recent searches, clean filters, and blocked songs that stay out of your way.</p>
+              </div>
+            </li>
+
+            <li class="screen-card">
+              <div class="screen-card__top"><span>Screen 05</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="screen-card__media">
+                <span class="tuning-placeholder" aria-hidden="true"><i class="tuning-placeholder__dial"></i><span>spinning up…</span></span>
+                <div class="phone-frame">
+                  <img src="assets/screenshots/playlist.jpg" width="535" height="1200" alt="Jukebox playlist screen with a list of saved tracks" loading="lazy" decoding="async">
+                </div>
+              </div>
+              <div class="screen-card__body">
+                <h3>Playlists <span>05</span></h3>
+                <p>Local-first playlists, drag-to-reorder, bulk downloads, and CSV export.</p>
+              </div>
+            </li>
+
+            <li class="screen-card">
+              <div class="screen-card__top"><span>Screen 06</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="screen-card__media">
+                <span class="tuning-placeholder" aria-hidden="true"><i class="tuning-placeholder__dial"></i><span>spinning up…</span></span>
+                <div class="phone-frame">
+                  <img src="assets/screenshots/settings.jpg" width="545" height="1200" alt="Jukebox settings screen with theme palettes and navigation customisation" loading="lazy" decoding="async">
+                </div>
+              </div>
+              <div class="screen-card__body">
+                <h3>Settings <span>06</span></h3>
+                <p>Six palettes, a custom accent builder, reorderable tabs, and three app icons.</p>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section features" id="features" aria-labelledby="features-title">
+      <div class="container">
+        <div class="section-head">
+          <span class="kicker kicker--pink"><span class="kicker__num" aria-hidden="true">02</span><span class="kicker__slash" aria-hidden="true">/</span> Features <svg class="doodle kicker__doodle" aria-hidden="true"><use href="#i-bolt"/></svg></span>
+          <h2 class="h2" id="features-title">Everything you need. Nothing you don't.</h2>
+          <p>Jukebox is a full music player, not a browser in a trench coat. Every feature below ships in the app — no paywall, no “pro” tier.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature feature--lyrics">
+            <div class="feature__top">
+              <div class="feature__icon"><svg class="icon" aria-hidden="true"><use href="#i-lyrics"/></svg></div>
+              <div>
+                <h3>Lyrics that keep up</h3>
+                <p>Word-level timing, ten word-by-word styles, on-device translation, and Korean romanization. The words move with the song, not behind it.</p>
+              </div>
+            </div>
+            <div class="feature__deco" aria-hidden="true">
+              <div class="lyric-demo">
+                <span class="dim">Takes both my hands</span><br>
+                <span class="active">Never a frown with golden brown</span><br>
+                <span class="dim">Through the ages she's heading west</span>
+              </div>
+              <div class="lyric-styles">
+                <span>Apple Music V2</span>
+                <span>Word timing</span>
+                <span>Translate</span>
+                <span>Romanize</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature feature--offline">
+            <div class="feature__top">
+              <div class="feature__icon"><svg class="icon" aria-hidden="true"><use href="#i-cloud-download"/></svg></div>
+              <div>
+                <h3>Take the whole jukebox offline</h3>
+                <p>Download a song, an album, a playlist, or your whole library. Wi-Fi-only mode keeps mobile data safe.</p>
+              </div>
+            </div>
+            <div class="feature__deco" aria-hidden="true">
+              <div class="download-demo">
+                <div class="download-ring" data-download-ring><span>78%</span></div>
+                <div class="download-demo__copy">
+                  <strong>Download all</strong>
+                  <span>3 tracks saved · 2 queued</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature feature--eq">
+            <div class="feature__top">
+              <div class="feature__icon"><svg class="icon" aria-hidden="true"><use href="#i-eq"/></svg></div>
+              <div>
+                <h3>A studio in your pocket</h3>
+                <p>A full-screen equalizer with house presets, vertical faders, surround, and reverb. Set it once; it survives restarts.</p>
+              </div>
+            </div>
+            <div class="feature__deco" aria-hidden="true">
+              <div class="eq-demo">
+                <span style="--h:42%;--d:-0.2s"></span>
+                <span style="--h:78%;--d:-0.5s"></span>
+                <span style="--h:56%;--d:-0.1s"></span>
+                <span style="--h:92%;--d:-0.7s"></span>
+                <span style="--h:64%;--d:-0.35s"></span>
+                <span style="--h:84%;--d:-0.6s"></span>
+                <span style="--h:48%;--d:-0.15s"></span>
+              </div>
+              <div class="lyric-styles">
+                <span>6 presets</span>
+                <span>Surround</span>
+                <span>Reverb</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature feature--local">
+            <div class="feature__top">
+              <div class="feature__icon"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></div>
+              <div>
+                <h3>Local music, properly organised</h3>
+                <p>Songs, albums, artists, folders, and album-artist grouping. Scan, sort, and play everything already on your phone — no upload step.</p>
+              </div>
+            </div>
+            <div class="feature__deco" aria-hidden="true">
+              <div class="folder-demo">
+                <span><svg class="icon"><use href="#i-lyrics"/></svg> Songs</span>
+                <span><svg class="icon"><use href="#i-play"/></svg> Albums</span>
+                <span><svg class="icon"><use href="#i-users"/></svg> Artists</span>
+                <span><svg class="icon"><use href="#i-folder"/></svg> Folders</span>
+                <span><svg class="icon"><use href="#i-shuffle"/></svg> Shuffle all</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature feature--open">
+            <div class="feature__top">
+              <div class="feature__icon"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg></div>
+              <div>
+                <h3>Yours to fork</h3>
+                <p>The Android app is GPL-3.0, written in Kotlin with Jetpack Compose. Read every line, build it yourself, or send a pull request. No black boxes.</p>
+              </div>
+            </div>
+            <div class="feature__deco" aria-hidden="true">
+              <div class="code-demo">
+                <span class="dim">$</span> git clone <span class="pink">GoD444v/Jukebox</span><br>
+                <span class="dim">$</span> ./gradlew assembleDebug<br>
+                <span class="dim">// GPL-3.0 · Kotlin · Compose</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature feature--more">
+            <div class="feature__top">
+              <div class="feature__icon"><svg class="icon" aria-hidden="true"><use href="#i-disc"/></svg></div>
+              <div>
+                <h3>And all the small stuff</h3>
+                <p>Crossfade, autoplay radio, speed dial, bulk downloads, blocked songs, backup and restore, six palettes, and three app icons.</p>
+              </div>
+            </div>
+            <div class="feature__deco" aria-hidden="true">
+              <div class="folder-demo">
+                <span>Crossfade</span>
+                <span>Radio</span>
+                <span>Queue</span>
+                <span>Backup</span>
+                <span>Blacklist</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <ul class="chips-row" aria-label="More features">
+          <li class="mini-chip">Crossfade</li>
+          <li class="mini-chip">Autoplay radio</li>
+          <li class="mini-chip">Speed dial</li>
+          <li class="mini-chip">Bulk downloads</li>
+          <li class="mini-chip">Blocked songs</li>
+          <li class="mini-chip">6 palettes</li>
+          <li class="mini-chip">App icon switcher</li>
+          <li class="mini-chip">Backup &amp; restore</li>
+        </ul>
+      </div>
+    </section>
+
+    <div class="ad-wrap">
+      <div class="ad-slot" data-ad-slot="inline">
+        <span class="ad-label">Advertisement</span>
+        <div class="ad-body"></div>
+      </div>
+    </div>
+
+    <section class="section together" id="together" aria-labelledby="together-title">
+      <svg class="together-constellation" viewBox="0 0 1200 700" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <path class="constellation-line" pathLength="1" d="M80 520h120v-70h120v-60h120v-50h120v-40h120v-30h180v-50h180"/>
+        <path class="constellation-pulse" pathLength="1" d="M80 520h120v-70h120v-60h120v-50h120v-40h120v-30h180v-50h180"/>
+        <g class="constellation-stars">
+          <rect class="spark" x="178.5" y="158.5" width="3" height="3" style="--d:0.2s"/>
+          <rect class="spark" x="298.5" y="88.5" width="3" height="3" style="--d:1.4s"/>
+          <rect class="spark" x="418.5" y="218.5" width="3" height="3" style="--d:2.1s"/>
+          <rect class="spark" x="538.5" y="128.5" width="3" height="3" style="--d:0.8s"/>
+          <rect class="spark" x="718.5" y="68.5" width="3" height="3" style="--d:2.8s"/>
+          <rect class="spark" x="818.5" y="178.5" width="3" height="3" style="--d:1.9s"/>
+          <rect class="spark" x="978.5" y="88.5" width="3" height="3" style="--d:0.5s"/>
+          <rect class="spark" x="1078.5" y="418.5" width="3" height="3" style="--d:3.3s"/>
+          <rect class="spark" x="1158.5" y="538.5" width="3" height="3" style="--d:1.1s"/>
+          <rect class="spark" x="378.5" y="398.5" width="3" height="3" style="--d:2.5s"/>
+          <rect class="spark" x="238.5" y="338.5" width="3" height="3" style="--d:3.6s"/>
+          <rect class="spark" x="758.5" y="598.5" width="3" height="3" style="--d:0.9s"/>
+        </g>
+        <rect class="node" x="75" y="515" width="10" height="10"/>
+        <rect class="node" x="435" y="385" width="10" height="10"/>
+        <rect class="node" x="675" y="265" width="10" height="10"/>
+        <rect class="node" x="1035" y="215" width="12" height="12"/>
+      </svg>
+      <div class="container together-grid">
+        <div>
+          <span class="kicker kicker--light"><span class="kicker__num" aria-hidden="true">03</span><span class="kicker__slash" aria-hidden="true">/</span> Listen together <svg class="doodle kicker__doodle" aria-hidden="true"><use href="#i-headphones"/></svg></span>
+          <h2 class="h2" id="together-title">One queue. Every seat in the room.</h2>
+          <p class="together-sub">Start a room, share the code, and keep every phone on the same beat. The host steers; everyone else stays locked in.</p>
+          <ul class="together-list">
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Host approval before anyone joins the queue.</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Late joiners jump straight to the host's track.</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Rooms survive screen changes, app switches, and re-entry.</li>
+          </ul>
+          <div class="together-actions">
+            <a class="btn btn--dark" href="#download">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+              Get the app
+            </a>
+            <a class="btn" href="#faq">Read the FAQ</a>
+          </div>
+        </div>
+
+        <div class="together-room-wrap" aria-hidden="true">
+          <span class="room-sticker">100% in sync</span>
+          <div class="together-orbit"></div>
+          <div class="together-room">
+            <div class="together-room__top">
+              <span class="room-code"><svg class="icon"><use href="#i-copy"/></svg> Room #7F3K9</span>
+              <span class="live-pill"><span class="dot"></span> Live</span>
+            </div>
+            <div class="room-track">
+              <div class="room-track__art"><svg class="icon"><use href="#i-lyrics"/></svg></div>
+              <div class="room-track__meta">
+                <strong>Your queue, in sync</strong>
+                <span>Jukebox radio · host picks</span>
+                <span class="sync-chip"><svg class="icon"><use href="#i-check"/></svg> In sync · 0.02s</span>
+              </div>
+            </div>
+            <div class="room-progress"><span></span></div>
+            <div class="room-times"><span>1:24</span><span>3:26</span></div>
+            <div class="room-people">
+              <div class="avatars" aria-hidden="true">
+                <span class="avatar">N</span>
+                <span class="avatar avatar--pink">A</span>
+                <span class="avatar avatar--cyan">M</span>
+              </div>
+              <span>3 listening</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section github-section" id="github" aria-labelledby="github-title">
+      <div class="container github-grid">
+        <div class="github-copy">
+          <span class="kicker kicker--pink"><span class="kicker__num" aria-hidden="true">04</span><span class="kicker__slash" aria-hidden="true">/</span> Open source <svg class="doodle kicker__doodle" aria-hidden="true"><use href="#i-comet"/></svg></span>
+          <h2 class="h2" id="github-title">Built in the open. Yours to fork.</h2>
+          <p>Jukebox is early, honest software. The repo is public, releases are built from source, and every rough edge is visible. Pull up a chair.</p>
+          <div class="github-points">
+            <span class="mini-chip">GPL-3.0</span>
+            <span class="mini-chip">Kotlin</span>
+            <span class="mini-chip">Jetpack Compose</span>
+            <span class="mini-chip">v2.0.0</span>
+          </div>
+        </div>
+
+        <div class="github-card taped">
+          <div class="github-card__head">
+            <svg class="icon icon--fill" aria-hidden="true"><use href="#i-github"/></svg>
+            <span class="repo-name">GoD444v/Jukebox</span>
+            <span class="public-pill">Public</span>
+          </div>
+          <p>A free, open-source YouTube Music client for Android. Crossfade, lyrics, downloads, and a design that refuses to be boring.</p>
+          <div class="github-stats">
+            <div class="github-stat">
+              <strong data-github-stars>11</strong>
+              <span><svg class="icon github-star" aria-hidden="true"><use href="#i-star"/></svg>Stars</span>
+            </div>
+            <div class="github-stat">
+              <strong data-github-forks>0</strong>
+              <span>Forks</span>
+            </div>
+            <div class="github-stat">
+              <strong data-release-version>v2.0.0</strong>
+              <span>Latest</span>
+            </div>
+          </div>
+          <div class="github-card__actions">
+            <a class="btn btn--yellow btn--sm" href="https://github.com/GoD444v/Jukebox" target="_blank" rel="noopener">
+              <svg class="icon icon--fill" aria-hidden="true"><use href="#i-github"/></svg> Star on GitHub
+            </a>
+            <a class="btn btn--sm" href="https://github.com/GoD444v/Jukebox/releases" target="_blank" rel="noopener">Releases</a>
+            <a class="btn btn--sm" href="https://github.com/GoD444v/Jukebox/issues" target="_blank" rel="noopener">Issues</a>
+          </div>
+          <p><strong>Early development:</strong> features land fast and bugs happen. The issue tracker is the front door — bring logs.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="download" id="download" aria-labelledby="download-title">
+      <svg class="download-doodle" viewBox="0 0 1200 520" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false" data-parallax="0.03">
+        <path class="download-doodle__path" d="M30 168H200V120H340V168H480V96H620V168H760V120H900V168H1040V96H1130"/>
+        <g transform="translate(1136 58) rotate(8)">
+          <g class="parcel">
+            <path d="m0 12 24-12 24 12v26L24 50 0 38Z"/>
+            <path class="parcel-line" d="M0 12l24 13 24-13M24 25v25M12 6l24 13"/>
+          </g>
+        </g>
+      </svg>
+      <div class="download-landing" aria-hidden="true">
+        <span class="download-landing__deck"></span>
+        <span class="download-landing__ring"></span>
+        <span class="download-landing__block download-landing__block--1"></span>
+        <span class="download-landing__block download-landing__block--2"></span>
+        <span class="download-landing__block download-landing__block--3"></span>
+        <svg class="download-landing__star download-landing__star--1" viewBox="0 0 24 24" focusable="false"><use href="#i-pixel-star"/></svg>
+        <svg class="download-landing__star download-landing__star--2" viewBox="0 0 24 24" focusable="false"><use href="#i-disc"/></svg>
+        <span class="download-landing__beacon"></span>
+      </div>
+      <div class="container">
+        <div class="download-card taped">
+          <div>
+            <span class="kicker kicker--yellow"><span class="kicker__num" aria-hidden="true">05</span><span class="kicker__slash" aria-hidden="true">/</span> Download <svg class="doodle kicker__doodle" aria-hidden="true"><use href="#i-disc"/></svg></span>
+            <h2 class="h2" id="download-title">Your next favourite player is one APK away.</h2>
+            <p class="download-sub">Grab the latest build straight from GitHub. No Play Store, no account, no bundle of bloat between you and the play button.</p>
+
+            <div class="download-actions">
+              <a class="btn btn--pink" href="https://github.com/GoD444v/Jukebox/releases/latest" data-download>
+                <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+                Download for Android
+              </a>
+              <a class="btn btn--ghost" href="https://github.com/GoD444v/Jukebox/releases" target="_blank" rel="noopener">
+                Release notes
+                <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
+              </a>
+            </div>
+
+            <p class="download-note">
+              <svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>
+              <span>Built from the public source and served by GitHub. The 30-second download timer keeps this site online — the app itself stays ad-free.</span>
+            </p>
+
+            <div class="download-trust">
+              <span><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg> Android 7.0+</span>
+              <span><svg class="icon" aria-hidden="true"><use href="#i-cloud-download"/></svg> <span data-release-size>82 MB</span></span>
+              <span><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> GPL-3.0</span>
+              <span><svg class="icon" aria-hidden="true"><use href="#i-check-circle"/></svg> No account needed</span>
+            </div>
+          </div>
+
+          <div class="install-card">
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg> Install in three steps</h3>
+            <div class="install-steps">
+              <div class="install-step">
+                <span class="install-step__num">01</span>
+                <div>
+                  <strong>Download the APK</strong>
+                  <span>Tap the button and wait for the timer. The file comes from GitHub Releases.</span>
+                </div>
+              </div>
+              <div class="install-step">
+                <span class="install-step__num">02</span>
+                <div>
+                  <strong>Allow the install</strong>
+                  <span>Android may ask you to allow installs from your browser. That is normal for sideloaded apps.</span>
+                </div>
+              </div>
+              <div class="install-step">
+                <span class="install-step__num">03</span>
+                <div>
+                  <strong>Open Jukebox and play</strong>
+                  <span>Pick your genres, connect YouTube Music if you want, or scan the music already on your phone.</span>
+                </div>
+              </div>
+            </div>
+            <div class="install-card__foot">
+              <span>Latest <span data-release-version>v2.0.0</span></span>
+              <a href="https://github.com/GoD444v/Jukebox/releases" target="_blank" rel="noopener">All releases</a>
+            </div>
+          </div>
+        </div>
+
+        <aside class="verify-strip" aria-labelledby="verify-strip-title">
+          <div>
+            <span class="kicker kicker--cyan"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Verify before install</span>
+            <h3 id="verify-strip-title">Don’t trust. Verify.</h3>
+            <p>Every release ships with a published SHA-256 checksum and a signing certificate you can check. The current v2.0.0 build is debug-signed, so read the trust center before installing.</p>
+            <div class="verify-strip__actions">
+              <a class="btn btn--black btn--sm" href="security.html">
+                Open the trust center
+                <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+              </a>
+              <a class="link-arrow" href="https://github.com/GoD444v/Jukebox/releases/tag/v2.0.0" target="_blank" rel="noopener" data-release-notes>
+                Release notes
+                <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
+              </a>
+            </div>
+          </div>
+          <dl class="verify-facts">
+            <div>
+              <dt>Latest SHA-256</dt>
+              <dd><code data-release-sha>2a5a2a98a1fb0ad40710b41d10f31657047767b5dfe0f810a356240a2d6a4d06</code></dd>
+            </div>
+            <div>
+              <dt>Signing certificate</dt>
+              <dd>v2.0.0 · debug certificate</dd>
+            </div>
+            <div>
+              <dt>App permissions</dt>
+              <dd>8 declared · no trackers</dd>
+            </div>
+          </dl>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section faq" id="faq" aria-labelledby="faq-title">
+      <div class="container faq-layout">
+        <div class="faq-intro">
+          <span class="kicker kicker--cyan"><span class="kicker__num" aria-hidden="true">06</span><span class="kicker__slash" aria-hidden="true">/</span> FAQ <svg class="doodle kicker__doodle" aria-hidden="true"><use href="#i-smiley"/></svg></span>
+          <h2 class="h2" id="faq-title">Straight answers.</h2>
+          <p>The short version: free, open source, Android 7.0+, and no ads inside the app. Here is the longer version.</p>
+          <a class="btn btn--yellow" href="https://github.com/GoD444v/Jukebox/issues" target="_blank" rel="noopener">
+            Ask on GitHub
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+          </a>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" name="jukebox-faq" open>
+            <summary>Is Jukebox really free? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-item__body">
+              <p>Yes. Jukebox is free to download and use. There is no subscription, no “pro” tier, and no advertising inside the app. The source is licensed under GPL-3.0, so you can inspect it, build it, and share it under the same terms.</p>
+              <p>The ads on this website are how the domain, builds, and late-night bug fixes get paid for. The app stays clean.</p>
+            </div>
+          </details>
+
+          <details class="faq-item" name="jukebox-faq">
+            <summary>Is Jukebox a YouTube Music client? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-item__body">
+              <p>Yes. Jukebox is an independent, third-party client for YouTube Music. It is not affiliated with, endorsed by, or sponsored by YouTube or Google.</p>
+              <p>Jukebox does not host or distribute any audio. Playback and metadata come from YouTube Music. Use the app only with content you have the right to access in your region, and respect the service's terms.</p>
+            </div>
+          </details>
+
+          <details class="faq-item" name="jukebox-faq">
+            <summary>What Android version do I need? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-item__body">
+              <p>Android 7.0 (Nougat) or newer. The current release is about <span data-release-size>82 MB</span>, so leave a little room for downloads and artwork.</p>
+            </div>
+          </details>
+
+          <details class="faq-item" name="jukebox-faq">
+            <summary>Does it work offline? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-item__body">
+              <p>Yes, for music you have downloaded and for local files already on your phone. Search, streaming, and fetching fresh lyrics need an internet connection. Downloads can be set to Wi-Fi only, and whole playlists can be queued at once.</p>
+            </div>
+          </details>
+
+          <details class="faq-item" name="jukebox-faq">
+            <summary>Why is there a 30-second download timer? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-item__body">
+              <p>The timer gives an ad a chance to load, and those ads cover hosting and build costs. You will never see an ad inside the app. The APK itself is served straight from GitHub Releases, and the <a href="security.html">security page</a> lists its checksum.</p>
+            </div>
+          </details>
+
+          <details class="faq-item" name="jukebox-faq">
+            <summary>Is it safe to install? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-item__body">
+              <p>Jukebox is open source and releases are published through GitHub Releases. Every release publishes a SHA-256 checksum and its signing certificate so you can verify what you install. The current v2.0.0 build is debug-signed; the next build uses a release key. Check both on the <a href="security.html">security page</a> before installing. You can also read every line, check the commit history, or build the APK yourself with Android Studio. No one can promise an app is risk-free, but with Jukebox you do not have to take our word for it.</p>
+            </div>
+          </details>
+
+          <details class="faq-item" name="jukebox-faq">
+            <summary>Why does the APK still say Nebula? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-item__body">
+              <p>The current v2.0.0 APK was built before the Jukebox rename, so the file and the installed app still carry the old name. It is the same app. The next build uses the Jukebox name and the <code>jukebox.music</code> application ID.</p>
+              <p>That build will also use a new release signing key, because the debug key used for v2.0.0 was not backed up. Android will not update the old install in place; the new package installs alongside it. Back up your playlists and settings, then uninstall the old app before installing the new build. The <a href="security.html">trust center</a> explains the signing change in detail.</p>
+            </div>
+          </details>
+
+          <details class="faq-item" name="jukebox-faq">
+            <summary>Can I play music already on my phone? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-item__body">
+              <p>Yes. The local library scans your device and organises songs by album, artist, folder, and album artist. You can sort, search, shuffle, and mix local tracks with downloads and streaming in the queue.</p>
+            </div>
+          </details>
+
+          <details class="faq-item" name="jukebox-faq">
+            <summary>How can I help? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-item__body">
+              <p>Star the <a href="https://github.com/GoD444v/Jukebox" target="_blank" rel="noopener">GitHub repo</a>, share Jukebox with someone who misses owning their music, or open an issue with a clear reproduction and logs. Code contributions are welcome too — it is GPL-3.0 and built with Kotlin and Jetpack Compose.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="support" id="support" aria-labelledby="support-title">
+      <svg class="support-tower" viewBox="0 0 240 300" aria-hidden="true" focusable="false">
+        <rect x="62" y="96" width="116" height="190" rx="4"/>
+        <path d="M84 96 104 54h32l20 42"/>
+        <rect x="78" y="116" width="84" height="54" rx="2"/>
+        <circle cx="120" cy="143" r="18"/>
+        <circle class="speaker-dot" cx="120" cy="143" r="5"/>
+        <rect x="78" y="182" width="84" height="38" rx="2"/>
+        <rect x="88" y="192" width="24" height="7"/>
+        <rect x="88" y="205" width="24" height="7"/>
+        <rect x="128" y="192" width="24" height="7"/>
+        <rect x="128" y="205" width="24" height="7"/>
+        <rect x="96" y="238" width="48" height="12" rx="2"/>
+        <path d="M120 54V34"/>
+        <circle class="tower-dot" cx="120" cy="28" r="5"/>
+        <path class="signal" pathLength="1" d="M82 62c8-12 22-19 38-19s30 7 38 19"/>
+        <path class="signal" pathLength="1" d="M64 46c14-20 34-31 56-31s42 11 56 31"/>
+        <path class="signal" pathLength="1" d="M46 30C62 6 89-7 120-7s58 13 74 37"/>
+      </svg>
+      <div class="container">
+        <div class="support-inner">
+          <span class="kicker kicker--yellow"><span class="kicker__num" aria-hidden="true">07</span><span class="kicker__slash" aria-hidden="true">/</span> Support <svg class="doodle kicker__doodle" aria-hidden="true"><use href="#i-jukebox"/></svg></span>
+          <h2 class="h2" id="support-title">Keep the jukebox <span class="scribble">spinning.</span></h2>
+          <p>One developer, a lot of late nights, and a community that files better bug reports than most QA teams. A star, a share, or a clean reproduction helps more than you would think.</p>
+          <div class="support-actions">
+            <a class="btn btn--black" href="https://github.com/GoD444v/Jukebox" target="_blank" rel="noopener">
+              <svg class="icon icon--fill" aria-hidden="true"><use href="#i-github"/></svg> Star on GitHub
+            </a>
+            <button class="btn btn--ghost" type="button" data-share>
+              <svg class="icon" aria-hidden="true"><use href="#i-share"/></svg> Share Jukebox
+            </button>
+            <a class="btn btn--yellow" href="#" data-donate hidden>
+              <svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg> Donate
+            </a>
+          </div>
+          <p class="support-note">Ads on this site cover the domain and builds. The app stays ad-free.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about-col">
+          <a class="footer-brand" href="#top" aria-label="Jukebox home">
+            <img src="assets/brand/icon-180.png" width="46" height="46" alt="">
+            <span>Jukebox<span class="dot">.</span></span>
+          </a>
+          <p class="footer-about">A free, open-source YouTube Music client for Android. Built with Kotlin, Jetpack Compose, and an unreasonable love for chunky borders.</p>
+        </div>
+
+        <nav class="footer-col" aria-label="Explore">
+          <h3>Explore</h3>
+          <ul>
+            <li><a href="#flight">The jukebox</a></li>
+            <li><a href="#screens">Screens</a></li>
+            <li><a href="#features">Features</a></li>
+            <li><a href="#together">Listen Together</a></li>
+            <li><a href="#download">Download</a></li>
+            <li><a href="#faq">FAQ</a></li>
+          </ul>
+        </nav>
+
+        <div class="footer-col">
+          <h3>Project</h3>
+          <ul>
+            <li><a href="https://github.com/GoD444v/Jukebox" target="_blank" rel="noopener">GitHub</a></li>
+            <li><a href="https://github.com/GoD444v/Jukebox/releases" target="_blank" rel="noopener">Releases</a></li>
+            <li><a href="https://github.com/GoD444v/Jukebox/issues" target="_blank" rel="noopener">Issues</a></li>
+            <li><a href="security.html">Security</a></li>
+            <li><a href="press.html">Press kit</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h3>Legal</h3>
+          <ul>
+            <li><a href="privacy.html">Privacy</a></li>
+            <li><a href="terms.html">Terms</a></li>
+            <li><button class="footer-link-button" type="button" data-reset-consent>Ad settings</button></li>
+            <li><a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPL-3.0 license</a></li>
+            <li><a href="https://github.com/GoD444v/Jukebox/issues" target="_blank" rel="noopener">Contact</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p>© <span data-year>2026</span> Jukebox. Not affiliated with YouTube, Google, or any music label. Jukebox does not host or distribute audio content. All trademarks belong to their owners. Ads on this site support hosting and builds; the app stays ad-free.</p>
+        <a class="back-top" href="#top">Back to top <svg class="icon" aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
+      </div>
+    </div>
+  </footer>
+
+  <dialog class="dl-modal" id="download-dialog" aria-labelledby="dl-title" aria-describedby="dl-desc">
+    <div class="dl-head">
+      <strong>Jukebox · <span data-release-version>v2.0.0</span></strong>
+      <button class="dl-close" type="button" data-dl-close aria-label="Close download dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div class="dl-body">
+      <div class="dl-copy" role="status" aria-live="polite">
+        <h2 id="dl-title">Preparing your download</h2>
+        <p id="dl-desc">The timer keeps this site online. Your APK is served straight from GitHub.</p>
+      </div>
+
+      <div class="dl-timer" data-dl-timer>
+        <span class="dl-timer__label" aria-hidden="true">spinning up…</span>
+        <div class="dl-dial" data-dl-dial style="--p:0">
+          <span class="dl-dial__needle" aria-hidden="true"></span>
+          <div class="dl-dial__inner">
+            <span class="dl-count" data-dl-count aria-hidden="true">30</span>
+            <span class="dl-count-label">seconds</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="dl-ready" data-dl-ready hidden>
+        <span class="dl-ready__stamp" aria-hidden="true">Ready</span>
+        <a class="btn btn--pink btn--wide" href="https://github.com/GoD444v/Jukebox/releases/latest" data-dl-link>
+          <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+          Download Jukebox — <span data-release-size>82 MB</span>
+        </a>
+        <small>Your download should start automatically. If not, tap the button above.</small>
+      </div>
+
+      <div class="dl-meta">
+        <span>Android 7.0+</span>
+        <span><span data-release-size>82 MB</span> APK</span>
+        <span>GPL-3.0</span>
+        <span>No account needed</span>
+      </div>
+
+      <div class="ad-slot" data-ad-slot="modal">
+        <span class="ad-label">Advertisement</span>
+        <div class="ad-body"></div>
+      </div>
+
+      <p class="dl-direct">The APK is served by GitHub Releases. The countdown keeps the site online.</p>
+    </div>
+  </dialog>
+
+  <aside class="consent" id="consent" aria-label="Advertising consent" hidden>
+    <p>This site uses a little storage to remember your choice and, if you accept, to load ads that pay for hosting. The app itself has no ads. Read the <a href="privacy.html">privacy policy</a>.</p>
+    <div class="consent-actions">
+      <button class="btn btn--black btn--sm" type="button" data-consent="denied">Essential only</button>
+      <button class="btn btn--yellow btn--sm" type="button" data-consent="granted">Accept ads</button>
+    </div>
+  </aside>
+
+  <button class="to-top" type="button" data-to-top aria-label="Back to top">
+    <svg class="to-top__arrow" aria-hidden="true"><use href="#i-arrow-up"/></svg>
+  </button>
+
+  <div class="toast" role="status" aria-live="polite" data-toast></div>
+
+  <script src="js/config.js" defer></script>
+  <script src="js/ads.js" defer></script>
+  <script src="js/main.js" defer></script>
+</body>
+</html>

@@ -12,22 +12,21 @@
     <!-- Downloads write to the app's own cache dir, so no storage permission is
          needed. Only the foreground dataSync service type is declared. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:name=".NebulaApplication"
+        android:name=".JukeboxApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_icon1"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Nebula">
+        android:theme="@style/Theme.Jukebox">
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.Nebula" />
+            android:theme="@style/Theme.Jukebox" />
         <!-- The LAUNCHER intent lives on the aliases, not on the activity: enabling one
              alias (Settings -> App icon) is what swaps the icon at runtime. Icon 1 is
              the default (enabled="true"); the other two start disabled. -->
@@ -82,7 +81,7 @@
              notification and JobScheduler rescheduling; no broadcast receiver is
              needed because its notification actions are service PendingIntents. -->
         <service
-            android:name=".player.NebulaDownloadService"
+            android:name=".player.JukeboxDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <!-- The app updater's WorkManager worker runs foregrounded for long

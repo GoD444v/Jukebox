@@ -1,0 +1,72 @@
+/* ==========================================================================
+   JUKEBOX SITE CONFIG
+   Edit this file to point the site at your release and ad accounts.
+   Everything is optional except the GitHub details.
+   ========================================================================== */
+
+window.JUKEBOX_CONFIG = {
+  app: {
+    name: "Jukebox",
+    version: "2.0.0",
+    size: "82 MB",
+    minAndroid: "7.0",
+    license: "GPL-3.0"
+  },
+
+  github: {
+    repo: "GoD444v/Jukebox",
+    url: "https://github.com/GoD444v/Jukebox",
+    releases: "https://github.com/GoD444v/Jukebox/releases",
+    // Where the download buttons go before JavaScript resolves the newest APK.
+    latestDownload: "https://github.com/GoD444v/Jukebox/releases/latest"
+  },
+
+  // Optional: add a Ko-fi, GitHub Sponsors, Liberapay, etc. URL.
+  // The Donate button stays hidden while this is empty.
+  donate: "",
+
+  share: {
+    title: "Jukebox — The jukebox in your pocket",
+    text: "A free, open-source YouTube Music client for Android with word-timed lyrics, offline downloads, and no ads in the app."
+  },
+
+  /* ------------------------------------------------------------------------
+     ADS
+     provider:
+       "house"    → no third-party requests. Shows a support card in each slot.
+       "adsense"  → fill in adsense.client + adsense.slots below.
+       "custom"   → paste any network's tag into custom.<slot>.html.
+                    Use mode "iframe" for tags built on document.write
+                    (Adsterra, Monetag, PropellerAds banners often are).
+     Slots: "top", "inline", "modal".
+     Network ads only load after the visitor accepts the consent banner.
+     ------------------------------------------------------------------------ */
+  ads: {
+    provider: "house",
+    consentKey: "jukebox-ads-consent",
+
+    house: {
+      title: "The app is free. The ads keep it that way.",
+      text: "This space is ready for a sponsor. Until then, a star on GitHub helps keep the lights on.",
+      cta: "Star the repo",
+      // Optional. Leave empty to send the CTA to the GitHub repo.
+      // Useful for a direct sponsor: "https://sponsor.example/"
+      url: ""
+    },
+
+    adsense: {
+      client: "", // e.g. "ca-pub-1234567890123456"
+      slots: {
+        top: "",
+        inline: "",
+        modal: ""
+      }
+    },
+
+    custom: {
+      top: { mode: "iframe", height: 118, html: "" },
+      inline: { mode: "iframe", height: 286, html: "" },
+      modal: { mode: "iframe", height: 270, html: "" }
+    }
+  }
+};

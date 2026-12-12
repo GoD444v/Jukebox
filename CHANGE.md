@@ -1,5 +1,19 @@
-﻿# Nebula — Change Log
+# Jukebox — Change Log
 
+## [v2.1.0] — in development
+
+- Nebula renamed to Jukebox across the app, website, and docs.
+- New application ID `jukebox.music`; versionCode 3.
+- In-app GitHub update checker, beta channel, What's New, and notifications.
+- Website download funnel with a pinned release tag and a 30-second ad gate.
+- Apple Music-inspired player: artwork wash, wavy seek bar, wavy play/pause stamp,
+  player background/button/slider styles, and a hide-volume-slider switch.
+- Ten word-by-word lyric styles: None, Fade, Glow, Slide, Karaoke, Apple Music,
+  Apple Music V2 (letter by letter), Vivi Music (fluid), Lyrics V2 (fluid), and
+  MetroLyrics.
+- v2.0.0 remains the published legacy Nebula build and is not updated in place.
+
+Full release payload: [release/changelog.json](release/changelog.json).
 
 ## [v2.0.0] — 2026-10-19
 
@@ -106,13 +120,13 @@
 
 **Playlists & Library**
 - Local-first playlists in Room (composite key, real migrations)
-- Create / rename / delete playlists + unified Add window (New, Nebula,
+- Create / rename / delete playlists + unified Add window (New, Jukebox,
   YouTube, Spotify, Others — no accounts)
-- YouTube link import (anonymous), Nebula/Spotify/Others CSV import,
+- YouTube link import (anonymous), Jukebox/Spotify/Others CSV import,
   pasted song lists
 - CSV export + share from the detail overflow
 - Full-app backup & restore (one JSON: playlists + all settings)
-- Add-to-playlist sheet from song menu (Nebula-styled)
+- Add-to-playlist sheet from song menu (Jukebox-styled)
 - Manual reorder + sort (custom / name / date added)
 - Playlist covers via Coil with accent-tile fallback
 - Albums browser + album detail pages

@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Security &amp; Release Verification — Jukebox</title>
+  <meta name="description" content="Verify the Jukebox APK before you install it: published SHA-256 checksum, signing certificate fingerprint, permissions, data flows, and the limits of this page.">
+  <meta name="theme-color" content="#FFF6E9">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://god444v.github.io/Jukebox/security.html">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Jukebox">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://god444v.github.io/Jukebox/security.html">
+  <meta property="og:title" content="Security &amp; Release Verification — Jukebox">
+  <meta property="og:description" content="Verify the Jukebox APK before you install it: published SHA-256 checksum, signing certificate fingerprint, permissions, data flows, and the limits of this page.">
+  <meta property="og:image" content="https://god444v.github.io/Jukebox/assets/brand/og-image.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="Jukebox app icon and wordmark on a cream neo-brutalist background">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Security &amp; Release Verification — Jukebox">
+  <meta name="twitter:description" content="Verify the Jukebox APK before you install it: published SHA-256 checksum, signing certificate fingerprint, permissions, data flows, and the limits of this page.">
+  <meta name="twitter:image" content="https://god444v.github.io/Jukebox/assets/brand/og-image.jpg">
+  <meta name="twitter:image:alt" content="Jukebox app icon and wordmark on a cream neo-brutalist background">
+
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="assets/brand/icon-32.png" sizes="32x32">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="preload" href="assets/fonts/space-grotesk-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/caveat-subset.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/crafted.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
+    <symbol id="i-arrow-left" viewBox="0 0 24 24">
+      <path d="M20 12H4"/><path d="m10 18-6-6 6-6"/>
+    </symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24">
+      <path d="M4 12h16"/><path d="m14 6 6 6-6 6"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>
+    </symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24">
+      <path d="M4.5 14.5C3 9.5 9.5 3.5 15.5 4.6c5 1 6.4 7.4 2.2 11.3-4.1 3.8-11.2 3.2-13.7-1.1-1.8-3.1.1-7 3.5-8.8"/>
+      <circle cx="17.8" cy="7.2" r="1.4"/>
+    </symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24">
+      <path d="M12 3 4.5 6v6c0 4.5 3.2 7.5 7.5 9 4.3-1.5 7.5-4.5 7.5-9V6Z"/><path d="m9 12 2 2 4-4"/>
+    </symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>
+    </symbol>
+    <symbol id="i-external" viewBox="0 0 24 24">
+      <path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+    </symbol>
+    <symbol id="i-github" viewBox="0 0 24 24">
+      <path d="M12 .5C5.73.5.99 5.24.99 11.5c0 4.86 3.15 8.98 7.52 10.44.55.1.75-.24.75-.53v-1.85c-3.06.67-3.7-1.48-3.7-1.48-.5-1.27-1.22-1.61-1.22-1.61-.99-.68.08-.67.08-.67 1.1.08 1.68 1.13 1.68 1.13.98 1.68 2.57 1.2 3.2.92.1-.71.38-1.2.69-1.47-2.44-.28-5.01-1.22-5.01-5.43 0-1.2.43-2.18 1.13-2.95-.11-.28-.49-1.4.11-2.91 0 0 .92-.29 3.01 1.12a10.5 10.5 0 0 1 5.48 0c2.09-1.41 3.01-1.12 3.01-1.12.6 1.51.22 2.63.11 2.91.7.77 1.13 1.75 1.13 2.95 0 4.22-2.58 5.15-5.03 5.42.39.34.74 1 .74 2.02v3c0 .29.2.64.76.53a10.52 10.52 0 0 0 7.51-10.44C23.01 5.24 18.27.5 12 .5Z"/>
+    </symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24">
+      <path d="M12 3 2.5 20h19Z"/><path d="M12 9v5"/><circle cx="12" cy="17" r=".6" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-key" viewBox="0 0 24 24">
+      <circle cx="8" cy="15" r="4"/><path d="m11 12 9-9"/><path d="m17 6 3 3"/><path d="m14 9 3 3"/>
+    </symbol>
+    <symbol id="i-file" viewBox="0 0 24 24">
+      <path d="M6 2h8l4 4v16H6Z"/><path d="M14 2v5h5"/>
+    </symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="Jukebox home">
+        <img src="assets/brand/icon-180.png" width="42" height="42" alt="">
+        <span>Jukebox<span class="brand__dot">.</span></span>
+      </a>
+      <div class="header-actions">
+        <a class="legal-back-link" href="index.html">
+          <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>
+          Back to site
+        </a>
+        <a class="btn btn--pink btn--sm" href="https://github.com/GoD444v/Jukebox/releases/latest">
+          <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+          Download
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="legal-hero trust-hero">
+      <div class="container">
+        <span class="kicker kicker--cyan"><svg class="doodle kicker__doodle" aria-hidden="true"><use href="#i-shield"/></svg> Trust / Security</span>
+        <h1>Trust is a checksum.</h1>
+        <p>Jukebox asks you to install an APK from the internet. That deserves evidence, not vibes. This page publishes the checksum, the signing certificate, the permissions, and the parts we cannot prove yet.</p>
+        <div class="legal-meta">
+          <span>Release v2.0.0</span>
+          <span>Updated December 11, 2026</span>
+          <span>Website + Android app</span>
+        </div>
+        <nav class="trust-toc" aria-label="On this page">
+          <a href="#verify">Verify a release</a>
+          <a href="#terminal">Terminal checks</a>
+          <a href="#permissions">Permissions</a>
+          <a href="#data">Data flows</a>
+          <a href="#signing">Signing key</a>
+          <a href="#free">Why free</a>
+          <a href="#limits">Limits</a>
+          <a href="#report">Report a bug</a>
+        </nav>
+      </div>
+    </section>
+
+    <div class="trust-wrap">
+      <div class="container">
+
+        <article class="legal-card trust-panel" id="verify">
+          <div class="release-head">
+            <div>
+              <span class="release-pill"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"/></svg> Latest release · debug-signed</span>
+              <h2>Jukebox v2.0.0</h2>
+              <p>Published 19 October 2026. This is the build this page currently verifies. The APK is served by GitHub Releases, not by a third-party mirror. It predates the Jukebox rename, so the file still carries the old name.</p>
+            </div>
+            <a class="btn btn--pink" href="https://github.com/GoD444v/Jukebox/releases/download/v2.0.0/Nebula-v2.0.0.apk">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+              Download the APK
+            </a>
+          </div>
+
+          <dl class="release-facts">
+            <div>
+              <dt>File</dt>
+              <dd>Nebula-v2.0.0.apk</dd>
+            </div>
+            <div>
+              <dt>Size</dt>
+              <dd>86,027,148 bytes (82.0 MiB)</dd>
+            </div>
+            <div>
+              <dt>SHA-256</dt>
+              <dd>
+                <div class="hash-line">
+                  <code>2a5a2a98a1fb0ad40710b41d10f31657047767b5dfe0f810a356240a2d6a4d06</code>
+                  <button class="copy-btn" type="button" data-copy="2a5a2a98a1fb0ad40710b41d10f31657047767b5dfe0f810a356240a2d6a4d06" data-copy-message="SHA-256 checksum copied." hidden>
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+                  </button>
+                </div>
+              </dd>
+            </div>
+            <div>
+              <dt>Signing certificate SHA-256</dt>
+              <dd>
+                <div class="hash-line">
+                  <code>87:0E:33:C0:DF:3B:AD:D6:35:8B:FA:B4:9C:12:66:7A:91:76:29:81:8F:DD:4B:3D:2D:5E:1B:D1:1C:69:0D:F0</code>
+                  <button class="copy-btn" type="button" data-copy="87:0E:33:C0:DF:3B:AD:D6:35:8B:FA:B4:9C:12:66:7A:91:76:29:81:8F:DD:4B:3D:2D:5E:1B:D1:1C:69:0D:F0" data-copy-message="Certificate fingerprint copied." hidden>
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+                  </button>
+                </div>
+              </dd>
+            </div>
+            <div>
+              <dt>Source tag</dt>
+              <dd><a href="https://github.com/GoD444v/Jukebox/tree/v2.0.0" target="_blank" rel="noopener">github.com/GoD444v/Jukebox/tree/v2.0.0</a></dd>
+            </div>
+          </dl>
+
+          <p class="trust-callout trust-callout--pink"><strong>Read this before installing.</strong> v2.0.0 is signed with the standard Android debug certificate, not a private release key. The fingerprint below is real and you can verify it, but a debug key is not a long-term signing identity. The next build uses a new release key and the <code>jukebox.music</code> application ID. Android will refuse to update over this debug-signed install, and the new package installs alongside it. Back up your library, then uninstall the old app before installing the next build.</p>
+
+          <div class="release-actions">
+            <a class="link-arrow" href="https://github.com/GoD444v/Jukebox/releases/tag/v2.0.0" target="_blank" rel="noopener">
+              Release notes
+              <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
+            </a>
+            <a class="link-arrow" href="https://www.virustotal.com/gui/file/2a5a2a98a1fb0ad40710b41d10f31657047767b5dfe0f810a356240a2d6a4d06" target="_blank" rel="noopener">
+              VirusTotal lookup
+              <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
+            </a>
+          </div>
+
+          <div class="hash-check" hidden data-hash-check data-expected="2a5a2a98a1fb0ad40710b41d10f31657047767b5dfe0f810a356240a2d6a4d06" data-release="v2.0.0">
+            <h3>Hash the APK on your device</h3>
+            <p>Choose the file you downloaded. It is read and hashed in this tab with the browser’s native SHA-256 implementation. Nothing is uploaded, and no server sees the file.</p>
+            <label for="apk-file">APK file</label>
+            <input id="apk-file" type="file" accept=".apk,application/vnd.android.package-archive" data-hash-input>
+            <p class="hash-check__status" role="status" aria-live="polite" data-hash-status>No file selected yet.</p>
+            <p class="hash-check__result" data-hash-result hidden>Your file’s SHA-256: <code data-hash-computed></code></p>
+          </div>
+
+          <p class="trust-callout">VirusTotal is a useful second opinion, not a guarantee. A clean scan does not prove an app is safe, and a single false positive does not prove it is malicious. The checksum and the signing key are the stronger signals.</p>
+        </article>
+
+        <div class="trust-grid">
+          <article class="trust-card">
+            <span class="trust-card__icon"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg></span>
+            <h2>Read every line</h2>
+            <p>Jukebox is GPL-3.0. The source for this release is public, and you can build it yourself instead of trusting our binary. <a href="https://github.com/GoD444v/Jukebox/tree/v2.0.0" target="_blank" rel="noopener">Browse the tag</a>.</p>
+          </article>
+          <article class="trust-card">
+            <span class="trust-card__icon"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg></span>
+            <h2>A signature you can inspect</h2>
+            <p>v2.0.0 is signed with the Android debug certificate shown above. The fingerprint is published so you can confirm the file was not re-signed by a middleman. It is not a production release key; the next build uses a new release key and the <code>jukebox.music</code> package.</p>
+          </article>
+          <article class="trust-card">
+            <span class="trust-card__icon"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg></span>
+            <h2>No ad or tracking SDK</h2>
+            <p>The app declares no advertising, analytics, or crash-reporting SDK. The only ads in this project are the labelled slots on this website, and they never load inside the app.</p>
+          </article>
+        </div>
+
+        <article class="legal-card trust-panel" id="terminal">
+          <h2>Check it from a terminal</h2>
+          <p>If you prefer not to use the browser checker, these commands produce the same SHA-256. Compare all 64 characters, not just the first few.</p>
+
+          <div class="command-list">
+            <div class="command">
+              <header>
+                <h3>Linux</h3>
+                <button class="copy-btn" type="button" data-copy="sha256sum Nebula-v2.0.0.apk" data-copy-message="Linux command copied." hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+                </button>
+              </header>
+              <code>sha256sum Nebula-v2.0.0.apk</code>
+            </div>
+
+            <div class="command">
+              <header>
+                <h3>macOS</h3>
+                <button class="copy-btn" type="button" data-copy="shasum -a 256 Nebula-v2.0.0.apk" data-copy-message="macOS command copied." hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+                </button>
+              </header>
+              <code>shasum -a 256 Nebula-v2.0.0.apk</code>
+            </div>
+
+            <div class="command">
+              <header>
+                <h3>Windows PowerShell</h3>
+                <button class="copy-btn" type="button" data-copy="Get-FileHash .\Nebula-v2.0.0.apk -Algorithm SHA256" data-copy-message="PowerShell command copied." hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+                </button>
+              </header>
+              <code>Get-FileHash .\Nebula-v2.0.0.apk -Algorithm SHA256</code>
+            </div>
+          </div>
+
+          <h3 class="trust-subhead">Check the signature</h3>
+          <p>With Android SDK build-tools installed, <code>apksigner</code> prints the certificate digests. Compare the SHA-256 digest with the one above.</p>
+
+          <div class="command-list">
+            <div class="command">
+              <header>
+                <h3>Android SDK build-tools</h3>
+                <button class="copy-btn" type="button" data-copy="apksigner verify --print-certs Nebula-v2.0.0.apk" data-copy-message="apksigner command copied." hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+                </button>
+              </header>
+              <code>apksigner verify --print-certs Nebula-v2.0.0.apk</code>
+            </div>
+          </div>
+
+          <div class="trust-callout">
+            <strong>Expected certificate SHA-256</strong>
+            <div class="hash-line">
+              <code>87:0E:33:C0:DF:3B:AD:D6:35:8B:FA:B4:9C:12:66:7A:91:76:29:81:8F:DD:4B:3D:2D:5E:1B:D1:1C:69:0D:F0</code>
+              <button class="copy-btn" type="button" data-copy="87:0E:33:C0:DF:3B:AD:D6:35:8B:FA:B4:9C:12:66:7A:91:76:29:81:8F:DD:4B:3D:2D:5E:1B:D1:1C:69:0D:F0" data-copy-message="Certificate fingerprint copied." hidden>
+                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <article class="legal-card trust-panel" id="permissions">
+          <h2>What the app can access</h2>
+          <p>These are the eight unique permissions declared by the v2.0.0 manifest. Android also asks separately before granting the sensitive ones. A permission in the manifest does not mean the app uses it on every launch.</p>
+
+          <div class="trust-table-wrap">
+            <table class="trust-table">
+              <caption class="visually-hidden">Jukebox v2.0.0 Android permissions, why they are declared, and when they are used.</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Permission</th>
+                  <th scope="col">Why it is declared</th>
+                  <th scope="col">When it matters</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><code>INTERNET</code></th>
+                  <td data-label="Why it is declared">Streaming, search, lyrics, artwork, and the update check.</td>
+                  <td data-label="When it matters">Whenever you use an online feature.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>ACCESS_NETWORK_STATE</code></th>
+                  <td data-label="Why it is declared">Tells Wi-Fi from mobile data so “Wi-Fi only” downloads can work.</td>
+                  <td data-label="When it matters">Before a download starts.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>FOREGROUND_SERVICE</code></th>
+                  <td data-label="Why it is declared">Keeps playback and downloads alive when you leave the app.</td>
+                  <td data-label="When it matters">During playback or an active download.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>FOREGROUND_SERVICE_MEDIA_PLAYBACK</code></th>
+                  <td data-label="Why it is declared">Declares the media-playback service type required by newer Android versions.</td>
+                  <td data-label="When it matters">During playback.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>FOREGROUND_SERVICE_DATA_SYNC</code></th>
+                  <td data-label="Why it is declared">Declares the data-sync service type for long downloads and update downloads.</td>
+                  <td data-label="When it matters">During a download.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>POST_NOTIFICATIONS</code></th>
+                  <td data-label="Why it is declared">Shows the playback and download notifications.</td>
+                  <td data-label="When it matters">Android 13+. You can deny it and still use the app.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>READ_MEDIA_AUDIO</code></th>
+                  <td data-label="Why it is declared">Lets the local library scan audio files on your device.</td>
+                  <td data-label="When it matters">Android 13+. Only if you grant it.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>READ_EXTERNAL_STORAGE</code></th>
+                  <td data-label="Why it is declared">The older storage permission used for the local library on Android 12 and below.</td>
+                  <td data-label="When it matters">Android 12 and below. Only if you grant it.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p><strong>Not requested:</strong> location, camera, microphone, contacts, SMS, phone, calendar, accessibility, screen overlay, or “query all packages”. If a future release adds one of those, this page and the release notes should say why before you update.</p>
+
+          <div class="chip-row" aria-label="Permissions Jukebox does not request">
+            <span>No location</span>
+            <span>No camera</span>
+            <span>No microphone</span>
+            <span>No contacts</span>
+            <span>No SMS</span>
+            <span>No accessibility</span>
+          </div>
+
+          <div class="trust-callout">
+            <strong>Android backup is enabled</strong>
+            <p>If your device backs app data up to Google, playlists and settings may be included in that backup. You can turn backup off in Android settings. Jukebox does not operate the backup service and never receives the data.</p>
+          </div>
+        </article>
+
+        <article class="legal-card trust-panel" id="data">
+          <h2>What leaves your device</h2>
+          <p>Jukebox is a client, not a service. The maintainers run no account system and no telemetry server. These are the network paths that do exist.</p>
+
+          <ul class="trust-flows">
+            <li>
+              <strong>YouTube Music / Google</strong>
+              <span>Search terms, track and playlist IDs, playback requests, and — only if you connect an account — the session cookie stored on your device. Used for streaming, search, and account-backed requests.</span>
+            </li>
+            <li>
+              <strong>Lyrics providers</strong>
+              <span>Track metadata is sent to the providers configured in the app — Kpoe/LyricsPlus, Kugou, Unison, and LRCLIB — to fetch lyrics. Those services see the request metadata under their own policies.</span>
+            </li>
+            <li>
+              <strong>GitHub</strong>
+              <span>The app’s update checker requests the public Releases API. GitHub sees your IP address and user agent, like any other web request.</span>
+            </li>
+            <li>
+              <strong>Google ML Kit</strong>
+              <span>Translation models download on first use and run on-device. Lyrics are not sent to a translation server.</span>
+            </li>
+            <li>
+              <strong>Jukebox maintainers</strong>
+              <span>Nothing. There is no Jukebox account, no analytics endpoint, no advertising SDK, and no automatic crash reporting.</span>
+            </li>
+          </ul>
+
+          <p>If you open a GitHub issue and paste logs, remember that the issue is public. Remove cookies, tokens, email addresses, and file paths you do not want to share.</p>
+        </article>
+
+        <article class="legal-card trust-panel" id="signing">
+          <h2>Signing status, stated plainly</h2>
+          <p>Android only accepts an update when it is signed by the same certificate as the installed app. v2.0.0 is signed with the Android debug certificate above. The private key for that certificate was not kept, so it cannot be reused. v1.0.0’s checksum is listed for reference; this page does not claim a shared signing key across releases.</p>
+
+          <p>These are the published APK checksums:</p>
+
+          <div class="release-list">
+            <article>
+              <header>
+                <h3>v2.0.0</h3>
+                <time datetime="2026-10-19">19 October 2026</time>
+              </header>
+              <div class="hash-line">
+                <code>2a5a2a98a1fb0ad40710b41d10f31657047767b5dfe0f810a356240a2d6a4d06</code>
+                <button class="copy-btn" type="button" data-copy="2a5a2a98a1fb0ad40710b41d10f31657047767b5dfe0f810a356240a2d6a4d06" data-copy-message="v2.0.0 checksum copied." hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+                </button>
+              </div>
+            </article>
+            <article>
+              <header>
+                <h3>v1.0.0</h3>
+                <time datetime="2026-10-04">4 October 2026</time>
+              </header>
+              <div class="hash-line">
+                <code>ac40bb98d4ec25a149dce4b3331bf46ffe24fe4f64208bf6c1d0ca085b31ccd4</code>
+                <button class="copy-btn" type="button" data-copy="ac40bb98d4ec25a149dce4b3331bf46ffe24fe4f64208bf6c1d0ca085b31ccd4" data-copy-message="v1.0.0 checksum copied." hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span data-copy-label>Copy</span>
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <p>The next release uses a new release key and the <code>jukebox.music</code> package, so it will not update over v2.0.0. To move to it, back up your library and playlists, uninstall the old app, then install the new APK. Building from source with your own key is also fine for personal use. Do not install a “fixed” build from an unofficial mirror.</p>
+        </article>
+
+        <article class="legal-card trust-panel" id="free">
+          <h2>Why is it free?</h2>
+          <p>Jukebox is free software under GPL-3.0, not a trial, a demo, or a funnel for a subscription. There is no paid tier and no plan to add one.</p>
+          <ul>
+            <li><strong>No ads or trackers in the app.</strong> The app does not include advertising, analytics, or crash-reporting SDKs. That is a product decision, not a temporary promotion.</li>
+            <li><strong>No data business.</strong> There is no Jukebox account and no listening-history database to sell. The maintainers do not receive your library.</li>
+            <li><strong>The website pays its own way.</strong> The labelled ad slots and any future sponsor cover the domain, hosting, and build costs. They are kept outside the app.</li>
+            <li><strong>Donations are optional.</strong> Stars, clear bug reports, and pull requests are the support the project asks for first. If a donation link is added, it will be optional and clearly labelled.</li>
+          </ul>
+          <p>“Free” does not mean “no cost to build.” It means the cost is not extracted from your listening data or your attention inside the player.</p>
+        </article>
+
+        <article class="legal-card trust-panel" id="limits">
+          <h2>What this page does not prove</h2>
+          <p>Trust pages are easy to overclaim. Here are the limits, stated plainly.</p>
+          <ul>
+            <li><strong>No reproducible-build attestation yet.</strong> The checksum proves the file you downloaded is the file that was published. The signature proves who signed this APK, but v2.0.0 uses a debug certificate rather than a protected release key. Neither mathematically proves the binary was built from the public source.</li>
+            <li><strong>No third-party security audit.</strong> The code is public and the permission list is small, but nobody has audited every line for this page.</li>
+            <li><strong>No bug bounty.</strong> Security reports are welcome, but there is no guaranteed payment or response time.</li>
+            <li><strong>VirusTotal is a signal.</strong> It can miss new malware and can flag harmless files. Use it alongside the checksum and signature, not instead of them.</li>
+            <li><strong>Android itself is not risk-free.</strong> Sideloading bypasses the Play Store’s review. Keep Play Protect on, install only from the official release page, and uninstall anything you no longer use.</li>
+          </ul>
+          <div class="trust-callout trust-callout--pink">
+            <strong>The honest summary</strong>
+            <p>You still have to trust the maintainer to some degree. What you do not have to do is trust an anonymous mirror, a shortened link, or a file with no published hash.</p>
+          </div>
+        </article>
+
+        <article class="legal-card trust-panel" id="report">
+          <h2>Report a security issue</h2>
+          <p>Use GitHub’s private security advisory form instead of opening a public issue with exploit details. Include the app version, Android version, reproduction steps, and the impact you believe the issue has.</p>
+          <div class="release-actions">
+            <a class="btn btn--black" href="https://github.com/GoD444v/Jukebox/security/advisories/new" target="_blank" rel="noopener">
+              <svg class="icon icon--fill" aria-hidden="true"><use href="#i-github"/></svg>
+              Open a private report
+            </a>
+            <a class="link-arrow" href="https://github.com/GoD444v/Jukebox/issues" target="_blank" rel="noopener">
+              General bugs and questions
+              <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
+            </a>
+          </div>
+          <p>Please do not test against other people’s devices, accounts, or data. There is no bounty, but responsible reports will be credited if you want to be named.</p>
+        </article>
+
+        <a class="btn btn--ghost legal-back" href="index.html">
+          <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>
+          Back to Jukebox
+        </a>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom">
+        <p>© 2026 Jukebox · <a href="security.html">Security</a> · <a href="press.html">Press</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="https://github.com/GoD444v/Jukebox" target="_blank" rel="noopener">GitHub</a> · Not affiliated with YouTube or Google.</p>
+        <a class="back-top" href="index.html">Jukebox home</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="visually-hidden" role="status" aria-live="polite" data-copy-status></div>
+  <script src="js/trust.js" defer></script>
+</body>
+</html>

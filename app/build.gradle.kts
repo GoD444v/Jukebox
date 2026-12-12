@@ -31,15 +31,15 @@ val hasReleaseSigning = releaseSigning.getProperty("storeFile") != null &&
         releaseSigning.getProperty("keyAlias") != null
 
 android {
-    namespace = "nebula.music"
+    namespace = "jukebox.music"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "nebula.music"
+        applicationId = "jukebox.music"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 3
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

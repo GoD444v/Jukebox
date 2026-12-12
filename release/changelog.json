@@ -1,0 +1,56 @@
+{
+  "description": "Jukebox 2.1.0 rebrands the app and moves it to the jukebox.music application ID, adds an Apple Music-inspired player with ten word-by-word lyric styles, plus an in-app update checker and a website download funnel.",
+  "image": "",
+  "changelog": [
+    {
+      "title": "Rebrand",
+      "items": [
+        "Nebula is now Jukebox across the app, website, documentation, and release metadata",
+        "New application ID: jukebox.music",
+        "The v2.0.0 APK remains the legacy Nebula build and is not updated in place"
+      ]
+    },
+    {
+      "title": "Player",
+      "items": [
+        "Apple Music Inspired player: a softened artwork wash behind the existing chunky Jukebox controls",
+        "Player background style (Default / Apple Music) and button colors (Default / Primary / Tertiary)",
+        "Wavy seek bar and a wavy play/pause stamp, both settling when system animations are off",
+        "Hide volume slider option; the hardware stream keeps its current level"
+      ]
+    },
+    {
+      "title": "Lyrics",
+      "items": [
+        "Ten word-by-word styles: None, Fade, Glow, Slide, Karaoke, Apple Music, Apple Music V2 (Letter by Letter), Vivi Music (Fluid), Lyrics V2 (Fluid), and MetroLyrics",
+        "Slide adds a short line entrance; MetroLyrics uses a hard offset ink shadow",
+        "Player waves and the Slide entrance stop when system animations are off; word fills stay tied to playback time"
+      ]
+    },
+    {
+      "title": "Updates",
+      "items": [
+        "Checks GitHub Releases at startup and from Settings",
+        "Stable and beta channels, with the exact announced tag pinned through the website",
+        "Release notes parsed from changelog.json, with the release body as a fallback",
+        "What's New shown once after an update, plus an optional update notification"
+      ]
+    },
+    {
+      "title": "Download",
+      "items": [
+        "Update prompts open the official website instead of downloading inside the app",
+        "The website shows a 30-second ad gate before handing off to GitHub Releases",
+        "The website resolves the APK for the pinned release tag, so beta users stay on beta"
+      ]
+    },
+    {
+      "title": "Compatibility",
+      "items": [
+        "jukebox.music is a new app identity, so Android installs it alongside nebula.music",
+        "App data from the old package is not migrated automatically; use backup and restore",
+        "Publish the new build with a release key and keep it backed up before distributing"
+      ]
+    }
+  ]
+}
