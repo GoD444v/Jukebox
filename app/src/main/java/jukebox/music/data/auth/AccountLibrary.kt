@@ -34,4 +34,14 @@ object AccountLibrary {
             loading = false
         }
     }
+
+    /**
+     * Forgets the cached list. Called when "Sync with YouTube" is turned off so
+     * a later re-enable re-reads the library instead of showing a snapshot that
+     * may belong to a previous session.
+     */
+    fun clear() {
+        _playlists.value = null
+        loading = false
+    }
 }

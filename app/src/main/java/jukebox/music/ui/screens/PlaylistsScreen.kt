@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
+import jukebox.music.data.AppSettings
 import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtCookieStore
 import androidx.compose.material3.AlertDialog
@@ -214,7 +215,10 @@ fun PlaylistsScreen(
 
         // The account's own YouTube playlists, under the same gate. Tapping
         // a row opens getDetail on its browseId, so they play like any album.
-        if (YtCookieStore.hasSapisid()) {
+        // "Sync with YouTube" off hides this whole section: without it the
+        // switch would stop writes but still surface the account's library.
+        val syncOn by AppSettings.youtubeSync.state.collectAsState()
+        if (syncOn && YtCookieStore.hasSapisid()) {
             val ytPlaylists by AccountLibrary.playlists.collectAsState()
             val loaded = ytPlaylists
             // Dedup: filter out YouTube playlists whose name contains "liked"

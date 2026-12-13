@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import androidx.media3.common.Player
+import jukebox.music.data.AppSettings
 import jukebox.music.data.DetailPage
 import jukebox.music.data.LikeStore
 import jukebox.music.data.SearchRepository
@@ -221,7 +222,7 @@ fun AlbumDetailScreen(
                     } else {
                         null
                     },
-                    onDelete = if (browseId.startsWith("VL")) {
+                    onDelete = if (browseId.startsWith("VL") && AppSettings.youtubeSync.value) {
                         {
                             overflowOpen = false
                             confirmingDelete = true

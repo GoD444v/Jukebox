@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import jukebox.music.data.AppSettings
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtCookieStore
@@ -81,9 +82,12 @@ fun AddToPlaylistDialog(
     var creating by remember { mutableStateOf(false) }
 
     // Warm the account's YouTube playlists so the section below is not empty
-    // the first time the dialog opens.
+    // the first time the dialog opens. Same switch as everywhere else: with
+    // syncing off the dialog is a purely local list.
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (AccountLibrary.playlists.value == null) AccountLibrary.load()
+        if (AppSettings.youtubeSync.value && AccountLibrary.playlists.value == null) {
+            AccountLibrary.load()
+        }
     }
     val ytPlaylists by AccountLibrary.playlists.collectAsState()
 
@@ -146,7 +150,7 @@ fun AddToPlaylistDialog(
                 // The signed-in account's YouTube playlists. Adding here writes to the
                 // real YouTube library, so the call is fire-and-forget with a toast.
                 val yt = ytPlaylists?.filter { !it.title.contains("liked", ignoreCase = true) }
-                if (YtCookieStore.hasSapisid() && !yt.isNullOrEmpty()) {
+                if (AppSettings.youtubeSync.value && YtCookieStore.hasSapisid() && !yt.isNullOrEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         "YOUR YOUTUBE PLAYLISTS",

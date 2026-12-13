@@ -117,6 +117,7 @@ import jukebox.music.data.PlayerButtonStyle
 import jukebox.music.data.PlayerSliderStyle
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.StreamQuality
+import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtAuth
 import jukebox.music.data.models.SearchResult
 import androidx.compose.ui.tooling.preview.Preview
@@ -1416,7 +1417,16 @@ private fun AccountSection(pal: VoxPalette, auth: YtAuth, onSignIn: () -> Unit) 
             },
             checked = syncOn,
             enabled = ytSignedIn
-        ) { AppSettings.youtubeSync.set(it) }
+        ) { enabled ->
+            AppSettings.youtubeSync.set(enabled)
+            // The list of the account's playlists is a read from YouTube, so it
+            // belongs to the same switch: off forgets it, on re-reads it.
+            if (enabled && ytSignedIn) {
+                AccountLibrary.load(force = true)
+            } else {
+                AccountLibrary.clear()
+            }
+        }
     }
 }
 

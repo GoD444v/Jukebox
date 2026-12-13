@@ -109,6 +109,7 @@ import jukebox.music.updater.UpdateNotificationHelper
 import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtAuth
 import jukebox.music.data.auth.YtCookieAuth
+import jukebox.music.data.AppSettings
 import jukebox.music.data.LikeStore
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -162,7 +163,7 @@ class MainActivity : ComponentActivity() {
         LikeStore.init(applicationContext)
         // Warm the account library now so the Playlists tab doesn't pay the
         // 1-2s browse wait on first open.
-        if (YtCookieStore.hasSapisid()) AccountLibrary.load()
+        if (YtCookieStore.hasSapisid() && AppSettings.youtubeSync.value) AccountLibrary.load()
         // Startup update flow, mirroring Echo: check GitHub, show the release
         // notes, notify if the user wants it, then send every public download
         // path to the ad-supported website. What's New is fetched separately
