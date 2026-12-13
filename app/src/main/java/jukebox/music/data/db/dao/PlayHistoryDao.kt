@@ -21,4 +21,12 @@ interface PlayHistoryDao {
 
     @Query("SELECT * FROM play_history ORDER BY playedAt DESC, id DESC")
     fun observeAll(): Flow<List<PlayHistoryEntity>>
+
+    /**
+     * How many times one video has been played. Drives "auto-download
+     * frequently played songs", which uses the same rows the History screen
+     * shows rather than a second counter that could drift from them.
+     */
+    @Query("SELECT COUNT(*) FROM play_history WHERE videoId = :videoId")
+    suspend fun countFor(videoId: String): Int
 }

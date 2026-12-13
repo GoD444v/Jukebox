@@ -2,10 +2,17 @@ package jukebox.music.ui.components
 
 import android.content.Context
 import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -17,6 +24,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,42 +39,73 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.palette.graphics.Palette
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import coil3.BitmapImage
+import coil3.SingletonImageLoader
+import coil3.compose.LocalPlatformContext
 import coil3.compose.SubcomposeAsyncImage
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur as backdropBlur
+import com.kyant.backdrop.effects.colorControls
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 import jukebox.music.data.PlayerAppearancePrefs
+import jukebox.music.data.PlayerBackgroundStyle
 import jukebox.music.data.PlayerButtonStyle
 import jukebox.music.data.PlayerSliderStyle
 import jukebox.music.ui.theme.BorderBlack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -87,15 +126,197 @@ fun playerButtonColors(): Pair<Color, Color> = when (PlayerAppearancePrefs.butto
 }
 
 /**
- * Apple-Music-inspired wash: the current artwork, heavily softened, fading into
- * the active palette background. It deliberately does not use a blur on API 24
- * through 30 — `Modifier.blur` becomes a no-op there — so the scrim does the
- * legibility work on every device.
+ * The shared player backdrop. Three styles remain, each visibly distinct
+ * because each paints the song's own cover instead of a theme wash:
+ *
+ * - Default: the plain palette background
+ * - Apple Music: sharp cover over a 150dp-blurred halo, under a neutral veil
+ * - Liquid Glass: the cover as a saturated, counter-rotating colour mesh
+ *
+ * [compact] is used by the mini player, where a 64dp bar needs tighter scrims
+ * than a full screen.
  */
 @Composable
-fun AppleMusicBackdrop(artUrl: String?, modifier: Modifier = Modifier) {
+fun PlayerBackdrop(
+    style: PlayerBackgroundStyle,
+    artUrl: String?,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    when (style) {
+        PlayerBackgroundStyle.DEFAULT -> Box(
+            modifier.background(
+                if (compact) MaterialTheme.colorScheme.surface
+                else MaterialTheme.colorScheme.background
+            )
+        )
+        PlayerBackgroundStyle.APPLE_MUSIC -> AppleMusicBackdrop(artUrl, modifier)
+        PlayerBackgroundStyle.LIQUID_GLASS -> LiquidGlassBackdrop(artUrl, compact, modifier)
+    }
+}
+
+/** The app content layer glass surfaces sample from; set by MainActivity. */
+val LocalLiquidBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+/**
+ * True liquid glass over the captured app backdrop: saturation lift plus
+ * RenderEffect blur, optional lens refraction and the specular rim/shadow
+ * that make small pills read as physical glass. No-ops below API 31 (no
+ * RenderEffect) or when no backdrop was captured, so callers keep their
+ * painted fallback underneath.
+ */
+@Composable
+fun Modifier.liquidGlassSurface(
+    shape: Shape,
+    blurDp: Float = 8f,
+    edgeEffects: Boolean = true,
+    tintAlpha: Float = 0.4f
+): Modifier {
+    val backdrop = LocalLiquidBackdrop.current
+    if (backdrop == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
+    val tint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+        Color(0xFFFAFAFA)
+    } else {
+        Color(0xFF121212)
+    }
+    val density = LocalDensity.current
+    val blurPx = with(density) { blurDp.dp.toPx() }
+    val lensPx = with(density) { 24.dp.toPx() }
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            colorControls(saturation = 1.5f)
+            backdropBlur(blurPx)
+            if (edgeEffects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                lens(
+                    refractionHeight = lensPx,
+                    refractionAmount = lensPx,
+                    depthEffect = true,
+                    chromaticAberration = true
+                )
+            }
+        },
+        highlight = if (edgeEffects) ({ Highlight.Default }) else null,
+        shadow = if (edgeEffects) ({ Shadow.Default }) else null,
+        onDrawSurface = { drawRect(tint.copy(alpha = tintAlpha), size = size) }
+    )
+}
+
+/** Three accents sampled from the cover plus the deepest tone it carries. */
+private data class ArtworkColors(
+    val a: Color,
+    val b: Color,
+    val c: Color,
+    val deep: Color
+)
+
+/**
+ * Coil already decoded and cached this cover for the artwork itself, so asking
+ * for a 160px copy is nearly free and Palette runs off the main thread. A
+ * monochrome cover falls back to the active Jukebox accents instead of handing
+ * the backdrop three shades of grey.
+ */
+@Composable
+private fun rememberArtworkColors(artUrl: String?): ArtworkColors {
+    val context = LocalPlatformContext.current
+    val scheme = MaterialTheme.colorScheme
+    val fallback = ArtworkColors(
+        a = scheme.primary,
+        b = scheme.secondary,
+        c = scheme.tertiary,
+        deep = scheme.onBackground
+    )
+    var colors by remember(artUrl) { mutableStateOf(fallback) }
+    LaunchedEffect(artUrl) {
+        colors = fallback
+        if (artUrl.isNullOrBlank()) return@LaunchedEffect
+        val image = runCatching {
+            val result = SingletonImageLoader.get(context).execute(
+                ImageRequest.Builder(context).data(artUrl).size(160).build()
+            )
+            (result as? SuccessResult)?.image as? BitmapImage
+        }.getOrNull() ?: return@LaunchedEffect
+        // Palette needs a software bitmap; Coil may hand back a hardware one.
+        val bitmap = if (image.bitmap.config == Bitmap.Config.HARDWARE) {
+            runCatching { image.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+        } else {
+            image.bitmap
+        } ?: return@LaunchedEffect
+        val palette = withContext(Dispatchers.Default) {
+            suspendCancellableCoroutine<Palette?> { cont ->
+                Palette.from(bitmap).clearFilters().generate { p ->
+                    if (cont.isActive) cont.resume(p)
+                }
+            }
+        } ?: return@LaunchedEffect
+
+        val a = accentFrom(
+            palette.vibrantSwatch?.rgb ?: palette.lightVibrantSwatch?.rgb
+                ?: palette.dominantSwatch?.rgb,
+            fallback.a
+        )
+        val b = accentFrom(
+            palette.lightVibrantSwatch?.rgb ?: palette.vibrantSwatch?.rgb
+                ?: palette.mutedSwatch?.rgb,
+            fallback.b,
+            avoid = a
+        )
+        val c = accentFrom(
+            palette.darkVibrantSwatch?.rgb ?: palette.mutedSwatch?.rgb
+                ?: palette.dominantSwatch?.rgb,
+            fallback.c,
+            avoid = a,
+            avoid2 = b
+        )
+        val deep = palette.darkMutedSwatch?.rgb
+            ?: palette.darkVibrantSwatch?.rgb
+            ?: palette.dominantSwatch?.rgb
+        colors = ArtworkColors(
+            a = a,
+            b = b,
+            c = c,
+            deep = deep?.let { Color(it) } ?: fallback.deep
+        )
+    }
+    return colors
+}
+
+private fun accentFrom(
+    argb: Int?,
+    fallback: Color,
+    avoid: Color? = null,
+    avoid2: Color? = null
+): Color {
+    if (argb == null) return fallback
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(argb, hsv)
+    // A grey or near-black swatch cannot carry a background on its own.
+    if (hsv[1] < 0.22f || hsv[2] < 0.20f) return fallback
+    fun near(other: Color): Boolean {
+        val o = FloatArray(3)
+        android.graphics.Color.colorToHSV(other.toArgb(), o)
+        val d = kotlin.math.abs(hsv[0] - o[0]).let { if (it > 180f) 360f - it else it }
+        return d < 26f
+    }
+    if ((avoid != null && near(avoid)) || (avoid2 != null && near(avoid2))) return fallback
+    hsv[1] = hsv[1].coerceAtLeast(0.55f)
+    hsv[2] = hsv[2].coerceIn(0.52f, 0.92f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+@Composable
+private fun AppleMusicBackdrop(artUrl: String?, modifier: Modifier = Modifier) {
     val background = MaterialTheme.colorScheme.background
-    val accent = MaterialTheme.colorScheme.secondary
+    val colors = rememberArtworkColors(artUrl)
+    val dark = background.luminance() < 0.5f
+    // Echo's Apple Music layer: a full-screen blurred copy of the cover, with a
+    // sharp copy occupying the top 68% that dissolves into it. The foreground
+    // still has Jukebox's framed cover and yellow plate; this is only the paint.
+    // maxresdefault is the crispest Echo layer, but YouTube only generates it
+    // for some videos. Keep the mqdefault URL as a real fallback instead of
+    // letting a 404 leave the top 68% empty and turn Apple Music into Blur.
+    var sharpModel by remember(artUrl) { mutableStateOf(sharpArtUrl(artUrl) ?: artUrl) }
     Box(modifier.background(background)) {
         if (!artUrl.isNullOrBlank()) {
             SubcomposeAsyncImage(
@@ -104,41 +325,210 @@ fun AppleMusicBackdrop(artUrl: String?, modifier: Modifier = Modifier) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(64.dp)
-                    .alpha(0.62f),
+                    .blur(150.dp)
+                    .alpha(1f),
                 loading = {},
                 error = {}
             )
         } else {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(accent.copy(alpha = 0.22f), background)
-                        )
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(
+                    Brush.linearGradient(
+                        listOf(colors.a, colors.b, background),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height * 0.75f)
                     )
+                )
+            }
+        }
+        if (!sharpModel.isNullOrBlank()) {
+            SubcomposeAsyncImage(
+                model = sharpModel,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onError = {
+                    if (sharpModel != artUrl) sharpModel = artUrl
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.68f)
+                    // Offscreen is required for DstIn to mask the sharp cover
+                    // instead of painting black over the page.
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.Black,
+                                    0.70f to Color.Black,
+                                    0.88f to Color.Black.copy(alpha = 0.40f),
+                                    1.00f to Color.Transparent
+                                )
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    },
+                loading = {},
+                error = {}
             )
         }
-        // The art is brightest at the top and melts into the normal palette by
-        // the time the title, slider and cards begin. That keeps every existing
-        // text colour readable instead of forcing a second, white-only theme.
-        // The base scrim matters on API 24–30, where Modifier.blur is a no-op:
-        // the sheet still has to carry dark ink over saturated artwork.
+        // Echo's controls sit on the still-bright blurred cover. Its veil is a
+        // neutral black 0.05→0.40; Jukebox light themes substitute a white veil
+        // so the cover keeps its hue without turning the page muddy.
         Box(
             Modifier
                 .fillMaxSize()
-                .background(background.copy(alpha = 0.22f))
+                .background(
+                    if (dark) {
+                        Brush.verticalGradient(
+                            0.00f to Color.Black.copy(alpha = 0.05f),
+                            0.58f to Color.Black.copy(alpha = 0.05f),
+                            1.00f to Color.Black.copy(alpha = 0.40f)
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.00f to Color.White.copy(alpha = 0.02f),
+                            0.58f to Color.White.copy(alpha = 0.05f),
+                            1.00f to Color.White.copy(alpha = 0.35f)
+                        )
+                    }
+                )
         )
+    }
+}
+
+/** Best-resolution sibling of a YouTube thumbnail, for the sharp Echo layer. */
+private fun sharpArtUrl(url: String?): String? = when {
+    url.isNullOrBlank() -> null
+    "/mqdefault." in url -> url.replace("/mqdefault.", "/maxresdefault.")
+    "/hqdefault." in url -> url.replace("/hqdefault.", "/maxresdefault.")
+    "/sddefault." in url -> url.replace("/sddefault.", "/maxresdefault.")
+    else -> url
+}
+
+/**
+ * Echo's mesh recipe: the cover at 1.7x, saturation 1.8, in three blurred
+ * counter-rotating copies over black. Painted behind the Liquid Glass
+ * full player (Echo runs the same branch for its Live Mesh style).
+ */
+@Composable
+private fun MeshArtBackdrop(artUrl: String?, modifier: Modifier) {
+    val colors = rememberArtworkColors(artUrl)
+    val motion = rememberMotionEnabled()
+    val transition = rememberInfiniteTransition(label = "meshArt")
+    val anchorRaw by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = -360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(80000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "anchorRotation"
+    )
+    val fastRaw by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(40000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "fastRotation"
+    )
+    val slowRaw by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(60000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "slowRotation"
+    )
+    val anchorRotation = if (motion) anchorRaw else 0f
+    val fastRotation = if (motion) fastRaw else 0f
+    val slowRotation = if (motion) slowRaw else 0f
+
+    Box(modifier.background(Color.Black)) {
+        AnimatedContent(
+            targetState = artUrl,
+            transitionSpec = { fadeIn(tween(1500)) togetherWith fadeOut(tween(1500)) },
+            label = "meshArt"
+        ) { url ->
+            if (!url.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.7f
+                            scaleY = 1.7f
+                        }
+                ) {
+                    val matrix = remember {
+                        ColorMatrix().apply { setToSaturation(1.8f) }
+                    }
+                    val filter = remember(matrix) { ColorFilter.colorMatrix(matrix) }
+                    SubcomposeAsyncImage(
+                        model = url,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = filter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blur(100.dp)
+                            .graphicsLayer { rotationZ = anchorRotation },
+                        loading = {},
+                        error = {}
+                    )
+                    SubcomposeAsyncImage(
+                        model = url,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = filter,
+                        alignment = Alignment.TopStart,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blur(120.dp)
+                            .graphicsLayer {
+                                rotationZ = fastRotation
+                                alpha = 0.6f
+                            },
+                        loading = {},
+                        error = {}
+                    )
+                    SubcomposeAsyncImage(
+                        model = url,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = filter,
+                        alignment = Alignment.BottomEnd,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blur(120.dp)
+                            .graphicsLayer {
+                                rotationZ = slowRotation
+                                alpha = 0.5f
+                            },
+                        loading = {},
+                        error = {}
+                    )
+                }
+            } else {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            listOf(colors.a, colors.b, colors.deep)
+                        )
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.20f)))
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.00f to background.copy(alpha = 0.10f),
-                        0.30f to background.copy(alpha = 0.52f),
-                        0.66f to background.copy(alpha = 0.92f),
-                        1.00f to background
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f))
                     )
                 )
         )
@@ -146,9 +536,40 @@ fun AppleMusicBackdrop(artUrl: String?, modifier: Modifier = Modifier) {
 }
 
 /**
- * Seek bar with an optional travelling wave. The stock Material slider remains
- * the default. The wavy variant keeps the same range semantics, tap-to-seek and
- * drag-to-seek behaviour, and reports progress to accessibility services.
+ * Liquid Glass backdrop, Echo-style. Full player: the mesh recipe —
+ * the cover at 1.7x, saturation pushed to 1.8, in three counter-rotating
+ * blurred copies over black (colour, not drawn panes: the glass itself
+ * lives on the mini-player bar and the poster controls, sampling real
+ * backdrop). Compact (mini player paint under the glass surface): a
+ * vertical palette wash under a black 0.20 veil.
+ */
+@Composable
+private fun LiquidGlassBackdrop(artUrl: String?, compact: Boolean, modifier: Modifier) {
+    val background = MaterialTheme.colorScheme.background
+    val colors = rememberArtworkColors(artUrl)
+    val motion = rememberMotionEnabled()
+
+    if (compact) {
+        Box(modifier.background(background)) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(colors.a, colors.b, colors.deep)
+                    )
+                )
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.20f)))
+        }
+        return
+    }
+
+    MeshArtBackdrop(artUrl, modifier)
+}
+
+/**
+ * Seek bar with optional travelling wave. The stock Material slider remains the
+ * default. Wavy, Squiggly and Slim keep the same range semantics, tap-to-seek
+ * and drag-to-seek behaviour, and report progress to accessibility services.
  */
 @Composable
 fun JukeboxSeekSlider(
@@ -180,29 +601,39 @@ fun JukeboxSeekSlider(
     val fraction = if (valueRange.endInclusive > valueRange.start) {
         (shown - valueRange.start) / (valueRange.endInclusive - valueRange.start)
     } else 0f
+
+    val wavy = style == PlayerSliderStyle.WAVY || style == PlayerSliderStyle.SQUIGGLY
+    val squiggly = style == PlayerSliderStyle.SQUIGGLY
+    val maxAmplitude = if (squiggly) 2.4f else 3.2f
     val amplitude by animateFloatAsState(
-        targetValue = if (isPlaying) 3.2f else 0f,
+        targetValue = if (isPlaying && wavy && motion) maxAmplitude else 0f,
         animationSpec = tween(260, easing = LinearEasing),
         label = "seekWaveAmplitude"
     )
-    val phase = if (isPlaying && motion) {
+    val phase = if (wavy && isPlaying && motion) {
         val transition = rememberInfiniteTransition(label = "seekWave")
         // Hold the State, not the Float: reading .value inside Canvas draw keeps
         // the 60fps wave out of composition and invalidates only the draw pass.
         transition.animateFloat(
             initialValue = 0f,
             targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(1900, easing = LinearEasing)),
+            animationSpec = infiniteRepeatable(
+                tween(if (squiggly) 1350 else 1900, easing = LinearEasing)
+            ),
             label = "seekWavePhase"
         )
     } else null
+
+    val stroke = if (style == PlayerSliderStyle.SLIM) 2.5.dp else 4.dp
+    val thumbRadius = if (style == PlayerSliderStyle.SLIM) 5.5.dp else 7.dp
+    val trackHeight = if (style == PlayerSliderStyle.SLIM) 38.dp else 44.dp
     val inactive = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
     val thumbFill = MaterialTheme.colorScheme.surface
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(trackHeight)
             .semantics {
                 contentDescription = "Seek"
                 progressBarRangeInfo = ProgressBarRangeInfo(shown, valueRange, 0)
@@ -214,10 +645,10 @@ fun JukeboxSeekSlider(
                     }
                 }
             }
-            .pointerInput(enabled, valueRange.start, valueRange.endInclusive) {
+            .pointerInput(enabled, valueRange.start, valueRange.endInclusive, thumbRadius) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
-                    val inset = 7.dp.toPx()
+                    val inset = thumbRadius.toPx()
                     val usable = (size.width.toFloat() - inset * 2f).coerceAtLeast(1f)
                     fun positionToValue(x: Float): Float {
                         val f = ((x - inset) / usable).coerceIn(0f, 1f)
@@ -243,71 +674,77 @@ fun JukeboxSeekSlider(
             }
     ) {
         val phaseValue = phase?.value ?: 0f
-        val stroke = 4.dp.toPx()
-        val thumbRadius = 7.dp.toPx()
-        val left = thumbRadius
-        val right = size.width - thumbRadius
+        val strokePx = stroke.toPx()
+        val thumbPx = thumbRadius.toPx()
+        val left = thumbPx
+        val right = size.width - thumbPx
         val centerY = size.height / 2f
         val endX = left + (right - left) * fraction
-        val wavelength = 34.dp.toPx()
-        val amplitudePx = amplitude.dp.toPx()
-        val step = 2.dp.toPx().coerceAtLeast(1f)
 
-        val wave = Path()
-        var x = left
-        while (x <= right) {
-            val y = centerY + sin(((x - left) / wavelength) * (2f * PI).toFloat() + phaseValue) *
-                amplitudePx
-            if (x == left) wave.moveTo(x, y) else wave.lineTo(x, y)
-            x += step
-        }
-
-        drawPath(wave, color = inactive, style = Stroke(stroke, cap = StrokeCap.Round))
-        clipRect(left = 0f, top = 0f, right = endX, bottom = size.height) {
-            drawPath(wave, color = accent, style = Stroke(stroke, cap = StrokeCap.Round))
+        if (wavy) {
+            val wavelength = (if (squiggly) 17.dp else 34.dp).toPx()
+            val amplitudePx = amplitude.dp.toPx()
+            val step = 2.dp.toPx().coerceAtLeast(1f)
+            val wave = androidx.compose.ui.graphics.Path()
+            var x = left
+            while (x <= right) {
+                val y = centerY +
+                    sin(((x - left) / wavelength) * (2f * PI).toFloat() + phaseValue) *
+                    amplitudePx
+                if (x == left) wave.moveTo(x, y) else wave.lineTo(x, y)
+                x += step
+            }
+            drawPath(wave, color = inactive, style = Stroke(strokePx, cap = StrokeCap.Round))
+            clipRect(left = 0f, top = 0f, right = endX, bottom = size.height) {
+                drawPath(wave, color = accent, style = Stroke(strokePx, cap = StrokeCap.Round))
+            }
+        } else {
+            drawLine(
+                color = inactive,
+                start = Offset(left, centerY),
+                end = Offset(right, centerY),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = accent,
+                start = Offset(left, centerY),
+                end = Offset(endX, centerY),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round
+            )
         }
 
         drawCircle(
             color = thumbFill,
-            radius = thumbRadius,
+            radius = thumbPx,
             center = Offset(endX, centerY)
         )
         drawCircle(
             color = accent,
-            radius = thumbRadius,
+            radius = thumbPx,
             center = Offset(endX, centerY),
-            style = Stroke(3.dp.toPx())
+            style = Stroke(if (style == PlayerSliderStyle.SLIM) 2.dp.toPx() else 3.dp.toPx())
         )
     }
 }
 
 /**
- * Play/pause button with a gently lobed outline while music is playing. Paused
- * (or waves switched off) it settles to a plain circle. The shape is static
- * between play/pause changes; the seek bar owns the continuous motion, so the
- * button does not recompose every frame on low-end devices.
+ * The square transport stamp. It deliberately shares the 16dp corner radius and
+ * 3dp ink border used by every other chunky button, so play/pause reads as part
+ * of the same control family instead of a lone circle.
  */
 @Composable
-fun WavyPlayButton(
+fun ChunkyPlayButton(
     playing: Boolean,
     onClick: () -> Unit,
     size: Dp,
     fill: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
-    wavy: Boolean = PlayerAppearancePrefs.wavyPlayPause,
     shadowOffset: Dp = 4.dp
 ) {
-    val indent by animateFloatAsState(
-        targetValue = if (playing && wavy) 0.085f else 0f,
-        animationSpec = tween(320, easing = LinearEasing),
-        label = "wavyButtonIndent"
-    )
-    val shape: Shape = remember(wavy, indent) {
-        if (wavy) WavyButtonShape(lobes = 9, indent = indent)
-        else RoundedCornerShape(16.dp)
-    }
-
+    val shape = RoundedCornerShape(16.dp)
     Box(modifier.size(size)) {
         Box(
             modifier = Modifier
@@ -334,38 +771,10 @@ fun WavyPlayButton(
     }
 }
 
-/** Polar rose sampled into a path. Nine shallow lobes read as a soft stamp. */
-private data class WavyButtonShape(
-    val lobes: Int,
-    val indent: Float
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density
-    ): Outline {
-        val path = Path()
-        val steps = 120
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val rx = cx
-        val ry = cy
-        for (i in 0..steps) {
-            val angle = i * (2f * PI.toFloat()) / steps
-            val radius = 1f - indent + indent * cos(lobes * angle)
-            val x = cx + rx * radius * cos(angle)
-            val y = cy + ry * radius * sin(angle)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-        return Outline.Generic(path)
-    }
-}
-
 /**
  * The system "remove animations" switch also turns off Compose animations.
- * Reading the global setting keeps the seek wave and the lyrics slide
- * entrance honest for users who explicitly asked for less motion.
+ * Reading the global setting keeps the seek wave and the ambient player paints
+ * honest for users who explicitly asked for less motion.
  */
 @Composable
 fun rememberMotionEnabled(): Boolean {

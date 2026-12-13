@@ -191,13 +191,11 @@ fun PlaylistsScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Liked songs from the signed-in YouTube account. Only shown with a
-        // cookie session — no SAPISID means the browse answers anonymously and
-        // an empty "Liked songs" page would look like data loss.
-        if (YtCookieStore.hasSapisid()) {
-            LikedEntryCard(onClick = onOpenLiked)
-            Spacer(modifier = Modifier.height(14.dp))
-        }
+        // Liked songs. Shown regardless of sign-in: local likes are mirrored
+        // on this device, so a signed-out user still has a real list here
+        // instead of the card vanishing and reading as a broken feature.
+        LikedEntryCard(onClick = onOpenLiked)
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Local songs, labelled exactly as EchoMusic labels this entry ("Local").
         LocalEntryCard(onClick = onOpenLocal)

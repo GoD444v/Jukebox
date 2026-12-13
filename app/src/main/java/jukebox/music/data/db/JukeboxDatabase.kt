@@ -21,7 +21,7 @@ import jukebox.music.data.db.entities.SpeedDialItem
         LocalSong::class, PlaylistEntity::class, PlaylistSongEntity::class,
         PlayHistoryEntity::class, SpeedDialItem::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class JukeboxDatabase : RoomDatabase() {
@@ -52,7 +52,7 @@ abstract class JukeboxDatabase : RoomDatabase() {
             Room.databaseBuilder(context.applicationContext, JukeboxDatabase::class.java, name)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
+                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
                 )
 
         fun getDatabase(context: Context): JukeboxDatabase {
@@ -186,6 +186,17 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `local_songs` ADD COLUMN `dateModified` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/**
+ * v8 -> v9 adds playlists.remoteId, the YouTube Music playlist a local playlist is
+ * linked to (null = local-only). Nullable with no default: every existing playlist
+ * stays local-only until it is explicitly linked by a later sync.
+ */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `playlists` ADD COLUMN `remoteId` TEXT")
     }
 }
 

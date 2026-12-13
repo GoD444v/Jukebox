@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -11,8 +12,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import jukebox.music.data.AppSettings
+import jukebox.music.data.LikeStore
 import jukebox.music.data.LyricsRepository
 import jukebox.music.data.SearchRepository
+import jukebox.music.data.StreamQuality
+import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.data.db.JukeboxDatabase
 import jukebox.music.data.db.entities.LocalSong
@@ -45,6 +50,14 @@ private const val NOW_PLAYING_KEY = "now_playing"
 // Full queue persistence (Echo's saveQueueToDisk concept): all songs + currentIndex
 // + positionMs, so Next/Previous work immediately after relaunch.
 private const val QUEUE_KEY = "queue_state"
+// Duration is saved beside the queue so a restored song shows a real total
+// before the player has a MediaItem again. Separate key: appending it to the
+// queue format would make old saved queues decode it as a song line.
+private const val QUEUE_DURATION_KEY = "queue_duration_ms"
+// A resumed player can be killed at any moment (an in-place app update does it
+// without calling onCleared), so the queue + live position are checkpointed
+// while playback runs instead of only on teardown.
+private const val PERSIST_EVERY_MS = 4000L
 // Autoplay: at the end of the queue, wrap to the top instead of stopping. ON by default —
 // stopping dead after one album is the surprising outcome, not the expected one.
 private const val AUTOPLAY_KEY = "autoplay_on"
@@ -53,6 +66,10 @@ private const val PAUSE_HISTORY_KEY = "pause_history"
 // Crossfade: fade the last seconds of a track down and the next track back up. Off by
 // default — it changes how every single track ends, so it stays opt-in.
 private const val CROSSFADE_KEY = "crossfade_on"
+// Shuffle/repeat are only written when "Remember shuffle and repeat" is on, and
+// the reader is gated on the same switch.
+private const val SHUFFLE_KEY = "shuffle_on"
+private const val REPEAT_KEY = "repeat_mode"
 // The fade window. 3s matches the common player default: long enough to hear, short
 // enough that skipping away from a track never spends much of its life at low volume.
 private const val CROSSFADE_MS = 3000
@@ -99,8 +116,14 @@ class PlayerViewModel : ViewModel() {
         private set
     var positionMs by mutableStateOf(0L)
         private set
-    // Position saved on restore, used when the user presses play to resume.
+    // Position and duration saved on restore. The pair is shown until the player
+    // has a live MediaItem again, and savedPositionMs is the seek target when the
+    // user presses Play after an update killed the playback service.
     private var savedPositionMs = 0L
+    private var savedDurationMs = 0L
+    // Timestamp (elapsedRealtime) of the last checkpoint, so the 500ms ticker can
+    // save every few seconds without hammering SharedPreferences.
+    private var lastPersistAt = 0L
     // Frame-rate position for the LYRICS PANEL ONLY. The slider above is happy at
     // 2Hz, but every word/character highlight style interpolates against this, and
     // at 2Hz Apple V2's per-character fill and Glow's pulse visibly stutter. Kept as
@@ -135,6 +158,14 @@ class PlayerViewModel : ViewModel() {
         private set
     var crossfadeOn by mutableStateOf(false)
         private set
+    // Sleep timer: wall-clock deadline checked on the 500ms ticker. Echo's
+    // Apple player surfaces this in its bottom pill; pausing is the whole
+    // feature — no fade, no track-end variant.
+    var sleepTimerActive by mutableStateOf(false)
+        private set
+    var sleepTimerRemainingMs by mutableLongStateOf(0L)
+        private set
+    private var sleepTimerEndsAtMs = 0L
     /**
      * True once the user has edited the queue themselves ("Play next" / "Add to queue").
      *
@@ -246,6 +277,13 @@ class PlayerViewModel : ViewModel() {
             pauseHistory = prefs.getBoolean(PAUSE_HISTORY_KEY, false)
             crossfadeOn = prefs.getBoolean(CROSSFADE_KEY, false)
             queueIsHandBuilt = prefs.getBoolean(HAND_BUILT_KEY, false)
+            // Shuffle and repeat start off normally because a fresh ViewModel owns
+            // no queue. "Remember shuffle and repeat" opts into carrying the last
+            // modes across a cold start; without it the old rule stands.
+            if (AppSettings.rememberShuffleRepeat.value) {
+                shuffleOn = prefs.getBoolean(SHUFFLE_KEY, false)
+                repeatMode = prefs.getInt(REPEAT_KEY, Player.REPEAT_MODE_OFF)
+            }
         }
         playerManager.setRepeatMode(repeatMode)
         playerManager.setShuffleModeEnabled(shuffleOn)
@@ -275,8 +313,19 @@ class PlayerViewModel : ViewModel() {
         ticker?.cancel()
         ticker = viewModelScope.launch {
             while (true) {
-                positionMs = playerManager.positionMs()
-                durationMs = playerManager.durationMs()
+                // After an update (or any process death) the playback service is
+                // gone, so the controller reports 0:00 for a song the queue still
+                // remembers. Keep showing the saved checkpoint until the user
+                // presses Play and a real MediaItem exists again.
+                val hasItem = playerManager.currentMediaItem() != null
+                positionMs = if (hasItem) playerManager.positionMs() else savedPositionMs.coerceAtLeast(0L)
+                durationMs = if (hasItem) {
+                    playerManager.durationMs().takeIf { it > 0L } ?: savedDurationMs
+                } else {
+                    savedDurationMs
+                }
+                if (hasItem) savedPositionMs = positionMs
+                if (durationMs > 0L) savedDurationMs = durationMs
                 // A stream that stalls emits no PlaybackException, so onPlaybackError
                 // never fires and retryPlayback() never runs — the song sat at 0:00
                 // forever. The watchdog turns that silence into an action, and owns
@@ -284,11 +333,23 @@ class PlayerViewModel : ViewModel() {
                 // retryPlayback refuses to touch) still stops after three.
                 when (stallWatchdog.onTick(System.currentTimeMillis(), isBuffering && playRequested)) {
                     StallAction.Retry -> retryPlayback()
-                    StallAction.GiveUp -> currentSongTitle = "Couldn't load audio"
+                    StallAction.GiveUp -> giveUpOnTrack()
                     StallAction.None -> Unit
                 }
                 updateLyricIndex()
                 tickCrossfade()
+                if (sleepTimerActive) {
+                    val remaining = sleepTimerEndsAtMs - System.currentTimeMillis()
+                    if (remaining <= 0L) {
+                        sleepTimerActive = false
+                        sleepTimerRemainingMs = 0L
+                        sleepTimerEndsAtMs = 0L
+                        if (isPlaying) togglePlay()
+                    } else {
+                        sleepTimerRemainingMs = remaining
+                    }
+                }
+                persistPlaybackState()
                 delay(500)
             }
         }
@@ -308,6 +369,9 @@ class PlayerViewModel : ViewModel() {
     // the current index, and the playback position — so Next/Previous work and the
     // song resumes from where it left off. Falls back to the old single-song key.
     private fun restoreNowPlaying() {
+        // "Restore last queue on app start" is the switch for this whole path: with
+        // it off a relaunch starts on an empty player, not on whatever was playing.
+        if (!AppSettings.persistentQueue.value) return
         val prefs = appContext?.getSharedPreferences("jukebox", Context.MODE_PRIVATE) ?: return
 
         // Try the full queue first
@@ -326,6 +390,9 @@ class PlayerViewModel : ViewModel() {
                 currentSongTitle = current.title
                 currentArtist = current.artist
                 savedPositionMs = state.positionMs
+                savedDurationMs = prefs.getLong(QUEUE_DURATION_KEY, 0L)
+                positionMs = savedPositionMs
+                durationMs = savedDurationMs
                 isPlaying = false
                 return
             }
@@ -344,19 +411,51 @@ class PlayerViewModel : ViewModel() {
         currentSongTitle = item.title
         currentArtist = item.artist
         savedPositionMs = 0L
+        savedDurationMs = 0L
+        positionMs = 0L
+        durationMs = 0L
         isPlaying = false
     }
 
-    // Save the full queue + currentIndex + positionMs (Echo's saveQueueToDisk).
-    // Called on onCleared so the queue survives app restart.
+    // Save the full queue + currentIndex + live position (Echo's saveQueueToDisk).
+    // Runs on every ticker checkpoint, seek, pause, track change and teardown, so an
+    // in-place update that kills the process still restores the right song and spot.
     private fun saveQueue() {
         val prefs = appContext?.getSharedPreferences("jukebox", Context.MODE_PRIVATE) ?: return
-        if (queue.isEmpty()) return
+        // With "Restore last queue" off there is nothing to come back to, and a
+        // stale snapshot would still be there years later when the switch is
+        // turned back on. So the switch also governs the write.
+        if (!AppSettings.persistentQueue.value || queue.isEmpty()) {
+            // An emptied queue must not resurrect a deleted song on the next launch.
+            prefs.edit()
+                .remove(QUEUE_KEY)
+                .remove(QUEUE_DURATION_KEY)
+                .remove(NOW_PLAYING_KEY)
+                .putBoolean(HAND_BUILT_KEY, false)
+                .apply()
+            return
+        }
         val songs = queue.map {
             PlaybackModes.SongInfo(it.videoId, it.title, it.artist, it.thumbnailUrl)
         }
         val encoded = PlaybackModes.encodeQueue(songs, queueIndex, positionMs)
-        prefs.edit().putString(QUEUE_KEY, encoded).putBoolean(HAND_BUILT_KEY, queueIsHandBuilt).apply()
+        prefs.edit()
+            .putString(QUEUE_KEY, encoded)
+            .putLong(QUEUE_DURATION_KEY, durationMs)
+            .putBoolean(HAND_BUILT_KEY, queueIsHandBuilt)
+            .apply()
+    }
+
+    /**
+     * Checkpoints the queue + position at most every [PERSIST_EVERY_MS] from the
+     * ticker. Meaningful events (pause, seek, track change, teardown) pass
+     * [force] so the saved state never lags behind what the user just did.
+     */
+    private fun persistPlaybackState(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastPersistAt < PERSIST_EVERY_MS) return
+        lastPersistAt = now
+        saveQueue()
     }
 
     // Remember whatever starts playing, so a relaunch can show it again.
@@ -393,9 +492,12 @@ class PlayerViewModel : ViewModel() {
             }
         )
         queueScope = scope
-        if (shuffle != shuffleOn) {
-            shuffleOn = shuffle
-            playerManager.setShuffleModeEnabled(shuffle)
+        // Persistent shuffle exists to stop a new source from resetting the mode;
+        // it overrides the per-scope rule rather than fighting it.
+        val targetShuffle = if (AppSettings.persistentShuffle.value) shuffleOn else shuffle
+        if (targetShuffle != shuffleOn) {
+            shuffleOn = targetShuffle
+            playerManager.setShuffleModeEnabled(targetShuffle)
         }
         val mapped = when (repeat) {
             PlaybackModes.REPEAT_ONE -> Player.REPEAT_MODE_ONE
@@ -406,6 +508,7 @@ class PlayerViewModel : ViewModel() {
             repeatMode = mapped
             playerManager.setRepeatMode(mapped)
         }
+        persistMode()
     }
 
     /** Shuffle as [scope] should show it: on only while that source owns the queue. */
@@ -479,6 +582,12 @@ class PlayerViewModel : ViewModel() {
     fun playAll(items: List<SearchResult>, scope: String? = null) {
         if (items.isEmpty()) return
         enterScope(scope)
+        // "Shuffle album/playlist first": starting a list is the moment the user
+        // means shuffle, so it turns on here instead of waiting for a second tap.
+        if (AppSettings.shuffleFirst.value && !shuffleOn && items.size > 1) {
+            shuffleOn = true
+            playerManager.setShuffleModeEnabled(true)
+        }
         queue.clear()
         history.clear()
         queue.addAll(items)
@@ -560,6 +669,9 @@ fun currentQueue(): List<SearchResult> = queue.toList()
  * what someone means when they reach for it from a song they just found.
  */
 fun playNext(item: SearchResult) {
+    // Queue edits are the only place a duplicate can enter (radio top-ups already
+    // merge by id), so the guard lives here as well as in addToQueue.
+    if (AppSettings.preventDuplicates.value && queue.any { it.videoId == item.videoId }) return
     if (queue.isEmpty()) {
         play(item)
     } else {
@@ -582,15 +694,24 @@ fun playNext(item: SearchResult) {
      */
     fun playNext(items: List<SearchResult>) {
         if (items.isEmpty()) return
+        // Filter before choosing the branch: a block whose every song is already
+        // queued must not turn into a call to play() that replaces the queue.
+        val accepted = if (AppSettings.preventDuplicates.value) {
+            items.filterNot { candidate -> queue.any { it.videoId == candidate.videoId } }
+                .distinctBy { it.videoId }
+        } else {
+            items
+        }
+        if (accepted.isEmpty()) return
         if (queue.isEmpty()) {
             // Nothing playing: the first song becomes the current one and the rest go
             // behind it. play() clears the hand-built lockout, so the flag is set after.
-            play(items.first())
-            addToQueue(items.drop(1))
+            play(accepted.first())
+            addToQueue(accepted.drop(1))
             return
         }
         val at = (queueIndex + 1).coerceIn(0, queue.size)
-        queue.addAll(at, items)
+        queue.addAll(at, accepted)
         publishQueue()
         queueIsHandBuilt = true
     }
@@ -603,6 +724,7 @@ fun playNext(item: SearchResult) {
 
     /** Queues [item] at the end of the list. */
 fun addToQueue(item: SearchResult) {
+    if (AppSettings.preventDuplicates.value && queue.any { it.videoId == item.videoId }) return
     if (queue.isEmpty()) {
         play(item)
     } else {
@@ -674,10 +796,15 @@ fun addToQueue(item: SearchResult) {
                 isPlaying = false
                 isLoading = false
                 savedPositionMs = 0L
+                savedDurationMs = 0L
+                durationMs = 0L
                 _lyrics.value = null
                 _lyricIndex.value = -1
                 lyricsJob?.cancel()
                 _isLoadingLyrics.value = false
+                // Removes queue_state too — otherwise the deleted last song came
+                // back the next time the app opened.
+                persistPlaybackState(force = true)
             }
             wasCurrent -> queue.getOrNull(queueIndex)?.let { resolveAndPlay(it) }
         }
@@ -718,7 +845,9 @@ fun addToQueue(item: SearchResult) {
         }
         // Keep the radio stocked rather than waiting for it to run dry: the tail is
         // replaced before the user ever hears the end of it.
-        if (radioGrows && queue.size - queueIndex <= TOPUP_AT) topUpRadio()
+        // "Auto load more songs" is the switch for queue growth; with it off the
+        // radio still delivers the next track on demand, it just stops stocking.
+        if (AppSettings.autoLoadMore.value && radioGrows && queue.size - queueIndex <= TOPUP_AT) topUpRadio()
     }
 
     private fun topUpRadio() {
@@ -784,6 +913,7 @@ fun addToQueue(item: SearchResult) {
         playerManager.seekTo(ms)
         positionMs = ms
         updateLyricIndex()
+        persistPlaybackState(force = true)
         broadcastIfHost(PlaybackActions.SEEK, ms)
     }
 
@@ -805,11 +935,30 @@ fun addToQueue(item: SearchResult) {
         }
         repeatMode = next
         playerManager.setRepeatMode(next)
+        persistMode()
     }
 
     fun toggleShuffle() {
         shuffleOn = !shuffleOn
         playerManager.setShuffleModeEnabled(shuffleOn)
+        persistMode()
+    }
+
+    /**
+     * Writes shuffle/repeat when "Remember shuffle and repeat" is on, and clears
+     * the stored pair when it is off so a later re-enable cannot resurrect a
+     * mode from a session the user has already left.
+     */
+    private fun persistMode() {
+        val prefs = appContext?.getSharedPreferences("jukebox", Context.MODE_PRIVATE) ?: return
+        if (AppSettings.rememberShuffleRepeat.value) {
+            prefs.edit()
+                .putBoolean(SHUFFLE_KEY, shuffleOn)
+                .putInt(REPEAT_KEY, repeatMode)
+                .apply()
+        } else {
+            prefs.edit().remove(SHUFFLE_KEY).remove(REPEAT_KEY).apply()
+        }
     }
 
     fun toggleAutoplay() {
@@ -835,6 +984,19 @@ fun addToQueue(item: SearchResult) {
             fadeTarget = 1f
             playerManager.setVolume(1f)
         }
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        val ms = minutes.coerceAtLeast(1) * 60_000L
+        sleepTimerEndsAtMs = System.currentTimeMillis() + ms
+        sleepTimerRemainingMs = ms
+        sleepTimerActive = true
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerActive = false
+        sleepTimerRemainingMs = 0L
+        sleepTimerEndsAtMs = 0L
     }
 
     /**
@@ -967,6 +1129,11 @@ fun addToQueue(item: SearchResult) {
         streamRetryCount = 0
         playRequested = true
         saveNowPlaying(item)
+        // The seek target belongs to the new item, not the previous song's live
+        // position. Clearing it also stops a stale duration following the track.
+        this.positionMs = positionMs
+        durationMs = 0L
+        savedDurationMs = 0L
         currentSongTitle = "Loading..."
         currentArtist = item.artist
         isLoading = true
@@ -981,6 +1148,9 @@ fun addToQueue(item: SearchResult) {
         // funnel through here, and nothing else announces CHANGE_TRACK. Callers
         // set queueIndex before this runs, so currentSong() IS the new track.
         broadcastIfHost(PlaybackActions.CHANGE_TRACK, positionMs)
+        // Track changes are rare and matter most: checkpoint the new index and
+        // seek target right away instead of waiting for the next ticker save.
+        persistPlaybackState(force = true)
         lyricsJob = viewModelScope.launch {
             try {
                 // Duration still belongs to the previous song here (the controller
@@ -1005,6 +1175,10 @@ fun addToQueue(item: SearchResult) {
                 // fetched successfully moments earlier — the fetch result was thrown away.
                 if (reading != null) lyricsRepository.remember(item.title, item.artist, reading)
                 updateLyricIndex()
+                // Preload the next queue entry's lyrics so the panel already has
+                // them when the track changes. The repository memoises results,
+                // so this warms the cache instead of fetching twice.
+                if (AppSettings.preloadLyrics.value) preloadNextLyrics(item)
                 // English above the original. Deliberately runs AFTER the untranslated
                 // lines are published and AFTER the loading flag is cleared: LyricsScreen
                 // shows its spinner whenever that flag is set, even with lines in hand, so
@@ -1066,7 +1240,10 @@ fun addToQueue(item: SearchResult) {
                 JukeboxDownloads.offlinePlaceholderUri(item.videoId)
             } else {
                 try {
-                    searchRepository.getAudioStreamUrl(item.videoId)
+                    searchRepository.getAudioStreamUrl(
+                        item.videoId,
+                        appContext?.let { StreamQuality.forStreaming(it) }
+                    )
                 } catch (_: Exception) {
                     null
                 }
@@ -1085,7 +1262,7 @@ fun addToQueue(item: SearchResult) {
                 recordPlay(item)
                 isPlaying = true
             } else {
-                currentSongTitle = "Couldn't load audio"
+                giveUpOnTrack()
             }
             viewModelScope.launch {
                 upNext = try {
@@ -1094,6 +1271,21 @@ fun addToQueue(item: SearchResult) {
                     emptyList()
                 }
             }
+        }
+    }
+
+    /**
+     * A song that cannot be repaired: skip it when "Auto-skip on error" is on,
+     * otherwise say so in the header instead of leaving a silent 0:00.
+     *
+     * The queue-size check keeps a one-song queue from calling next() into an
+     * empty list, which would clear the header and hide the failure entirely.
+     */
+    private fun giveUpOnTrack() {
+        if (AppSettings.autoSkipOnError.value && queue.size > 1) {
+            next()
+        } else {
+            currentSongTitle = "Couldn't load audio"
         }
     }
 
@@ -1114,7 +1306,7 @@ fun addToQueue(item: SearchResult) {
         if (item.videoId.startsWith(LOCAL_PREFIX) || JukeboxDownloads.isDownloaded(item.videoId)) return
         if (streamRetryCount >= 3) {
             streamRetryCount = 0
-            currentSongTitle = "Couldn't load audio"
+            giveUpOnTrack()
             return
         }
         streamRetryCount++
@@ -1123,7 +1315,10 @@ fun addToQueue(item: SearchResult) {
         SearchRepository.invalidateStream(item.videoId)
         viewModelScope.launch {
             val url = try {
-                searchRepository.getAudioStreamUrl(item.videoId)
+                searchRepository.getAudioStreamUrl(
+                    item.videoId,
+                    appContext?.let { StreamQuality.forStreaming(it) }
+                )
             } catch (_: Exception) {
                 null
             }
@@ -1171,6 +1366,35 @@ fun addToQueue(item: SearchResult) {
                         thumbnailUrl = item.thumbnailUrl.takeIf { it.isNotBlank() }
                     )
                 )
+                // "Frequently played" is three plays of the same song, counted
+                // from the rows the History screen already reads.
+                if (AppSettings.autoDownloadFrequent.value && dao.countFor(item.videoId) >= 3) {
+                    JukeboxDownloads.autoDownload(item)
+                }
+            }
+        }
+    }
+
+    /**
+     * Warms the lyrics cache for whatever plays after [current].
+     *
+     * Looks at the queue first and falls back to the radio's up-next list, which
+     * is where the next track usually comes from once a queue runs out.
+     */
+    private fun preloadNextLyrics(current: SearchResult) {
+        val upcoming = queue.getOrNull(queueIndex + 1)
+            ?: upNext.firstOrNull { it.videoId != current.videoId }
+            ?: return
+        if (upcoming.videoId == current.videoId || upcoming.videoId.startsWith(LOCAL_PREFIX)) return
+        if (upcoming.title.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                lyricsRepository.getSyncedLyrics(
+                    upcoming.title,
+                    upcoming.artist,
+                    0L,
+                    videoId = upcoming.videoId
+                )
             }
         }
     }
@@ -1179,8 +1403,7 @@ fun addToQueue(item: SearchResult) {
      * positionMs → lyricIndex: the last line whose start time has passed.
      * Lines are sorted by timeMs, so this is one reverse scan. Runs on the
      * existing 500ms ticker plus seek + fetch — no extra timer.
-     */
-    private fun updateLyricIndex() {
+     */    private fun updateLyricIndex() {
         val lines = _lyrics.value?.lines
         if (lines.isNullOrEmpty()) {
             if (_lyricIndex.value != -1) _lyricIndex.value = -1
@@ -1197,6 +1420,7 @@ fun addToQueue(item: SearchResult) {
             playerManager.pauseAudio()
             isPlaying = false
             playRequested = false
+            persistPlaybackState(force = true)
             broadcastIfHost(PlaybackActions.PAUSE, positionMs)
         } else {
             playerManager.resumeAudio()
@@ -1208,6 +1432,75 @@ fun addToQueue(item: SearchResult) {
             } else {
                 broadcastIfHost(PlaybackActions.PLAY, positionMs)
             }
+        }
+    }
+
+    /**
+     * Like/unlike the playing song. The heart flips immediately in
+     * [LikeStore]; signed in, it also syncs to YouTube Music. Signed out it
+     * stays a local-only mark. Local files never leave the device.
+     */
+    fun toggleLike() {
+        val id = currentVideoId
+        if (id.isBlank()) return
+        setLikedState(id, !LikeStore.isLiked(id))
+    }
+
+    /** Like/unlike any song (e.g. from a row menu), not just the playing one. */
+    fun toggleLikeFor(song: SearchResult) {
+        if (song.videoId.isBlank()) return
+        setLikedState(song.videoId, !LikeStore.isLiked(song.videoId), song)
+    }
+
+    private fun setLikedState(id: String, nowLiked: Boolean, song: SearchResult? = null) {
+        LikeStore.setLiked(id, nowLiked)
+        if (nowLiked) {
+            // Keep the metadata so the Liked-songs page can render this song
+            // even when YouTube never confirms the sync.
+            (song?.takeIf { it.videoId == id } ?: currentSong()?.takeIf { it.videoId == id })
+                ?.let { LikeStore.remember(it) }
+        }
+        if (nowLiked && LikeStore.isDisliked(id)) {
+            LikeStore.setDisliked(id, false)
+        }
+        // Auto-download liked songs: the heart is the user's signal to keep it.
+        if (nowLiked && AppSettings.autoDownloadLiked.value) {
+            (song?.takeIf { it.videoId == id } ?: currentSong()?.takeIf { it.videoId == id })
+                ?.let { JukeboxDownloads.autoDownload(it) }
+        }
+        // Fire-and-forget like Echo (SyncUtils channel): the local mark is
+        // the truth for the heart; a failed sync never rolls it back, and
+        // the tombstone in LikeStore keeps the Liked page merge honest.
+        if (YtCookieStore.hasSapisid() && !id.startsWith("local:")) {
+            viewModelScope.launch { searchRepository.setVideoLike(id, nowLiked) }
+        }
+    }
+
+    /**
+     * Dislike the playing song (Echo behavior): marks it disliked, clears any
+     * like, syncs when signed in, and skips to the next track. Disliking
+     * again removes the mark without skipping.
+     */
+    fun toggleDislike() {
+        val id = currentVideoId
+        if (id.isBlank()) return
+        setDislikedState(id, !LikeStore.isDisliked(id), skipIfCurrent = true)
+    }
+
+    /** Dislike/undislike any song (e.g. from a row menu). */
+    fun toggleDislikeFor(videoId: String) {
+        if (videoId.isBlank()) return
+        setDislikedState(videoId, !LikeStore.isDisliked(videoId), skipIfCurrent = videoId == currentVideoId)
+    }
+
+    private fun setDislikedState(id: String, nowDisliked: Boolean, skipIfCurrent: Boolean) {
+        LikeStore.setDisliked(id, nowDisliked)
+        if (YtCookieStore.hasSapisid() && !id.startsWith("local:")) {
+            viewModelScope.launch { searchRepository.setVideoDislike(id, nowDisliked) }
+        }
+        if (nowDisliked) {
+            if (LikeStore.isLiked(id)) LikeStore.setLiked(id, false)
+            if (skipIfCurrent) next()
         }
     }
 
@@ -1284,6 +1577,9 @@ fun addToQueue(item: SearchResult) {
     }
 
     fun release() {
+        // Save before tearing the controller down: its position is the freshest
+        // source an in-place update or a Home press will ever get.
+        saveQueue()
         ticker?.cancel()
         lyricsTicker?.cancel()
         playerManager.releasePlayer()

@@ -40,6 +40,13 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists WHERE id = :id")
     fun observePlaylist(id: Long): Flow<PlaylistEntity?>
 
+    @Query("SELECT * FROM playlists WHERE id = :id")
+    suspend fun getById(id: Long): PlaylistEntity?
+
+    /** Links a local playlist to its YouTube Music counterpart (see PlaylistEntity.remoteId). */
+    @Query("UPDATE playlists SET remoteId = :remoteId WHERE id = :id")
+    suspend fun setRemoteId(id: Long, remoteId: String): Int
+
     @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
     fun observeSongs(playlistId: Long): Flow<List<PlaylistSongEntity>>
 

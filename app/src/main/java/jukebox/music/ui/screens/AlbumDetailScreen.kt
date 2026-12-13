@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import androidx.media3.common.Player
 import jukebox.music.data.DetailPage
+import jukebox.music.data.LikeStore
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.data.auth.AccountLibrary
@@ -111,6 +112,23 @@ fun AlbumDetailScreen(
 
     LaunchedEffect(browseId) {
         page = repo.getDetail(browseId)
+    }
+
+    // Liked-songs page follows the local like mirror: unliking in the player
+    // (or clearing a dislike) reloads the list so the row disappears instead
+    // of lingering from the cached first load. Guarded by a snapshot compare
+    // so the reload's own merge can't loop.
+    val likedIds by LikeStore.liked.collectAsState()
+    val dislikedIds by LikeStore.disliked.collectAsState()
+    var lastLikedSnapshot by remember(browseId) { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(browseId, likedIds, dislikedIds) {
+        if (browseId == "FEmusic_liked_videos") {
+            val previous = lastLikedSnapshot
+            lastLikedSnapshot = likedIds
+            if (previous != null && previous != likedIds) {
+                page = repo.getDetail(browseId)
+            }
+        }
     }
 
     // Sort lives here, not in the header: it reorders the LIST below, and the header only
@@ -311,6 +329,10 @@ fun AlbumDetailScreen(
                 onDismiss = { menuFor = null },
                 onPlayNext = { vm.playNext(song); menuFor = null },
                 onAddToQueue = { vm.addToQueue(song); menuFor = null },
+                onToggleLike = { vm.toggleLikeFor(song) },
+                liked = song.videoId in likedIds,
+                onToggleDislike = { vm.toggleDislikeFor(song.videoId) },
+                disliked = song.videoId in dislikedIds,
                 onAddToPlaylist = { menuFor = null; addToPlaylistFor = song },
                 onShare = {
                     menuFor = null

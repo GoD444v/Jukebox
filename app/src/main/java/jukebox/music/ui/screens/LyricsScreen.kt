@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -74,7 +76,17 @@ fun LyricsScreen(
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
     height: Dp = 360.dp,
-    onFullScreen: (() -> Unit)? = null
+    onFullScreen: (() -> Unit)? = null,
+    // Echo-style inline lyrics: no card chrome and no extrusion shadow —
+    // the lines sit directly on the player background. The Apple-Inspired
+    // poster layout uses this; the classic layout keeps the chunky card.
+    plain: Boolean = false,
+    // Plain mode only: whether the floating fullscreen button is shown.
+    // The poster layout auto-hides its lyric controls after a few seconds.
+    plainControlsVisible: Boolean = true,
+    // Fired when the user drags the lyric list (never on auto-scroll), so
+    // hosts with auto-hiding controls can resurrect them on scroll.
+    onInteract: (() -> Unit)? = null
 ) {
     val response by vm.lyrics.collectAsState()
     val activeIndex by vm.lyricIndex.collectAsState()
@@ -100,23 +112,29 @@ fun LyricsScreen(
     val shadowColor = if (bgLuminance < 0.5f) Color(0xFF262626) else MaterialTheme.colorScheme.outline
 
     Box(modifier = modifier.fillMaxWidth()) {
-        // Side-extrusion 3D shadow
+        if (!plain) {
+            // Side-extrusion 3D shadow
+            Box(
+                modifier = Modifier
+                    .offset(x = 4.dp, y = 4.dp)
+                    .fillMaxWidth()
+                    .then(if (expanded) Modifier.fillMaxSize() else Modifier.height(height))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(shadowColor)
+            )
+        }
         Box(
             modifier = Modifier
-                .offset(x = 4.dp, y = 4.dp)
                 .fillMaxWidth()
                 .then(if (expanded) Modifier.fillMaxSize() else Modifier.height(height))
-                .clip(RoundedCornerShape(20.dp))
-                .background(shadowColor)
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (expanded) Modifier.fillMaxSize() else Modifier.height(height))
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(20.dp))
-                .padding(vertical = 12.dp),
+                .then(
+                    if (plain) Modifier
+                    else Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(3.dp, BorderBlack, RoundedCornerShape(20.dp))
+                )
+                .padding(horizontal = if (plain) 24.dp else 0.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             val res = response
@@ -161,6 +179,7 @@ fun LyricsScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .padding(horizontal = 20.dp)
+                        .userDragNotifier(onInteract)
                         .verticalScroll(rememberScrollState())
                 )
                 !res.isSynced -> Text(
@@ -177,7 +196,8 @@ fun LyricsScreen(
                     accent = accent,
                     dim = dim,
                     expanded = expanded,
-                    onSeek = vm::seekTo
+                    onSeek = vm::seekTo,
+                    onUserDrag = onInteract
                 )
             }
         }
@@ -185,7 +205,7 @@ fun LyricsScreen(
         // Full-screen lives INSIDE the panel, so the Lyrics card itself is a
         // single tap target. Overlaid rather than given its own header row: a
         // header would push the lyrics down and the panel is already short.
-        if (onFullScreen != null) {
+        if (onFullScreen != null && plainControlsVisible) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -214,6 +234,36 @@ fun LyricsScreen(
     }
 }
 
+/**
+ * Fires [action] while the user drags, without ever consuming the gesture —
+ * the list underneath keeps scrolling normally, and programmatic
+ * auto-scroll (no pointer events) never fires it.
+ */
+private fun Modifier.userDragNotifier(action: (() -> Unit)?): Modifier =
+    if (action == null) this
+    else pointerInput(action) {
+        awaitPointerEventScope {
+            while (true) {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var anchorX = down.position.x
+                var anchorY = down.position.y
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    val dx = change.position.x - anchorX
+                    val dy = change.position.y - anchorY
+                    val threshold = 48.dp.toPx()
+                    if (dx * dx + dy * dy > threshold * threshold) {
+                        anchorX = change.position.x
+                        anchorY = change.position.y
+                        action()
+                    }
+                }
+            }
+        }
+    }
+
 @Composable
 private fun SyncedList(
     vm: PlayerViewModel,
@@ -223,7 +273,8 @@ private fun SyncedList(
     accent: Color,
     dim: Color,
     expanded: Boolean,
-    onSeek: (Long) -> Unit
+    onSeek: (Long) -> Unit,
+    onUserDrag: (() -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     val motion = rememberMotionEnabled()
@@ -239,7 +290,8 @@ private fun SyncedList(
         state = listState,
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (expanded) Modifier.fillMaxSize() else Modifier.heightIn(max = 396.dp)),
+            .then(if (expanded) Modifier.fillMaxSize() else Modifier.heightIn(max = 396.dp))
+            .userDragNotifier(onUserDrag),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         itemsIndexed(lines, key = { i, _ -> i }) { i, line ->

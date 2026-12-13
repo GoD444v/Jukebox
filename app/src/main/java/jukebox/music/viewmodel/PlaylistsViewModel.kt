@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import jukebox.music.data.PlaylistCsv
 import jukebox.music.data.SearchRepository
+import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.data.db.JukeboxDatabase
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.data.db.dao.PlaylistWithCount
@@ -53,14 +54,17 @@ data class PlaylistSortChoice(
 )
 
 /**
- * Playlists the user has created in Jukebox. Local-first: nothing here talks to
- * YouTube Music, so the tab works with no account and no network.
+ * Playlists the user has created in Jukebox. Local-first: the tab works with
+ * no account and no network. When signed in, a new playlist is also created
+ * on YouTube Music and linked ([PlaylistEntity.remoteId]) so adds, removes,
+ * renames and deletes mirror to the account automatically.
  */
 class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db = JukeboxDatabase.getDatabase(app)
     private val dao = db.playlistDao()
     private val speedDial = db.speedDialDao()
+    private val repo = SearchRepository()
 
     init {
         // Repairs the Downloaded playlist against anything the listener missed while
@@ -148,20 +152,49 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun systemPlaylistId(): Long? = dao.getSystemPlaylistBlocking()?.id
 
+    /**
+     * Creates the YouTube Music counterpart of a just-created local playlist
+     * and links it ([PlaylistEntity.remoteId]), then uploads whatever songs
+     * the playlist already holds — including any added while the remote
+     * create was in flight. One-way mirror from then on: adds, removes,
+     * renames and deletes on the local row are replayed remotely.
+     * Signed out (or offline): silently stays local-only.
+     */
+    private fun linkToYouTube(id: Long, name: String) {
+        if (!YtCookieStore.hasSapisid()) return
+        viewModelScope.launch {
+            val remoteId = repo.createYtPlaylist(name) ?: return@launch
+            if (dao.setRemoteId(id, remoteId) <= 0) return@launch
+            dao.observeSongs(id).first().forEach { row ->
+                if (!row.videoId.startsWith("local:")) {
+                    repo.addSongToYtPlaylist(remoteId, row.videoId)
+                }
+            }
+        }
+    }
+
     fun create(name: String) = viewModelScope.launch {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return@launch
-        dao.insert(PlaylistEntity(name = trimmed))
+        val id = dao.insert(PlaylistEntity(name = trimmed))
+        linkToYouTube(id, trimmed)
     }
 
     fun rename(id: Long, name: String) = viewModelScope.launch {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return@launch
-        dao.rename(id, trimmed, System.currentTimeMillis())
+        if (dao.rename(id, trimmed, System.currentTimeMillis()) > 0) {
+            dao.getById(id)?.remoteId?.takeIf { it.isNotBlank() }?.let { remoteId ->
+                viewModelScope.launch { repo.renameYtPlaylist(remoteId, trimmed) }
+            }
+        }
     }
 
     fun delete(id: Long) = viewModelScope.launch {
-        dao.delete(id)
+        val remoteId = dao.getById(id)?.remoteId
+        if (dao.delete(id) > 0 && !remoteId.isNullOrBlank()) {
+            viewModelScope.launch { repo.deleteYtPlaylist(remoteId) }
+        }
     }
 
     /**
@@ -172,7 +205,20 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
      * is a separate list, built from the download index.
      */
     fun removeSong(playlistId: Long, videoId: String) = viewModelScope.launch {
+        val remoteId = dao.getById(playlistId)?.remoteId
         dao.removeSong(playlistId, videoId)
+        if (!remoteId.isNullOrBlank() && !videoId.startsWith("local:")) {
+            viewModelScope.launch {
+                // The remote row's setVideoId only exists on the playlist page;
+                // resolve it from a fresh detail load, then remove by it.
+                val browseId = if (remoteId.startsWith("VL")) remoteId else "VL$remoteId"
+                val setVideoId = repo.getDetail(browseId).tracks
+                    .firstOrNull { it.videoId == videoId }?.setVideoId.orEmpty()
+                if (setVideoId.isNotBlank()) {
+                    repo.removeSongFromYtPlaylist(remoteId, videoId, setVideoId)
+                }
+            }
+        }
     }
 
     /**
@@ -224,6 +270,7 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
         if (trimmed.isEmpty()) return null
         val id = dao.insert(PlaylistEntity(name = trimmed))
         addSongs(id, songs)
+        linkToYouTube(id, trimmed)
         select(id)
         return id
     }
@@ -338,6 +385,23 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
                 position = position++
             )
         }
-        return dao.insertSongs(rows).count { it != -1L }
+        val insertResults = dao.insertSongs(rows)
+        val addedCount = insertResults.count { it != -1L }
+        if (addedCount > 0) {
+            val remoteId = dao.getById(playlistId)?.remoteId
+            if (!remoteId.isNullOrBlank()) {
+                val addedRows = rows.filterIndexed { index, _ ->
+                    insertResults.getOrNull(index) != -1L
+                }
+                viewModelScope.launch {
+                    addedRows.forEach { row ->
+                        if (!row.videoId.startsWith("local:")) {
+                            repo.addSongToYtPlaylist(remoteId, row.videoId)
+                        }
+                    }
+                }
+            }
+        }
+        return addedCount
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +61,8 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.BugReport
@@ -87,8 +90,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -101,13 +106,17 @@ import kotlinx.coroutines.flow.first
 import androidx.lifecycle.viewmodel.compose.viewModel
 import jukebox.music.data.BackupManager
 import jukebox.music.data.BlockedSongs
+import jukebox.music.data.AppSettings
+import jukebox.music.data.AudioQualityOption
 import jukebox.music.data.GenreItem
 import jukebox.music.data.HomePrefs
+import jukebox.music.data.MiniPlayerStyle
 import jukebox.music.data.PlayerAppearancePrefs
 import jukebox.music.data.PlayerBackgroundStyle
 import jukebox.music.data.PlayerButtonStyle
 import jukebox.music.data.PlayerSliderStyle
 import jukebox.music.data.SearchRepository
+import jukebox.music.data.StreamQuality
 import jukebox.music.data.auth.YtAuth
 import jukebox.music.data.models.SearchResult
 import androidx.compose.ui.tooling.preview.Preview
@@ -118,7 +127,11 @@ import jukebox.music.R
 import jukebox.music.data.download.DownloadPrefs
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.ui.components.ChunkyAction
+import jukebox.music.ui.components.ChunkyPlayButton
 import jukebox.music.ui.components.ChunkyWindow
+import jukebox.music.ui.components.MiniPlayerStylePreview
+import jukebox.music.ui.components.PlayerBackdrop
+import jukebox.music.ui.components.playerButtonColors
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.JukeboxTheme
 import jukebox.music.ui.theme.OnboardingStore
@@ -212,11 +225,12 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     when (section) {
                         "appearance" -> AppearanceSection(pal) { forward = true; stack = stack + it }
-                        "player_appearance" -> PlayerAppearanceSection(pal)
                         "account" -> if (auth != null) AccountSection(pal, auth, onSignIn)
                         "navigation" -> NavigationSection(pal, onCustomizeTabs)
                         "playback_home" -> PlaybackHomeSection(pal, playerVm, homeVm, playlistsVm)
+                        "queue_playback" -> QueuePlaybackSection(pal, playerVm)
                         "storage" -> StorageDownloadsSection(pal)
+                        "audio_downloads" -> AudioDownloadsSection(pal)
                         "backup" -> BackupUpdateSection(pal, playlistsVm, homeVm)
                         "lyrics_style" -> LyricsStyleSection()
                         "lyrics" -> LyricsProvidersSection()
@@ -290,16 +304,8 @@ private fun SettingsHub(
             pal = pal,
             icon = Icons.Filled.Palette,
             title = "Appearance",
-            subtitle = "Theme palette, lyrics style, app icon",
+            subtitle = "Theme, player, lyrics, app icon",
             onClick = { onNavigate("appearance") }
-        )
-        GroupDivider()
-        HubRow(
-            pal = pal,
-            icon = Icons.Filled.Waves,
-            title = "Player appearance",
-            subtitle = "Apple Music wash, wavy seek bar, buttons",
-            onClick = { onNavigate("player_appearance") }
         )
         GroupDivider()
         HubRow(
@@ -317,12 +323,28 @@ private fun SettingsHub(
             subtitle = "Autoplay, genres, playlists on Home",
             onClick = { onNavigate("playback_home") }
         )
+        GroupDivider()
+        HubRow(
+            pal = pal,
+            icon = Icons.Filled.QueueMusic,
+            title = "Queue & Playback",
+            subtitle = "Shuffle, restore queue, automation",
+            onClick = { onNavigate("queue_playback") }
+        )
     }
 
     Spacer(modifier = Modifier.height(16.dp))
     SettingsHeader(title = "Data", pal = pal)
     Spacer(modifier = Modifier.height(10.dp))
     SettingsGroup(pal = pal) {
+        HubRow(
+            pal = pal,
+            icon = Icons.Filled.Equalizer,
+            title = "Audio & Downloads",
+            subtitle = "Quality, data saver, auto-download",
+            onClick = { onNavigate("audio_downloads") }
+        )
+        GroupDivider()
         HubRow(
             pal = pal,
             icon = Icons.Filled.Storage,
@@ -456,11 +478,12 @@ private fun BackRow(pal: VoxPalette, title: String, onBack: () -> Unit) {
 /** Sub-screen title for a hub category id. */
 private fun sectionTitle(section: String?): String = when (section) {
     "appearance" -> "Appearance"
-    "player_appearance" -> "Player appearance"
     "account" -> "Your account"
     "navigation" -> "Navigation"
     "playback_home" -> "Playback & Home"
     "storage" -> "Storage & Downloads"
+    "audio_downloads" -> "Audio & Downloads"
+    "queue_playback" -> "Queue & Playback"
     "backup" -> "Backup & Update"
     "lyrics_style" -> "Lyrics style"
     "lyrics" -> "Lyrics"
@@ -663,7 +686,14 @@ private fun AppearanceSection(pal: VoxPalette, onOpen: (String) -> Unit) {
         color = pal.onSurface
     )
 
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(22.dp))
+
+    // Echo keeps its player controls inside Appearance under a PLAYER header,
+    // instead of a separate top-level Settings page. The whole block is inline
+    // so this screen remains a single visual surface.
+    PlayerAppearanceBlock(pal)
+
+    Spacer(modifier = Modifier.height(22.dp))
 
     // Lyrics used to be one popup window on this page; they are two sub-screens now.
     SettingsGroup(pal = pal) {
@@ -892,162 +922,341 @@ private fun AppearanceSection(pal: VoxPalette, onOpen: (String) -> Unit) {
 }
 
 /**
- * Apple-Music-inspired player controls. The layout stays recognisably Jukebox:
- * chunky borders and extruded buttons. These options only change the backdrop,
- * the accent pair, the seek track and the motion of the play/pause stamp.
+ * Echo-style PLAYER section. The layout stays recognisably Jukebox: chunky
+ * borders, offset shadows and palette-coloured plates. These options change the
+ * backdrop, the square transport stamp, the seek track and the mini player.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlayerAppearanceSection(pal: VoxPalette) {
+private fun PlayerAppearanceBlock(pal: VoxPalette) {
     val context = LocalContext.current
+    val appleInspired = PlayerAppearancePrefs.appleMusicInspired
+    val background = PlayerAppearancePrefs.backgroundStyle
+    val miniStyle = PlayerAppearancePrefs.miniPlayerStyle
 
-    SettingsHeader(title = "Player appearance", pal = pal)
+    SettingsHeader(title = "Player", pal = pal)
     Spacer(modifier = Modifier.height(6.dp))
     Text(
-        "Apple Music Inspired",
-        fontWeight = FontWeight.Black,
-        fontSize = 18.sp,
-        color = pal.onSurface
-    )
-    Text(
-        "A soft artwork wash, a wavy seek bar, and a round transport button — with Jukebox's chunky borders kept intact.",
+        "The live preview follows the selected background and button colours.",
         fontSize = 11.sp,
         color = pal.onSurface
     )
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(10.dp))
+    PlayerBackgroundPreview(pal)
+    Spacer(modifier = Modifier.height(14.dp))
 
     SettingsGroup(pal = pal) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Text(
-                "Player background style",
-                fontWeight = FontWeight.Black,
-                fontSize = 15.sp,
-                color = pal.onSurface
-            )
-            Text(
-                "Apple Music uses the current artwork as a softened backdrop.",
-                fontSize = 11.sp,
-                color = pal.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                modifier = Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PlayerBackgroundStyle.entries.forEach { option ->
-                    PlayerChoiceChip(
-                        label = option.label,
-                        selected = PlayerAppearancePrefs.backgroundStyle == option,
-                        pal = pal
-                    ) {
-                        PlayerAppearancePrefs.setBackgroundStyle(context, option)
-                    }
-                }
+        PlayerSwitchRow(
+            title = "Apple Music Inspired",
+            subtitle = "Left-aligned title plate, artwork wash and compact controls",
+            checked = appleInspired,
+            pal = pal
+        ) { enabled ->
+            PlayerAppearancePrefs.setAppleMusicInspired(context, enabled)
+            if (enabled) {
+                PlayerAppearancePrefs.setBackgroundStyle(
+                    context,
+                    PlayerBackgroundStyle.APPLE_MUSIC
+                )
             }
         }
         GroupDivider()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Text(
-                "Player button colors",
-                fontWeight = FontWeight.Black,
-                fontSize = 15.sp,
-                color = pal.onSurface
-            )
-            Text(
-                "Default keeps the palette's cyan. Primary and Tertiary use its pink and yellow.",
-                fontSize = 11.sp,
-                color = pal.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                modifier = Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        if (appleInspired) {
+            PlayerSwitchRow(
+                title = "Hide volume slider",
+                subtitle = "Hide the volume slider on the Apple Music player",
+                checked = PlayerAppearancePrefs.hideVolumeSlider,
+                pal = pal
             ) {
-                PlayerButtonStyle.entries.forEach { option ->
-                    PlayerChoiceChip(
-                        label = option.label,
-                        selected = PlayerAppearancePrefs.buttonStyle == option,
-                        pal = pal
-                    ) {
-                        PlayerAppearancePrefs.setButtonStyle(context, option)
-                    }
-                }
+                PlayerAppearancePrefs.setHideVolumeSlider(context, it)
             }
+            GroupDivider()
         }
-        GroupDivider()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+        PlayerSwitchRow(
+            title = "Enable swipe to change song",
+            subtitle = "Swipe the cover right for previous, left for next",
+            checked = PlayerAppearancePrefs.swipeToChangeSong,
+            pal = pal
         ) {
-            Text(
-                "Player slider style",
-                fontWeight = FontWeight.Black,
-                fontSize = 15.sp,
-                color = pal.onSurface
-            )
-            Text(
-                "Wavy adds a travelling ripple; the thumb and seek range stay the same.",
-                fontSize = 11.sp,
-                color = pal.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                modifier = Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PlayerSliderStyle.entries.forEach { option ->
-                    PlayerChoiceChip(
-                        label = option.label,
-                        selected = PlayerAppearancePrefs.sliderStyle == option,
-                        pal = pal
-                    ) {
-                        PlayerAppearancePrefs.setSliderStyle(context, option)
-                    }
-                }
-            }
+            PlayerAppearancePrefs.setSwipeToChangeSong(context, it)
         }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
 
     SettingsGroup(pal = pal) {
-        PlayerSwitchRow(
-            title = "Hide volume slider",
-            subtitle = "Hide the volume slider on the Apple Music player",
-            checked = PlayerAppearancePrefs.hideVolumeSlider,
-            pal = pal
+        PlayerChoiceBlock(
+            title = "Player background style",
+            subtitle = "Seven paints, all built from the active palette.",
+            options = PlayerBackgroundStyle.entries,
+            selected = background,
+            pal = pal,
+            label = { it.label }
         ) {
-            PlayerAppearancePrefs.setHideVolumeSlider(context, it)
+            PlayerAppearancePrefs.setBackgroundStyle(context, it)
         }
         GroupDivider()
-        PlayerSwitchRow(
-            title = "Wavy Play/Pause Button",
-            subtitle = "Use a wavy animation for the play/pause button instead of a circle",
-            checked = PlayerAppearancePrefs.wavyPlayPause,
-            pal = pal
+        PlayerChoiceBlock(
+            title = "Player button colors",
+            subtitle = "Default keeps the palette's cyan. Primary and Tertiary use its pink and yellow.",
+            options = PlayerButtonStyle.entries,
+            selected = PlayerAppearancePrefs.buttonStyle,
+            pal = pal,
+            label = { it.label }
         ) {
-            PlayerAppearancePrefs.setWavyPlayPause(context, it)
+            PlayerAppearancePrefs.setButtonStyle(context, it)
+        }
+        GroupDivider()
+        PlayerChoiceBlock(
+            title = "Player slider style",
+            subtitle = "Bar, Wavy, Squiggly or Slim — the seek range stays the same.",
+            options = PlayerSliderStyle.entries,
+            selected = PlayerAppearancePrefs.sliderStyle,
+            pal = pal,
+            label = { it.label }
+        ) {
+            PlayerAppearancePrefs.setSliderStyle(context, it)
+        }
+    }
+
+    Spacer(modifier = Modifier.height(22.dp))
+
+    SettingsHeader(title = "Mini player", pal = pal)
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+        "The preview uses the actual mini-player shell, not a mock-up.",
+        fontSize = 11.sp,
+        color = pal.onSurface
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+    SettingsGroup(pal = pal) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)
+        ) {
+            MiniPlayerStylePreview(miniStyle)
+        }
+        GroupDivider()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(
+                "Mini-player background",
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                color = pal.onSurface
+            )
+            Text(
+                "Default follows the theme surface. The other four reuse the player paints.",
+                fontSize = 11.sp,
+                color = pal.onSurface
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MiniPlayerStyle.entries.forEach { option ->
+                    PlayerChoiceChip(
+                        label = option.label,
+                        selected = miniStyle == option,
+                        pal = pal
+                    ) {
+                        PlayerAppearancePrefs.setMiniPlayerStyle(context, option)
+                    }
+                }
+            }
         }
     }
 
     Spacer(modifier = Modifier.height(10.dp))
     Text(
-        "Motion follows the system animation setting. Turning animations off stops the rotation and wave while keeping the static look.",
+        "Motion follows the system animation setting. Turning animations off stops the glow, mesh and glass drift while keeping the static look.",
         fontSize = 11.sp,
         color = pal.onSurface
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> PlayerChoiceBlock(
+    title: String,
+    subtitle: String,
+    options: List<T>,
+    selected: T,
+    pal: VoxPalette,
+    label: (T) -> String,
+    onSelect: (T) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(
+            title,
+            fontWeight = FontWeight.Black,
+            fontSize = 15.sp,
+            color = pal.onSurface
+        )
+        Text(
+            subtitle,
+            fontSize = 11.sp,
+            color = pal.onSurface
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(
+            modifier = Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { option ->
+                PlayerChoiceChip(
+                    label = label(option),
+                    selected = selected == option,
+                    pal = pal
+                ) {
+                    onSelect(option)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A live full-player preview. It deliberately reuses [PlayerBackdrop] and the
+ * real transport stamp, so the settings card cannot promise a style the player
+ * does not actually paint.
+ */
+@Composable
+private fun PlayerBackgroundPreview(pal: VoxPalette) {
+    val style = PlayerAppearancePrefs.backgroundStyle
+    val (fill, ink) = playerButtonColors()
+    val shape = RoundedCornerShape(16.dp)
+    val onBg = MaterialTheme.colorScheme.onBackground
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(174.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.outline)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+        ) {
+            PlayerBackdrop(
+                style = style,
+                artUrl = null,
+                modifier = Modifier.fillMaxSize()
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(pal.yellow)
+                        .border(2.dp, BorderBlack, RoundedCornerShape(10.dp))
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.secondary)
+                            .border(2.dp, BorderBlack, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "J",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 18.sp,
+                            color = MaterialTheme.colorScheme.onSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            "Midnight Drive",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onTertiary
+                        )
+                        Text(
+                            "Jukebox",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.70f)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(onBg.copy(alpha = 0.18f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.46f)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.SkipPrevious,
+                        contentDescription = null,
+                        tint = onBg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    ChunkyPlayButton(
+                        playing = true,
+                        onClick = {},
+                        size = 44.dp,
+                        fill = fill,
+                        contentColor = ink,
+                        shadowOffset = 3.dp
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Icon(
+                        Icons.Filled.SkipNext,
+                        contentDescription = null,
+                        tint = onBg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            // The backdrop is a child, so the ink frame must be drawn after it.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(3.dp, BorderBlack, shape)
+            )
+        }
+    }
 }
 
 @Composable
@@ -1184,6 +1393,30 @@ private fun AccountSection(pal: VoxPalette, auth: YtAuth, onSignIn: () -> Unit) 
                 )
             }
         }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    SettingsHeader(title = "YouTube sync", pal = pal)
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // The master switch for every account mutation. Local likes and playlists
+    // keep working with it off — they just never reach YouTube.
+    val syncOn by AppSettings.youtubeSync.state.collectAsState()
+    SettingsGroup(pal = pal) {
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Refresh,
+            title = "Sync with YouTube",
+            subtitle = when {
+                !ytSignedIn -> "Sign in to sync likes and playlists"
+                syncOn -> "Likes and playlists mirror to this account"
+                else -> "Everything stays on this phone only"
+            },
+            checked = syncOn,
+            enabled = ytSignedIn
+        ) { AppSettings.youtubeSync.set(it) }
     }
 }
 
@@ -2186,8 +2419,10 @@ private fun BackupUpdateSection(
                 background = s.playerBackground,
                 buttons = s.playerButtons,
                 slider = s.playerSlider,
+                miniPlayer = s.miniPlayerStyle,
                 hideVolume = s.hideVolumeSlider,
-                wavyPlayPause = s.wavyPlayPause
+                appleMusicInspired = s.appleMusicInspired,
+                swipeToChangeSong = s.swipeToChangeSong
             )
             homeVm.loadPersonalized()
             backupScope.launch(Dispatchers.Main) {
@@ -2281,8 +2516,10 @@ private fun BackupUpdateSection(
                                         playerBackground = PlayerAppearancePrefs.backgroundStyle.name,
                                         playerButtons = PlayerAppearancePrefs.buttonStyle.name,
                                         playerSlider = PlayerAppearancePrefs.sliderStyle.name,
+                                        miniPlayerStyle = PlayerAppearancePrefs.miniPlayerStyle.name,
                                         hideVolumeSlider = PlayerAppearancePrefs.hideVolumeSlider,
-                                        wavyPlayPause = PlayerAppearancePrefs.wavyPlayPause
+                                        appleMusicInspired = PlayerAppearancePrefs.appleMusicInspired,
+                                        swipeToChangeSong = PlayerAppearancePrefs.swipeToChangeSong
                                     )
                                 )
                                 exportLauncher.launch("jukebox-backup.json")
@@ -2773,5 +3010,460 @@ private fun SettingsPreviewLight() {
 private fun SettingsPreviewAmoled() {
     JukeboxTheme(darkTheme = true, paletteId = "amoled") {
         SettingsScreen()
+    }
+}
+
+// ---- Reusable rows for the list-style settings screens ----
+
+/**
+ * One settings row with a switch, sharing [HubRow]'s anatomy (icon, black title,
+ * small subtitle) so a group can mix switches and choices inside one card.
+ */
+@Composable
+private fun SwitchRow(
+    pal: VoxPalette,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = pal.onSurface,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                color = pal.onSurface
+            )
+            Text(
+                subtitle,
+                fontSize = 11.sp,
+                color = pal.onSurface.copy(alpha = 0.7f)
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = { if (enabled) onCheckedChange(it) },
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = pal.yellow,
+                checkedTrackColor = pal.yellow.copy(alpha = 0.5f),
+                uncheckedThumbColor = pal.onSurface,
+                uncheckedTrackColor = pal.onSurface.copy(alpha = 0.3f)
+            )
+        )
+    }
+}
+
+/**
+ * One settings row that opens a small chooser. The current value is shown on the
+ * right, so the card answers "what is it set to?" without opening anything.
+ */
+@Composable
+private fun ChoiceRow(
+    pal: VoxPalette,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    value: String,
+    options: List<String>,
+    enabled: Boolean = true,
+    onPick: (String) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled) { open = true }
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = pal.onSurface,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                color = pal.onSurface
+            )
+            Text(
+                subtitle,
+                fontSize = 11.sp,
+                color = pal.onSurface.copy(alpha = 0.7f)
+            )
+        }
+        Text(
+            value,
+            fontWeight = FontWeight.Black,
+            fontSize = 13.sp,
+            color = pal.pink
+        )
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = pal.onSurface,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+    if (open) {
+        ChoiceDialog(
+            pal = pal,
+            title = title,
+            options = options,
+            selected = value,
+            onDismiss = { open = false }
+        ) { picked ->
+            open = false
+            onPick(picked)
+        }
+    }
+}
+
+/** A chunky-window chooser shared by every [ChoiceRow]. */
+@Composable
+private fun ChoiceDialog(
+    pal: VoxPalette,
+    title: String,
+    options: List<String>,
+    selected: String,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = pal.pink, fontWeight = FontWeight.Black)
+            }
+        },
+        containerColor = pal.surface,
+        title = {
+            Text(title, fontWeight = FontWeight.Black, fontSize = 18.sp, color = pal.onSurface)
+        },
+        text = {
+            Column {
+                options.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onPick(option) }
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            option,
+                            modifier = Modifier.weight(1f),
+                            fontSize = 15.sp,
+                            color = pal.onSurface
+                        )
+                        if (option == selected) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = pal.pink,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    )
+}
+
+private fun qualityOf(label: String): AudioQualityOption =
+    AudioQualityOption.entries.firstOrNull { it.label == label } ?: AudioQualityOption.AUTO
+
+// ---- Audio & Downloads ----
+
+@Composable
+private fun AudioDownloadsSection(pal: VoxPalette) {
+    val dataSaver by AppSettings.dataSaver.state.collectAsState()
+    val wifiQuality by AppSettings.audioQualityWifi.state.collectAsState()
+    val cellQuality by AppSettings.audioQualityCellular.state.collectAsState()
+    val downloadQuality by AppSettings.downloadQuality.state.collectAsState()
+    val wifiOnly by DownloadPrefs.wifiOnly.collectAsState(initial = false)
+    val parallel by AppSettings.downloadLimit.state.collectAsState()
+    val autoLiked by AppSettings.autoDownloadLiked.state.collectAsState()
+    val autoFrequent by AppSettings.autoDownloadFrequent.state.collectAsState()
+    val autoLimit by AppSettings.autoDownloadLimit.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val qualityOptions = AudioQualityOption.entries.map { it.label }
+
+    SettingsHeader(title = "Music quality", pal = pal)
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    SettingsGroup(pal = pal) {
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Storage,
+            title = "Data saver",
+            subtitle = if (dataSaver) "Low quality on every network"
+            else "High quality everywhere; uses more data",
+            checked = dataSaver
+        ) { StreamQuality.setDataSaver(it) }
+        GroupDivider()
+        ChoiceRow(
+            pal = pal,
+            icon = Icons.Filled.Waves,
+            title = "Wi-Fi audio quality",
+            subtitle = if (dataSaver) "Paused while Data saver is on"
+            else "Streaming ceiling on Wi-Fi",
+            value = wifiQuality.label,
+            options = qualityOptions,
+            enabled = !dataSaver
+        ) { StreamQuality.setWifi(qualityOf(it)) }
+        GroupDivider()
+        ChoiceRow(
+            pal = pal,
+            icon = Icons.Filled.PhoneAndroid,
+            title = "Cellular audio quality",
+            subtitle = if (dataSaver) "Paused while Data saver is on"
+            else "Streaming ceiling on mobile data",
+            value = cellQuality.label,
+            options = qualityOptions,
+            enabled = !dataSaver
+        ) { StreamQuality.setCellular(qualityOf(it)) }
+        GroupDivider()
+        ChoiceRow(
+            pal = pal,
+            icon = Icons.Filled.Equalizer,
+            title = "Download quality",
+            subtitle = "Applies to new downloads",
+            value = downloadQuality.label,
+            options = qualityOptions
+        ) { StreamQuality.setDownload(qualityOf(it)) }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    SettingsHeader(title = "Downloads", pal = pal)
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    SettingsGroup(pal = pal) {
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Waves,
+            title = "Download on Wi-Fi only",
+            subtitle = "Never spend mobile data on downloads",
+            checked = wifiOnly
+        ) { enabled ->
+            scope.launch { DownloadPrefs.setWifiOnly(enabled) }
+            JukeboxDownloads.setWifiOnly(enabled)
+        }
+        GroupDivider()
+        ChoiceRow(
+            pal = pal,
+            icon = Icons.Filled.QueueMusic,
+            title = "Parallel downloads",
+            subtitle = "How many songs download at once",
+            value = parallel.toString(),
+            options = listOf("1", "2", "3", "4")
+        ) { AppSettings.downloadLimit.set(it.toIntOrNull() ?: 3) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Star,
+            title = "Auto-download liked songs",
+            subtitle = "Keep every song you heart",
+            checked = autoLiked
+        ) { AppSettings.autoDownloadLiked.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.History,
+            title = "Auto-download frequent songs",
+            subtitle = "Keep a song after its third play",
+            checked = autoFrequent
+        ) { AppSettings.autoDownloadFrequent.set(it) }
+        GroupDivider()
+        ChoiceRow(
+            pal = pal,
+            icon = Icons.Filled.Storage,
+            title = "Auto-download limit",
+            subtitle = "Stop automatic saves past this many",
+            value = autoLimit.toString(),
+            options = listOf("10", "25", "50", "100")
+        ) { AppSettings.autoDownloadLimit.set(it.toIntOrNull() ?: 25) }
+    }
+}
+
+// ---- Queue & Playback ----
+
+@Composable
+private fun QueuePlaybackSection(pal: VoxPalette, playerVm: PlayerViewModel) {
+    val preloadLyrics by AppSettings.preloadLyrics.state.collectAsState()
+    val autoSkip by AppSettings.autoSkipOnError.state.collectAsState()
+    val keepScreen by AppSettings.keepScreenOn.state.collectAsState()
+    val stopOnClear by AppSettings.stopOnTaskClear.state.collectAsState()
+    val pauseMuted by AppSettings.pauseWhenMuted.state.collectAsState()
+    val volumeKeys by AppSettings.screenOffVolumeKeys.state.collectAsState()
+    val resumeBluetooth by AppSettings.resumeOnBluetooth.state.collectAsState()
+    val persistentQueue by AppSettings.persistentQueue.state.collectAsState()
+    val autoLoadMore by AppSettings.autoLoadMore.state.collectAsState()
+    val rememberModes by AppSettings.rememberShuffleRepeat.state.collectAsState()
+    val persistentShuffle by AppSettings.persistentShuffle.state.collectAsState()
+    val shuffleFirst by AppSettings.shuffleFirst.state.collectAsState()
+    val preventDuplicates by AppSettings.preventDuplicates.state.collectAsState()
+
+    SettingsHeader(title = "Playback", pal = pal)
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    SettingsGroup(pal = pal) {
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Lyrics,
+            title = "Preload lyrics",
+            subtitle = "Fetch the next song's lyrics in advance",
+            checked = preloadLyrics
+        ) { AppSettings.preloadLyrics.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Waves,
+            title = "Crossfade",
+            subtitle = "Fade the last 3 seconds of every song",
+            checked = playerVm.crossfadeOn
+        ) { playerVm.toggleCrossfade() }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.SkipNext,
+            title = "Auto-skip on error",
+            subtitle = "Move on when a song cannot play",
+            checked = autoSkip
+        ) { AppSettings.autoSkipOnError.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.PhoneAndroid,
+            title = "Keep screen on",
+            subtitle = "While the full player is open",
+            checked = keepScreen
+        ) { AppSettings.keepScreenOn.set(it) }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    SettingsHeader(title = "App behaviour", pal = pal)
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    SettingsGroup(pal = pal) {
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Block,
+            title = "Stop music when app is closed",
+            subtitle = "A swipe from Recents stops playback",
+            checked = stopOnClear
+        ) { AppSettings.stopOnTaskClear.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Equalizer,
+            title = "Pause when media is muted",
+            subtitle = "Muting the music stream pauses it",
+            checked = pauseMuted
+        ) { AppSettings.pauseWhenMuted.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.SkipPrevious,
+            title = "Volume keys skip with screen off",
+            subtitle = "Volume up/down changes track, not volume",
+            checked = volumeKeys
+        ) { AppSettings.screenOffVolumeKeys.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Waves,
+            title = "Resume on Bluetooth connect",
+            subtitle = "Start again when your headphones return",
+            checked = resumeBluetooth
+        ) { AppSettings.resumeOnBluetooth.set(it) }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    SettingsHeader(title = "Queue", pal = pal)
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    SettingsGroup(pal = pal) {
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.QueueMusic,
+            title = "Restore last queue",
+            subtitle = "Reopen with what was playing",
+            checked = persistentQueue
+        ) { AppSettings.persistentQueue.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Autorenew,
+            title = "Auto load more songs",
+            subtitle = "Extend a radio queue before it runs out",
+            checked = autoLoadMore
+        ) { AppSettings.autoLoadMore.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.History,
+            title = "Remember shuffle and repeat",
+            subtitle = "Carry both modes across app launches",
+            checked = rememberModes
+        ) { AppSettings.rememberShuffleRepeat.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Autorenew,
+            title = "Persistent shuffle",
+            subtitle = "Keep shuffle on when you switch lists",
+            checked = persistentShuffle
+        ) { AppSettings.persistentShuffle.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.QueueMusic,
+            title = "Shuffle albums first",
+            subtitle = "Start every album or playlist shuffled",
+            checked = shuffleFirst
+        ) { AppSettings.shuffleFirst.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Block,
+            title = "Prevent duplicate tracks",
+            subtitle = "Ignore a song already in the queue",
+            checked = preventDuplicates
+        ) { AppSettings.preventDuplicates.set(it) }
     }
 }

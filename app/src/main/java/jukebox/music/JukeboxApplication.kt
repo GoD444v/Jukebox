@@ -8,7 +8,10 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import jukebox.music.data.AppSettings
 import jukebox.music.data.BlockedSongs
+import jukebox.music.data.LikeStore
+import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.player.JukeboxEqualizer
 import jukebox.music.data.download.JukeboxDownloads
 import java.io.File
@@ -137,12 +140,22 @@ class JukeboxApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         appInstance = this
+        // First: every other component below reads a setting (download ceiling,
+        // playback automation, sync switch), and they read them synchronously.
+        AppSettings.init(this)
         // Initialize downloads at app startup so the download button in the player
         // sheet works even if the user never opened the Downloads tab
         JukeboxDownloads.init(this)
         // Before any composable reads BlockedSongs.filter — the block list must be
         // loaded from DataStore before the first Search/Home render, not after.
         BlockedSongs.init(this)
+        // The session cookie and the local like mirror must exist before the
+        // search repository is constructed anywhere — including entry points
+        // that never open MainActivity (playback service, download worker).
+        // Otherwise the tube is built cookie-less and every like sync 401s
+        // until a restart.
+        YtCookieStore.init(this)
+        LikeStore.init(this)
         // Before PlaybackService can attach the Equalizer: the saved on/off, preset
         // and band levels must be read before the audio session id arrives.
         JukeboxEqualizer.init(this)

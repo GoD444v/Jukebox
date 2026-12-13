@@ -19,10 +19,16 @@ import kotlinx.coroutines.runBlocking
 private val Context.playerAppearanceDataStore: DataStore<Preferences> by
     preferencesDataStore(name = "jukebox_player_appearance")
 
-/** How the now-playing sheet paints the space behind its chunky controls. */
+/**
+ * The three now-playing backdrops. Gradient, Blur, Glow Animated and Live
+ * Mesh were removed entirely — their looks collapsed into the same muddy
+ * wash next to Apple Music and Liquid Glass, and three distinct paints
+ * beat seven similar ones.
+ */
 enum class PlayerBackgroundStyle(val label: String) {
     DEFAULT("Default"),
-    APPLE_MUSIC("Apple Music")
+    APPLE_MUSIC("Apple Music"),
+    LIQUID_GLASS("Liquid Glass")
 }
 
 /** Which palette accent fills the main play/pause control. */
@@ -32,10 +38,27 @@ enum class PlayerButtonStyle(val label: String) {
     TERTIARY("Tertiary")
 }
 
-/** Seek-bar shape. Wavy is drawn locally so it works on every supported API. */
+/** Seek-bar shape. Every variant is drawn locally so it works on every supported API. */
 enum class PlayerSliderStyle(val label: String) {
+    DEFAULT("Bar"),
+    WAVY("Wavy"),
+    SQUIGGLY("Squiggly"),
+    SLIM("Slim")
+}
+
+/**
+ * Mini-player surfaces. Only Default and Liquid Glass remain (see
+ * [PlayerBackgroundStyle]); Liquid Glass is the real backdrop-sampled
+ * glass bar, Default follows the theme surface.
+ */
+enum class MiniPlayerStyle(val label: String) {
     DEFAULT("Default"),
-    WAVY("Wavy")
+    LIQUID_GLASS("Liquid Glass");
+
+    fun backgroundStyle(): PlayerBackgroundStyle = when (this) {
+        DEFAULT -> PlayerBackgroundStyle.DEFAULT
+        LIQUID_GLASS -> PlayerBackgroundStyle.LIQUID_GLASS
+    }
 }
 
 /**
@@ -50,9 +73,13 @@ object PlayerAppearancePrefs {
         private set
     var sliderStyle by mutableStateOf(PlayerSliderStyle.WAVY)
         private set
+    var miniPlayerStyle by mutableStateOf(MiniPlayerStyle.DEFAULT)
+        private set
     var hideVolumeSlider by mutableStateOf(false)
         private set
-    var wavyPlayPause by mutableStateOf(true)
+    var appleMusicInspired by mutableStateOf(true)
+        private set
+    var swipeToChangeSong by mutableStateOf(true)
         private set
 
     private var dataStore: DataStore<Preferences>? = null
@@ -68,8 +95,11 @@ object PlayerAppearancePrefs {
                 .toEnum(PlayerButtonStyle.DEFAULT)
             sliderStyle = prefs[stringPreferencesKey("player_slider")]
                 .toEnum(PlayerSliderStyle.WAVY)
+            miniPlayerStyle = prefs[stringPreferencesKey("mini_player_background")]
+                .toEnum(MiniPlayerStyle.DEFAULT)
             hideVolumeSlider = prefs[booleanPreferencesKey("hide_volume_slider")] ?: false
-            wavyPlayPause = prefs[booleanPreferencesKey("wavy_play_pause")] ?: true
+            appleMusicInspired = prefs[booleanPreferencesKey("apple_music_inspired")] ?: true
+            swipeToChangeSong = prefs[booleanPreferencesKey("swipe_to_change_song")] ?: true
         }
     }
 
@@ -94,6 +124,13 @@ object PlayerAppearancePrefs {
         }
     }
 
+    fun setMiniPlayerStyle(context: Context, value: MiniPlayerStyle) {
+        miniPlayerStyle = value
+        scope.launch {
+            dataStore?.edit { it[stringPreferencesKey("mini_player_background")] = value.name }
+        }
+    }
+
     fun setHideVolumeSlider(context: Context, value: Boolean) {
         hideVolumeSlider = value
         scope.launch {
@@ -101,10 +138,17 @@ object PlayerAppearancePrefs {
         }
     }
 
-    fun setWavyPlayPause(context: Context, value: Boolean) {
-        wavyPlayPause = value
+    fun setAppleMusicInspired(context: Context, value: Boolean) {
+        appleMusicInspired = value
         scope.launch {
-            dataStore?.edit { it[booleanPreferencesKey("wavy_play_pause")] = value }
+            dataStore?.edit { it[booleanPreferencesKey("apple_music_inspired")] = value }
+        }
+    }
+
+    fun setSwipeToChangeSong(context: Context, value: Boolean) {
+        swipeToChangeSong = value
+        scope.launch {
+            dataStore?.edit { it[booleanPreferencesKey("swipe_to_change_song")] = value }
         }
     }
 
@@ -114,22 +158,29 @@ object PlayerAppearancePrefs {
         background: String,
         buttons: String,
         slider: String,
+        miniPlayer: String,
         hideVolume: Boolean,
-        wavyPlayPause: Boolean
+        appleMusicInspired: Boolean,
+        swipeToChangeSong: Boolean
     ) {
         backgroundStyle = background.toEnum(PlayerBackgroundStyle.APPLE_MUSIC)
         buttonStyle = buttons.toEnum(PlayerButtonStyle.DEFAULT)
         sliderStyle = slider.toEnum(PlayerSliderStyle.WAVY)
+        miniPlayerStyle = miniPlayer.toEnum(MiniPlayerStyle.DEFAULT)
         hideVolumeSlider = hideVolume
-        this.wavyPlayPause = wavyPlayPause
+        this.appleMusicInspired = appleMusicInspired
+        this.swipeToChangeSong = swipeToChangeSong
         scope.launch {
             dataStore?.edit { prefs ->
                 prefs[stringPreferencesKey("player_background")] = backgroundStyle.name
                 prefs[stringPreferencesKey("player_buttons")] = buttonStyle.name
                 prefs[stringPreferencesKey("player_slider")] = sliderStyle.name
+                prefs[stringPreferencesKey("mini_player_background")] = miniPlayerStyle.name
                 prefs[booleanPreferencesKey("hide_volume_slider")] = hideVolumeSlider
-                prefs[booleanPreferencesKey("wavy_play_pause")] =
-                    PlayerAppearancePrefs.wavyPlayPause
+                prefs[booleanPreferencesKey("apple_music_inspired")] =
+                    PlayerAppearancePrefs.appleMusicInspired
+                prefs[booleanPreferencesKey("swipe_to_change_song")] =
+                    PlayerAppearancePrefs.swipeToChangeSong
             }
         }
     }

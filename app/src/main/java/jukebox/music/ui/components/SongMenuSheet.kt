@@ -31,6 +31,11 @@ import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.HorizontalDivider
@@ -96,7 +101,20 @@ fun SongMenuSheet(
     // Null = this song is not in a playlist the user is looking at, so there is nothing
     // to take it out of. Same rule as the queue row above: a defaulted no-op would draw
     // a row that does nothing.
-    onRemoveFromPlaylist: (() -> Unit)? = null
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+    // Player-only transport section. Null = this menu was not opened from the
+    // player, so no rows are composed (same missing-item rule as above).
+    // Shuffle/repeat state is passed in as values read at the call site, so
+    // tapping a row flips its label without closing the menu.
+    onToggleShuffle: (() -> Unit)? = null,
+    shuffleOn: Boolean = false,
+    onCycleRepeat: (() -> Unit)? = null,
+    repeatModeLabel: String = "",
+    // Player-only like/dislike (same null-means-not-from-player rule).
+    onToggleLike: (() -> Unit)? = null,
+    liked: Boolean = false,
+    onToggleDislike: (() -> Unit)? = null,
+    disliked: Boolean = false
 ) {
     ChunkyWindow(
         title = song.title.ifBlank { "Song options" },
@@ -111,6 +129,26 @@ fun SongMenuSheet(
             SheetHeader(song)
 
             // Transport and sharing.
+            if (onToggleShuffle != null) {
+                MenuItem(if (shuffleOn) "Shuffle on" else "Shuffle off", Icons.Filled.Shuffle, onToggleShuffle)
+            }
+            if (onCycleRepeat != null) {
+                MenuItem("Repeat: $repeatModeLabel", Icons.Filled.Repeat, onCycleRepeat)
+            }
+            if (onToggleLike != null) {
+                MenuItem(
+                    if (liked) "Unlike" else "Like",
+                    if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    onToggleLike
+                )
+            }
+            if (onToggleDislike != null) {
+                MenuItem(
+                    if (disliked) "Remove dislike" else "Dislike",
+                    Icons.Filled.ThumbDown,
+                    onToggleDislike
+                )
+            }
             MenuItem("Start radio", Icons.Filled.Radio, onStartRadio)
             MenuItem("Add to playlist", Icons.Filled.PlaylistAdd, onAddToPlaylist)
             MenuItem("Share", Icons.Filled.Share, onShare)

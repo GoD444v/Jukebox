@@ -22,7 +22,9 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Requirements
 import jukebox.music.JukeboxApplication
+import jukebox.music.data.AppSettings
 import jukebox.music.data.SearchRepository
+import jukebox.music.data.StreamQuality
 import jukebox.music.data.db.JukeboxDatabase
 import jukebox.music.data.models.SearchResult
 import jukebox.music.player.JukeboxDownloadService
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -64,12 +67,15 @@ import java.util.concurrent.Executors
 @UnstableApi
 object JukeboxDownloads {
 
-    private const val MAX_PARALLEL_DOWNLOADS = 3
+    private const val MAX_PARALLEL_DOWNLOADS = 4
 
     /** Placeholder URI: the resolver swaps in the real, short-lived stream URL. */
     private const val IDLE_URI_PREFIX = "https://jukebox.local/"
 
     private val searchRepository = SearchRepository()
+
+    /** Outlives any single call: the settings collectors run for the process lifetime. */
+    private val settingsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     /** videoId -> live [Download]. Seeded from Media3's index so it survives restarts. */
     private val _downloads = MutableStateFlow<Map<String, Download>>(emptyMap())
@@ -194,6 +200,11 @@ object JukeboxDownloads {
             Executors.newFixedThreadPool(MAX_PARALLEL_DOWNLOADS)
         )
         dm.maxParallelDownloads = MAX_PARALLEL_DOWNLOADS
+        // Settings can change the ceiling live; the pool above stays fixed so a
+        // lowered limit never leaves idle threads unused.
+        settingsScope.launch {
+            AppSettings.downloadLimit.state.collect { dm.maxParallelDownloads = it.coerceIn(1, MAX_PARALLEL_DOWNLOADS) }
+        }
         dm.addListener(object : DownloadManager.Listener {
             override fun onDownloadChanged(
                 downloadManager: DownloadManager,
@@ -256,7 +267,7 @@ object JukeboxDownloads {
         // UnknownHostException that says nothing about the real cause.
         val videoId = dataSpec.key ?: throw IOException("Download request has no custom cache key")
         val url = runBlocking(Dispatchers.IO) {
-            searchRepository.getAudioStreamUrl(videoId)
+            searchRepository.getAudioStreamUrl(videoId, StreamQuality.forDownload())
         } ?: throw IOException("Could not resolve stream URL for $videoId")
         return dataSpec.buildUpon().setUri(Uri.parse(url)).build()
     }
@@ -334,6 +345,25 @@ object JukeboxDownloads {
         _downloads.value.values
             .filter { it.state == Download.STATE_COMPLETED }
             .sumOf { it.contentLength.coerceAtLeast(0L) }
+
+    /** Songs fully on disk, for the auto-download ceiling. */
+    fun downloadedCount(): Int =
+        _downloads.value.values.count { it.state == Download.STATE_COMPLETED }
+
+    /**
+     * Downloads [song] because a setting asked for it, not because the user
+     * tapped Download.
+     *
+     * The ceiling matters: "auto-download liked songs" with no cap can fill the
+     * device silently. Past [AppSettings.autoDownloadLimit] the request is
+     * dropped rather than queued, so the list does not grow unattended.
+     */
+    fun autoDownload(song: SearchResult) {
+        if (song.videoId.isBlank() || song.videoId.startsWith("local:")) return
+        if (isDownloaded(song.videoId)) return
+        if (_downloads.value.size >= AppSettings.autoDownloadLimit.value) return
+        enqueue(song)
+    }
 
     /** The whole playing song for a finished download, or null if not recoverable. */
     fun songOf(download: Download): SearchResult? {

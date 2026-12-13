@@ -14,9 +14,11 @@ import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.models.response.CreatePlaylistResponse
 import com.metrolist.innertubex.models.response.NextResponse
 import com.metrolist.innertubex.models.response.SearchResponse
 import io.ktor.client.call.body
+import io.ktor.http.isSuccess
 import jukebox.music.data.auth.YtSession
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.ConcurrentHashMap
@@ -700,7 +702,7 @@ class SearchRepository {
             // Both shelves, in document order: album/playlist pages hang theirs
             // off secondaryContents, library pages put it in the tab content.
             val shelfHosts = listOfNotNull(secondarySections, tabSections)
-            val tracks = shelfHosts.asSequence()
+            var tracks = shelfHosts.asSequence()
                 .flatMap { it.asSequence() }
                 .mapNotNull { it as? JsonObject }
                 .mapNotNull { it.obj("musicShelfRenderer") ?: it.obj("musicPlaylistShelfRenderer") }
@@ -708,6 +710,26 @@ class SearchRepository {
                 .mapNotNull { (it as? JsonObject)?.obj("musicResponsiveListItemRenderer") }
                 .mapNotNull { mapSearchItem(it) }
                 .toList()
+            // Seed the local like mirror from the account page so hearts on
+            // songs liked in YouTube Music itself render correctly, and keep
+            // their metadata so they still render when the page is offline.
+            if (browseId == "FEmusic_liked_videos") {
+                // A cached page can still list songs unliked on this device;
+                // hiding them keeps the row list and the hearts consistent.
+                val tombstones = LikeStore.unlikedIds()
+                if (tombstones.isNotEmpty()) {
+                    tracks = tracks.filterNot { it.videoId in tombstones }
+                }
+                LikeStore.mergeLiked(tracks.map { it.videoId })
+                LikeStore.rememberAll(tracks)
+                // Locally liked songs the account page does not contain (signed
+                // out, sync pending, or rejected) would otherwise flip a heart
+                // and never appear in this list. Prepending them makes the local
+                // like and the list agree, which is the whole feature.
+                val pageIds = tracks.mapTo(HashSet()) { it.videoId }
+                val localOnly = LikeStore.likedSongs().filter { it.videoId !in pageIds }
+                tracks = localOnly + tracks
+            }
             DetailPage(
                 // Blank, NOT the browseId, when there is no header: library pages
                 // (FEmusic_liked_videos) have no header renderer at all, and handing
@@ -720,7 +742,12 @@ class SearchRepository {
                 tracks = tracks
             )
         } catch (_: Exception) {
-            DetailPage(title = "")
+            // Offline still shows what was liked on this device, rather than an
+            // empty screen that reads as "the like button does nothing".
+            DetailPage(
+                title = "",
+                tracks = if (browseId == "FEmusic_liked_videos") LikeStore.likedSongs() else emptyList()
+            )
         }
     }
 
@@ -735,13 +762,14 @@ class SearchRepository {
         withContext(Dispatchers.IO) {
             val playlistId = browseId.removePrefix("VL")
             if (playlistId.isBlank() || newTitle.isBlank()) return@withContext false
+            if (!AppSettings.youtubeSync.value) return@withContext false
             try {
                 val response = tube.renamePlaylist(
                     YouTubeClient.WEB_REMIX,
                     playlistId,
                     newTitle
                 )
-                response.status == io.ktor.http.HttpStatusCode.OK
+                response.status.isSuccess()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -758,9 +786,10 @@ class SearchRepository {
         withContext(Dispatchers.IO) {
             val playlistId = browseId.removePrefix("VL")
             if (playlistId.isBlank()) return@withContext false
+            if (!AppSettings.youtubeSync.value) return@withContext false
             try {
                 tube.deletePlaylist(YouTubeClient.WEB_REMIX, playlistId)
-                    .status == io.ktor.http.HttpStatusCode.OK
+                    .status.isSuccess()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -775,9 +804,10 @@ class SearchRepository {
         withContext(Dispatchers.IO) {
             val playlistId = browseId.removePrefix("VL")
             if (playlistId.isBlank() || videoId.isBlank()) return@withContext false
+            if (!AppSettings.youtubeSync.value) return@withContext false
             try {
                 tube.addToPlaylist(YouTubeClient.WEB_REMIX, playlistId, videoId)
-                    .status == io.ktor.http.HttpStatusCode.OK
+                    .status.isSuccess()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -793,9 +823,87 @@ class SearchRepository {
         withContext(Dispatchers.IO) {
             val playlistId = browseId.removePrefix("VL")
             if (playlistId.isBlank() || videoId.isBlank() || setVideoId.isBlank()) return@withContext false
+            if (!AppSettings.youtubeSync.value) return@withContext false
             try {
                 tube.removePlaylistSong(YouTubeClient.WEB_REMIX, playlistId, setVideoId, videoId)
-                    .status == io.ktor.http.HttpStatusCode.OK
+                    .status.isSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+    /**
+     * Creates a playlist in the signed-in YouTube account and returns its raw
+     * playlist id (no VL prefix), or null when signed out / rejected / offline.
+     * Used to link a freshly created local playlist so later edits mirror.
+     */
+    suspend fun createYtPlaylist(title: String): String? =
+        withContext(Dispatchers.IO) {
+            if (title.isBlank()) return@withContext null
+            if (!AppSettings.youtubeSync.value) return@withContext null
+            try {
+                val response = tube.createPlaylist(YouTubeClient.WEB_REMIX, title)
+                if (!response.status.isSuccess()) {
+                    null
+                } else {
+                    response.body<CreatePlaylistResponse>().playlistId.takeIf { it.isNotBlank() }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+    /**
+     * Sets or clears this account's like on one video (`like/like` /
+     * `like/removelike`). Signed-out calls are the caller's problem: the
+     * unsigned tube would 401, so callers gate on hasSapisid() first and
+     * keep the local heart regardless of the result.
+     */
+    suspend fun setVideoLike(videoId: String, liked: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            if (videoId.isBlank()) return@withContext false
+            // Account sync is a master switch, not a hint: with it off nothing
+            // about this account leaves the device. The local heart is still
+            // the truth, so returning false here is not a failure.
+            if (!AppSettings.youtubeSync.value) return@withContext false
+            try {
+                val snapshot = tube.sessionSnapshot()
+                val response = if (liked) {
+                    tube.likeVideo(YouTubeClient.WEB_REMIX, videoId, snapshot)
+                } else {
+                    tube.unlikeVideo(YouTubeClient.WEB_REMIX, videoId, snapshot)
+                }
+                response.status.isSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+    /**
+     * Sets or clears this account's dislike on one video. Clearing a dislike
+     * goes through removelike, which removes whichever reaction is set.
+     */
+    suspend fun setVideoDislike(videoId: String, disliked: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            if (videoId.isBlank()) return@withContext false
+            // Account sync is a master switch, not a hint: with it off nothing
+            // about this account leaves the device. The local heart is still
+            // the truth, so returning false here is not a failure.
+            if (!AppSettings.youtubeSync.value) return@withContext false
+            try {
+                val snapshot = tube.sessionSnapshot()
+                val response = if (disliked) {
+                    tube.dislikeVideo(YouTubeClient.WEB_REMIX, videoId, snapshot)
+                } else {
+                    tube.unlikeVideo(YouTubeClient.WEB_REMIX, videoId, snapshot)
+                }
+                response.status.isSuccess()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1036,25 +1144,61 @@ class SearchRepository {
          * Shared across every SearchRepository instance, because the player and
          * the downloader each construct their own. Two separate caches would
          * hand out different URLs for the same video and break cache lookup.
+         *
+         * Keyed by quality AND videoId: streaming at High while downloading at
+         * Low is now a supported combination, and one entry per video would let
+         * whichever caller ran second silently overwrite the other's rendition.
          */
         private val streamUrlCache = ConcurrentHashMap<String, CachedStreamUrl>()
 
         /**
          * Headers the winning client minted alongside a stream URL, keyed by the
-         * videoId — which is the custom cache key, and therefore Media3's
-         * DataSpec.key on every playback request. The playback data source pairs
-         * them back together: googlevideo compares the request's headers against
-         * the client baked into the URL (its `c=` param) and refuses a mismatch.
+         * resolved URL itself.
+         *
+         * URL-keyed, not videoId-keyed, for the same reason the URL cache is
+         * quality-keyed: two renditions of one video are minted by different
+         * clients, and googlevideo 403s a request whose headers do not match the
+         * client baked into the URL (its `c=` param).
          */
-        fun headersFor(cacheKey: String): Map<String, String> =
-            streamUrlCache[cacheKey]?.headers.orEmpty()
+        private val headersByUrl = ConcurrentHashMap<String, Map<String, String>>()
+
+        private fun cacheKey(videoId: String, quality: AudioQuality) = "${quality.name}|$videoId"
+
+        /** Headers for a resolved URL, or empty when it was not minted by us. */
+        fun headersForUri(uri: String): Map<String, String> = headersByUrl[uri].orEmpty()
 
         /**
-         * Drops the cached URL + headers for a video so the next resolve mints
-         * a fresh pair — Echo's expired-url eviction on playback errors.
+         * Headers for a videoId regardless of rendition. Kept for callers that
+         * only know the id; playback pairs headers by URL (see [headersForUri]).
+         */
+        fun headersFor(cacheKey: String): Map<String, String> =
+            streamUrlCache.entries
+                .firstOrNull { it.key.endsWith("|$cacheKey") }
+                ?.value?.headers.orEmpty()
+
+        /**
+         * Drops the cached URL for a video so the next resolve mints a fresh one
+         * — Echo's expired-url eviction on playback errors. All renditions go,
+         * since the failure is the video's, not the quality's.
+         *
+         * The minted headers stay: they are keyed by the URL itself, and the
+         * URL that is playing right now may still be requested by the data
+         * source for buffered ranges. Dropping them would 403 that song.
          */
         fun invalidateStream(videoId: String) {
-            streamUrlCache.remove(videoId)
+            streamUrlCache.keys
+                .filter { it.endsWith("|$videoId") }
+                .forEach { streamUrlCache.remove(it) }
+        }
+
+        /**
+         * Quality changed: every memoised URL is now the wrong rendition.
+         *
+         * Headers are deliberately NOT cleared for the same reason as above —
+         * the song in the middle of playing keeps its old URL until it finishes.
+         */
+        fun invalidateAllStreams() {
+            streamUrlCache.clear()
         }
     }
 
@@ -1069,8 +1213,15 @@ class SearchRepository {
      * validity window, so a short shared TTL is what keeps the two in step.
      * Re-resolving on every call would also burn a player request per tick.
      */
-    suspend fun getAudioStreamUrl(videoId: String): String? = withContext(Dispatchers.IO) {
-        streamUrlCache[videoId]?.takeIf { it.expiresAtMs > System.currentTimeMillis() }
+    suspend fun getAudioStreamUrl(
+        videoId: String,
+        quality: AudioQuality? = null
+    ): String? = withContext(Dispatchers.IO) {
+        // Null keeps the historical High behaviour for callers that never picked
+        // a quality; the player and the downloader always pass one.
+        val chosen = quality ?: AudioQuality.HIGH
+        val key = cacheKey(videoId, chosen)
+        streamUrlCache[key]?.takeIf { it.expiresAtMs > System.currentTimeMillis() }
             ?.let { return@withContext it.url }
         try {
             val stream = extractor.extract(
@@ -1084,7 +1235,7 @@ class SearchRepository {
                 // exact configuration.
                 hints = ContentHints(wantVideo = false)
                     .withStreamCapabilities(allowHls = false, allowSabr = false),
-                audioQuality = AudioQuality.HIGH,
+                audioQuality = chosen,
             )
             // Belt and braces: anything that is not a direct http(s) URL would
             // die inside the player as another silent 0:00 — fail here instead.
@@ -1102,11 +1253,12 @@ class SearchRepository {
                 val expiresAtMs =
                     (stream.expiresAt?.toEpochMilliseconds()
                         ?: System.currentTimeMillis() + STREAM_URL_TTL_MS) - EXPIRY_MARGIN_MS
-                streamUrlCache[videoId] = CachedStreamUrl(
+                streamUrlCache[key] = CachedStreamUrl(
                     url = it,
                     headers = stream.headers,
                     expiresAtMs = expiresAtMs
                 )
+                headersByUrl[it] = stream.headers
             }
         } catch (e: Exception) {
             // Swallowing to null is fine (callers decide), but silently doing it

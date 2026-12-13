@@ -170,6 +170,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
+    // Album-art palette extraction for the artwork-driven player backdrops.
+    implementation("androidx.palette:palette-ktx:1.0.0")
+    // True liquid glass: backdrop sampling + RenderEffect blur/saturation/lens
+    // for the mini-player bar (the same library Echo builds its glass on).
+    implementation("io.github.kyant0:backdrop-android:2.0.0")
     // The reorderable library is GONE, not merely unused. Reorder is up/down arrows: the
     // drag gesture was tried twice, could not be verified off-device, and a gesture that
     // silently does nothing is worse than a visible button. Drag is coming back only as

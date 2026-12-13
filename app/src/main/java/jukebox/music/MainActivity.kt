@@ -47,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +109,10 @@ import jukebox.music.updater.UpdateNotificationHelper
 import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtAuth
 import jukebox.music.data.auth.YtCookieAuth
+import jukebox.music.data.LikeStore
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import jukebox.music.ui.components.LocalLiquidBackdrop
 import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.ui.screens.LoginScreen
 import jukebox.music.ui.theme.BorderBlack
@@ -154,6 +159,7 @@ class MainActivity : ComponentActivity() {
         SearchHistory.init(applicationContext)
         LyricsProviderRegistry.init(applicationContext)
         YtCookieStore.init(applicationContext)
+        LikeStore.init(applicationContext)
         // Warm the account library now so the Playlists tab doesn't pay the
         // 1-2s browse wait on first open.
         if (YtCookieStore.hasSapisid()) AccountLibrary.load()
@@ -386,6 +392,8 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+                val appBackdrop = rememberLayerBackdrop()
+                CompositionLocalProvider(LocalLiquidBackdrop provides appBackdrop) {
                 Surface(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                         Column(
@@ -397,7 +405,7 @@ class MainActivity : ComponentActivity() {
                                 .statusBarsPadding()
                                 .background(MaterialTheme.colorScheme.background)
                         ) {
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth().layerBackdrop(appBackdrop)) {
                                 // ponytail: VoxMusic/Echo concept (directional slide + fade), original code
                                 AnimatedContent(
                                     targetState = screen,
@@ -585,6 +593,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                }
                 }
             }
         }

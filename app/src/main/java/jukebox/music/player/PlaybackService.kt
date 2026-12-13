@@ -1,8 +1,18 @@
 ﻿package jukebox.music.player
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -29,6 +39,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import jukebox.music.JukeboxApplication
 import jukebox.music.R
+import jukebox.music.data.AppSettings
 import jukebox.music.data.SearchRepository
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -42,6 +53,17 @@ class PlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var session: MediaSession? = null
 
+    private val audioManager: AudioManager? by lazy { getSystemService(AudioManager::class.java) }
+    private val powerManager: PowerManager? by lazy { getSystemService(PowerManager::class.java) }
+
+    /** Last music-stream volume we saw, so a key press can be told apart from a change. */
+    private var lastMusicVolume = -1
+    /** Set while we put the volume back after using a screen-off key for a skip. */
+    private var restoringVolume = false
+    /** True when a Bluetooth route disappeared mid-song, so its return can resume. */
+    private var resumeAfterBluetooth = false
+    private var receiversRegistered = false
+
     override fun onCreate() {
         super.onCreate()
         // White note silhouette: without a small icon the Active-apps panel
@@ -51,6 +73,7 @@ class PlaybackService : MediaSessionService() {
                 setSmallIcon(R.drawable.ic_notification)
             }
         )
+        registerPlaybackReceivers()
         // ponytail: player lives here from the next step; PlayerManager keeps its copy until then
         val audio = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -229,6 +252,14 @@ class PlaybackService : MediaSessionService() {
         private const val ACTION_NEXT = "jukebox_next"
 
         /**
+         * AudioManager.VOLUME_CHANGED_ACTION / EXTRA_VOLUME_STREAM_TYPE are
+         * @hide, so both are spelled out. The values have been stable since
+         * API 8, and Echo registers the same broadcast successfully.
+         */
+        private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+
+        /**
          * 1MB per range request. googlevideo holds a connection open far longer than
          * a phone on mobile data can keep one, then drops it — a song that plays a
          * while and stops, or never starts. Short requests finish instead.
@@ -300,7 +331,11 @@ class PlaybackService : MediaSessionService() {
             delegate.addTransferListener(transferListener)
 
         override fun open(dataSpec: DataSpec): Long {
-            val headers = dataSpec.key?.let { SearchRepository.headersFor(it) }.orEmpty()
+            // By URL first: streaming at High while downloading at Low mints two
+            // URLs from two clients, and the headers must match the one in THIS
+            // URL or googlevideo 403s it. videoId is the fallback for older keys.
+            val headers = SearchRepository.headersForUri(dataSpec.uri.toString())
+                .ifEmpty { dataSpec.key?.let { SearchRepository.headersFor(it) }.orEmpty() }
             return delegate.open(
                 if (headers.isEmpty()) dataSpec else dataSpec.withRequestHeaders(headers)
             )
@@ -314,13 +349,98 @@ class PlaybackService : MediaSessionService() {
         override fun close() = delegate.close()
     }
 
+    /**
+     * Two OS signals the player cannot see on its own: the music stream's volume
+     * ("pause when muted", screen-off track keys) and a Bluetooth route coming
+     * back ("resume on Bluetooth connect").
+     */
+    private fun registerPlaybackReceivers() {
+        lastMusicVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: -1
+        ContextCompat.registerReceiver(
+            this,
+            volumeReceiver,
+            IntentFilter(VOLUME_CHANGED_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        audioManager?.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+        receiversRegistered = true
+    }
+
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != VOLUME_CHANGED_ACTION) return
+            val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+            if (stream != AudioManager.STREAM_MUSIC) return
+            onMusicVolumeChanged()
+        }
+    }
+
+    private fun onMusicVolumeChanged() {
+        val am = audioManager ?: return
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val previous = lastMusicVolume
+        lastMusicVolume = current
+        // Restoring the volume broadcasts one more change; swallow exactly one.
+        if (restoringVolume) {
+            restoringVolume = false
+            return
+        }
+        val p = player ?: return
+        if (AppSettings.pauseWhenMuted.value && current == 0 && p.isPlaying) {
+            p.pause()
+            return
+        }
+        if (!AppSettings.screenOffVolumeKeys.value) return
+        if (!p.isPlaying || previous < 0 || current == previous) return
+        // Screen on means the user is adjusting the volume, not skipping.
+        if (powerManager?.isInteractive != false) return
+        // Put the volume back first: a key press must not actually change it.
+        restoringVolume = true
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, previous, 0)
+        if (current > previous) p.seekToNext() else p.seekToPreviousMediaItem()
+    }
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            if (!AppSettings.resumeOnBluetooth.value) return
+            if (addedDevices?.any { it.isBluetooth() } != true) return
+            if (!resumeAfterBluetooth) return
+            resumeAfterBluetooth = false
+            if (player?.currentMediaItem != null) player?.play()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            // Only a removal DURING playback is worth resuming later; unplugging
+            // headphones while paused must not start music on the next car ride.
+            if (removedDevices?.any { it.isBluetooth() } == true && player?.isPlaying == true) {
+                resumeAfterBluetooth = true
+            }
+        }
+    }
+
+    private fun AudioDeviceInfo.isBluetooth(): Boolean =
+        type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // ponytail: empty on purpose — music keeps playing when the app is swiped away
+        // Swiping the app away keeps music playing by default. "Stop music when
+        // app is closed" makes the swipe mean stop, which is what people coming
+        // from other players expect.
+        if (AppSettings.stopOnTaskClear.value) {
+            player?.pause()
+            stopSelf()
+            return
+        }
+        // Music keeps playing when the app is swiped away.
     }
 
     override fun onDestroy() {
+        if (receiversRegistered) {
+            runCatching { unregisterReceiver(volumeReceiver) }
+            audioManager?.unregisterAudioDeviceCallback(deviceCallback)
+            receiversRegistered = false
+        }
         // The effect lives on the player's audio session; releasing the player
         // without releasing it first would leak the Equalizer.
         JukeboxEqualizer.release()

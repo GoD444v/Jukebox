@@ -54,8 +54,10 @@ object BackupManager {
         val playerBackground: String = "APPLE_MUSIC",
         val playerButtons: String = "DEFAULT",
         val playerSlider: String = "WAVY",
+        val miniPlayerStyle: String = "DEFAULT",
         val hideVolumeSlider: Boolean = false,
-        val wavyPlayPause: Boolean = true
+        val appleMusicInspired: Boolean = true,
+        val swipeToChangeSong: Boolean = true
     )
 
     data class Backup(
@@ -101,8 +103,10 @@ object BackupManager {
                 put("playerBackground", JsonPrimitive(settings.playerBackground))
                 put("playerButtons", JsonPrimitive(settings.playerButtons))
                 put("playerSlider", JsonPrimitive(settings.playerSlider))
+                put("miniPlayerStyle", JsonPrimitive(settings.miniPlayerStyle))
                 put("hideVolumeSlider", JsonPrimitive(settings.hideVolumeSlider))
-                put("wavyPlayPause", JsonPrimitive(settings.wavyPlayPause))
+                put("appleMusicInspired", JsonPrimitive(settings.appleMusicInspired))
+                put("swipeToChangeSong", JsonPrimitive(settings.swipeToChangeSong))
             })
         }.toString()
 
@@ -144,10 +148,13 @@ object BackupManager {
                 playerBackground = str("playerBackground").ifBlank { "APPLE_MUSIC" },
                 playerButtons = str("playerButtons").ifBlank { "DEFAULT" },
                 playerSlider = str("playerSlider").ifBlank { "WAVY" },
+                miniPlayerStyle = str("miniPlayerStyle").ifBlank { "DEFAULT" },
                 hideVolumeSlider =
                     s["hideVolumeSlider"]?.jsonPrimitive?.booleanOrNull ?: false,
-                wavyPlayPause =
-                    s["wavyPlayPause"]?.jsonPrimitive?.booleanOrNull ?: true
+                appleMusicInspired =
+                    s["appleMusicInspired"]?.jsonPrimitive?.booleanOrNull ?: true,
+                swipeToChangeSong =
+                    s["swipeToChangeSong"]?.jsonPrimitive?.booleanOrNull ?: true
             )
         )
     } catch (_: Exception) {

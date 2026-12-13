@@ -27,7 +27,14 @@ class BackupManagerTest {
             tabOrder = "home,search",
             homeShow = false,
             homeVisibility = "5=0",
-            wifiOnly = true
+            wifiOnly = true,
+            playerBackground = "APPLE_MUSIC",
+            playerButtons = "PRIMARY",
+            playerSlider = "SQUIGGLY",
+            miniPlayerStyle = "LIQUID_GLASS",
+            hideVolumeSlider = true,
+            appleMusicInspired = false,
+            swipeToChangeSong = false
         )
     )
 
