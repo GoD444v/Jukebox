@@ -10,6 +10,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -190,16 +193,27 @@ fun SettingsScreen(
     ) {
         // Push/pop animation: opening a screen slides it in from the right, back
         // slides it out to the right (standard Android navigation feel).
+        //
+        // A tween, not the default spring: a spring settled over roughly a
+        // second, and until it finished the new section's offset shadows were
+        // clipped by the content transform — the 3D cards visibly appeared
+        // late. 200 ms with clip off draws the card and its shadow together.
         AnimatedContent(
             targetState = stack.lastOrNull(),
             transitionSpec = {
-                if (forward) {
-                    (slideInHorizontally { it } + fadeIn()) togetherWith
-                        (slideOutHorizontally { -it / 4 } + fadeOut())
+                val slide = tween<androidx.compose.ui.unit.IntOffset>(
+                    durationMillis = 220,
+                    easing = FastOutSlowInEasing
+                )
+                val fade = tween<Float>(durationMillis = 140)
+                val transform = if (forward) {
+                    (slideInHorizontally(slide) { it } + fadeIn(fade)) togetherWith
+                        (slideOutHorizontally(slide) { -it / 4 } + fadeOut(fade))
                 } else {
-                    (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { it } + fadeOut())
+                    (slideInHorizontally(slide) { -it / 4 } + fadeIn(fade)) togetherWith
+                        (slideOutHorizontally(slide) { it } + fadeOut(fade))
                 }
+                transform.using(SizeTransform(clip = false))
             },
             label = "settings-nav"
         ) { section ->
@@ -2005,121 +2019,92 @@ private fun PlaybackHomeSection(
 
     Spacer(modifier = Modifier.height(10.dp))
 
-    // Music genres — same card idiom as the WiFi toggle above. Opens a
-    // ChunkyWindow picker; saving refreshes the home feed immediately.
-    Box {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
-        Column(
+    // Music genres and Blocked songs are two verbs, not two kinds of control,
+    // so they share one card and one 3D shadow like every other settings group
+    // instead of floating as two separate cards.
+    SettingsGroup(pal = pal) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(pal.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.QueueMusic,
-                    contentDescription = null,
-                    tint = pal.onSurface,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Music genres",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 15.sp,
-                        color = pal.onSurface
-                    )
-                    Text(
-                        if (OnboardingStore.selectedGenres.isEmpty()) "Shapes your home feed"
-                        else OnboardingStore.selectedGenres.joinToString(", "),
-                        fontSize = 11.sp,
-                        color = pal.onSurface
-                    )
-                }
+            Icon(
+                imageVector = Icons.Filled.QueueMusic,
+                contentDescription = null,
+                tint = pal.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "CHANGE",
-                    modifier = Modifier
-                        .clickable {
-                            genreSelected = OnboardingStore.selectedGenres.toSet()
-                            genreOpen = true
-                        }
-                        .padding(8.dp),
+                    "Music genres",
                     fontWeight = FontWeight.Black,
-                    fontSize = 13.sp,
-                    color = pal.pink
+                    fontSize = 15.sp,
+                    color = pal.onSurface
+                )
+                Text(
+                    if (OnboardingStore.selectedGenres.isEmpty()) "Shapes your home feed"
+                    else OnboardingStore.selectedGenres.joinToString(", "),
+                    fontSize = 11.sp,
+                    color = pal.onSurface
                 )
             }
+            Text(
+                "CHANGE",
+                modifier = Modifier
+                    .clickable {
+                        genreSelected = OnboardingStore.selectedGenres.toSet()
+                        genreOpen = true
+                    }
+                    .padding(8.dp),
+                fontWeight = FontWeight.Black,
+                fontSize = 13.sp,
+                color = pal.pink
+            )
         }
-    }
 
-    // Blacklist management. A blocked song is filtered out of Search and Home — the
-    // very lists its menu lives on — so this list is the only way back once it is
-    // hidden. Mirror of the genres card above: trailing pink verb opens the window.
-    Box {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
-        Column(
+        GroupDivider()
+
+        // Blacklist management. A blocked song is filtered out of Search and Home — the
+        // very lists its menu lives on — so this list is the only way back once it is
+        // hidden. Same row, same shadow as the genre verb above.
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(pal.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Block,
-                    contentDescription = null,
-                    tint = pal.onSurface,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Blocked songs",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 15.sp,
-                        color = pal.onSurface
-                    )
-                    Text(
-                        if (BlockedSongs.songs.isEmpty()) "Nothing hidden yet"
-                        else "${BlockedSongs.songs.size} hidden from Search & Home",
-                        fontSize = 11.sp,
-                        color = pal.onSurface
-                    )
-                }
+            Icon(
+                imageVector = Icons.Filled.Block,
+                contentDescription = null,
+                tint = pal.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "MANAGE",
-                    modifier = Modifier
-                        .clickable { blockedOpen = true }
-                        .padding(8.dp),
+                    "Blocked songs",
                     fontWeight = FontWeight.Black,
-                    fontSize = 13.sp,
-                    color = pal.pink
+                    fontSize = 15.sp,
+                    color = pal.onSurface
+                )
+                Text(
+                    if (BlockedSongs.songs.isEmpty()) "Nothing hidden yet"
+                    else "${BlockedSongs.songs.size} hidden from Search & Home",
+                    fontSize = 11.sp,
+                    color = pal.onSurface
                 )
             }
+            Text(
+                "MANAGE",
+                modifier = Modifier
+                    .clickable { blockedOpen = true }
+                    .padding(8.dp),
+                fontWeight = FontWeight.Black,
+                fontSize = 13.sp,
+                color = pal.pink
+            )
         }
     }
 

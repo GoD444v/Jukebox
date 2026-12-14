@@ -163,6 +163,9 @@ dependencies {
     implementation("androidx.media3:media3-session:1.6.1")
     // Export audio: remuxes a downloaded song to AAC in an .m4a container.
     implementation("androidx.media3:media3-transformer:1.6.1")
+    // Real MP3 encoding: Android has decoders only, so LAME is the encoder.
+    // jump3r is the pure-Java LAME port (LGPL, compatible with this GPL app).
+    implementation("de.sciss:jump3r:1.0.5")
     // ponytail: pinned to innertubex's own stack (ktor 3.5.2 / serialization 1.11.0)
     implementation("com.github.MetrolistGroup.innertubex:innertubex:0.7.1")
     implementation("io.ktor:ktor-client-core:3.5.2")

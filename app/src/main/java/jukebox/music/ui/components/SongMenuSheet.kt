@@ -195,7 +195,14 @@ fun SongMenuSheet(
             if (isDownloaded) {
                 MenuItem("Remove download", Icons.Filled.Delete, onRemoveDownload, destructive = true)
                 // A downloaded song is the only one that can be exported without
-                // touching the network, so the row only exists for one.
+                // touching the network, so the rows only exist for one. MP3 is
+                // re-encoded by the app (lossy), m4a is the untouched stream
+                // remuxed (lossless) — both are offered rather than picking.
+                MenuItem("Export as MP3", Icons.Filled.SaveAlt, onClick = {
+                    AudioExport.exportMp3(context, song) { message ->
+                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                })
                 MenuItem("Export audio (.m4a)", Icons.Filled.SaveAlt, onClick = {
                     AudioExport.export(context, song) { message ->
                         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
