@@ -57,3 +57,29 @@ fun sortLocalSongs(
 
     return if (descending) ascending.reversed() else ascending
 }
+
+/**
+ * In-memory search over the list the Local screen already holds.
+ *
+ * Two things were wrong with searching through Room: the DAO matched a single
+ * LIKE against title OR artist, so "abbey road" found only titles containing the
+ * whole phrase, and every keystroke cost a query on the main-adjacent IO path.
+ * Here every whitespace-separated token must appear somewhere in the title,
+ * artist, album, album artist or folder, which is what people actually type.
+ *
+ * Lowercasing is [Locale.ROOT] so a Turkish locale cannot turn "I" into a
+ * dotless ı and make the match behave differently from every other device.
+ */
+fun filterLocalSongs(songs: List<LocalSong>, query: String): List<LocalSong> {
+    val tokens = query.trim().lowercase(Locale.ROOT)
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return songs
+    return songs.filter { song ->
+        val haystack = song.searchText()
+        tokens.all { it in haystack }
+    }
+}
+
+private fun LocalSong.searchText(): String =
+    "$title\n$artist\n$album\n$albumArtist\n$folderPath".lowercase(Locale.ROOT)

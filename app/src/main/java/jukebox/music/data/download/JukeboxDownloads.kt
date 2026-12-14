@@ -96,6 +96,15 @@ object JukeboxDownloads {
         _downloads.value[videoId]?.state == Download.STATE_COMPLETED
 
     /**
+     * Media3's state for [videoId], or null when no request for it exists.
+     *
+     * Exposed so a batch job (a whole playlist being saved as files) can tell "still
+     * running" from "failed" without subscribing to [downloads] for each song — polling
+     * one int is all it needs, and a failed download must not burn the timeout.
+     */
+    fun stateOf(videoId: String): Int? = _downloads.value[videoId]?.state
+
+    /**
      * A URI that is never dereferenced, for a song whose bytes are already on disk.
      *
      * The download cache is keyed on `cacheKey` (the video id), not on the URI, so a
@@ -286,14 +295,16 @@ object JukeboxDownloads {
             .setCustomCacheKey(song.videoId)
             .setData(SongCodec.encode(song).toByteArray())
             .build()
-        // Echo's pattern: sendAddDownload STARTS the foreground service, which is
-        // what shows the progress notification (with its cancel action). A bare
-        // manager.addDownload() runs headless — no service, no notification.
+        // Echo's pattern: sendAddDownload STARTS the foreground service, and the
+        // service is the ONLY thing that shows the progress notification. Passing
+        // foreground=false was the bug behind "no notification appears": Media3
+        // reads that flag to decide whether to ever post, so the service ran
+        // headless and a download was invisible until it showed up in the list.
         DownloadService.sendAddDownload(
             checkNotNull(appContext) { "JukeboxDownloads.init(context) was never called" },
             JukeboxDownloadService::class.java,
             request,
-            /* foreground= */ false
+            /* foreground= */ true
         )
     }
 

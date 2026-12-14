@@ -200,6 +200,18 @@ class PlayerViewModel : ViewModel() {
     private val lyricsRepository = LyricsRepository()
     private var syncManager: SyncManager? = null
     private var lyricsJob: Job? = null
+    /**
+     * Incremented on every track change, captured by the fetch that starts for it.
+     *
+     * The guard used to compare `lyricsJob` with `coroutineContext[Job]`, which is a
+     * trap: `viewModelScope` runs on `Dispatchers.Main.immediate`, so when the answer
+     * is already in [LyricsRepository]'s cache the fetch finishes INLINE, before
+     * `lyricsJob = launch { … }` has assigned the new job. The comparison was then
+     * false, `_isLoadingLyrics` was never cleared, and a song whose lyrics were
+     * already in hand sat on "Finding lyrics…" forever — the reported m4a bug. A
+     * counter has no such ordering problem.
+     */
+    private var lyricsGeneration = 0
     private val queue = mutableListOf<SearchResult>()
     private var queueIndex = -1
     // Where Next came from, newest last. Shuffle jumps randomly with no path back,
@@ -801,6 +813,9 @@ fun addToQueue(item: SearchResult) {
                 _lyrics.value = null
                 _lyricIndex.value = -1
                 lyricsJob?.cancel()
+                // The queue is gone, so nothing is current: retire the fetch instead of
+                // letting its finally clear a flag that now belongs to no song.
+                lyricsGeneration++
                 _isLoadingLyrics.value = false
                 // Removes queue_state too — otherwise the deleted last song came
                 // back the next time the app opened.
@@ -1103,20 +1118,28 @@ fun addToQueue(item: SearchResult) {
         enterScope(scope)
         queue.clear()
         history.clear()
-        queue.addAll(songs.map { song ->
-            SearchResult(
-                videoId = LOCAL_PREFIX + song.filePath,
-                title = song.title,
-                artist = song.artist,
-                thumbnailUrl = song.thumbnailUri
-            )
-        })
+        queue.addAll(songs.map { song -> localSongItem(song) })
         queueIndex = startIndex.coerceIn(0, queue.lastIndex)
         queueIsHandBuilt = false
         radioGrows = false
         publishQueue()
         resolveAndPlay(queue[queueIndex])
     }
+
+    /**
+     * A device file as a queue item.
+     *
+     * Public because the Local rows can also queue a single track ("Play next",
+     * "Add to queue"), and the `local:` prefix is what tells playback to open the
+     * content URI instead of asking YouTube for a stream. Duplicating that prefix
+     * at a call site would be a silent break the day it changes.
+     */
+    fun localSongItem(song: LocalSong): SearchResult = SearchResult(
+        videoId = LOCAL_PREFIX + song.filePath,
+        title = song.title,
+        artist = song.artist,
+        thumbnailUrl = song.thumbnailUri
+    )
 
     /** The song playing right now, when it came from the device rather than the network. */
     fun isPlayingLocal(): Boolean =
@@ -1143,6 +1166,9 @@ fun addToQueue(item: SearchResult) {
         _lyrics.value = null
         _lyricIndex.value = -1
         lyricsJob?.cancel()
+        // Bumped BEFORE the job starts: see the field's note on why the job itself is
+        // not a usable identity for "am I still the current fetch".
+        val lyricsFor = ++lyricsGeneration
         _isLoadingLyrics.value = true
         // Any track change announces itself to the room — next/previous/pick all
         // funnel through here, and nothing else announces CHANGE_TRACK. Callers
@@ -1189,7 +1215,7 @@ fun addToQueue(item: SearchResult) {
                 // means the pref was never readable, so fall in with its default.
                 val translationOn = appContext?.let { LyricsStyleStore.getTranslation(it) } ?: true
                 if (reading != null && reading.isSynced && translationOn) {
-                    if (lyricsJob == coroutineContext[Job]) _isLoadingLyrics.value = false
+                    if (lyricsFor == lyricsGeneration) _isLoadingLyrics.value = false
                     // ponytail: only the synced lines get a translation. A plain-text
                     // response is one undivided blob with no line starts to hang a
                     // translation on; split on newlines if that ever matters.
@@ -1200,13 +1226,13 @@ fun addToQueue(item: SearchResult) {
                     val translated = LyricsTranslator.translate(reading)
                     // translate() hands back the identical instance when there was
                     // nothing to do, which keeps a needless list rebuild off the frame.
-                    if (translated !== reading && lyricsJob == coroutineContext[Job]) {
+                    if (translated !== reading && lyricsFor == lyricsGeneration) {
                         _lyrics.value = translated
                     }
                 }
             } finally {
                 // A stale fetch landing after a skip must not clear the new one.
-                if (lyricsJob == coroutineContext[Job]) _isLoadingLyrics.value = false
+                if (lyricsFor == lyricsGeneration) _isLoadingLyrics.value = false
             }
         }
         streamJob?.cancel()

@@ -47,6 +47,15 @@ interface PlaylistDao {
     @Query("UPDATE playlists SET remoteId = :remoteId WHERE id = :id")
     suspend fun setRemoteId(id: Long, remoteId: String): Int
 
+    /**
+     * Hides or shows a playlist in the Playlists tab.
+     *
+     * Touches no other column on purpose: hiding is a view preference, not an edit, so
+     * it must not bump `lastUpdatedAt` and reshuffle the list the user just hid.
+     */
+    @Query("UPDATE playlists SET isHidden = :hidden WHERE id = :id AND isSystem = 0")
+    suspend fun setHidden(id: Long, hidden: Boolean): Int
+
     @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
     fun observeSongs(playlistId: Long): Flow<List<PlaylistSongEntity>>
 

@@ -225,7 +225,6 @@ fun FullSheetPlayer(
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
                 },
                 onShowMenu = { if (vm.currentSong() != null) showSongMenu = true },
-                onEq = { eqOpen = true },
                 transportFill = transportFill,
                 transportInk = transportInk,
                 alreadySaved = alreadySaved,
@@ -738,7 +737,18 @@ fun FullSheetPlayer(
             onDismissAdd = { addingToPlaylist = false },
             onRequestAddToPlaylist = { addingToPlaylist = true },
             showLyricsFull = showLyricsFull,
-            onDismissLyricsFull = { showLyricsFull = false }
+            onDismissLyricsFull = { showLyricsFull = false },
+            // Only the poster layout lost its equalizer button, so only it needs
+            // the menu row; the classic layout keeps its header button and would
+            // otherwise show the same action twice.
+            onOpenEqualizer = if (HomePrefs.equalizerEnabled && appleInspired) {
+                {
+                    showSongMenu = false
+                    eqOpen = true
+                }
+            } else {
+                null
+            }
         )
     }
 
@@ -941,7 +951,10 @@ private fun PlayerSharedDialogs(
     onDismissAdd: () -> Unit,
     onRequestAddToPlaylist: () -> Unit,
     showLyricsFull: Boolean,
-    onDismissLyricsFull: () -> Unit
+    onDismissLyricsFull: () -> Unit,
+    // Player-scope equalizer hook: the menu row closes the sheet and opens the
+    // studio. Null when the equalizer is switched off in Home preferences.
+    onOpenEqualizer: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -993,7 +1006,8 @@ private fun PlayerSharedDialogs(
                 )
             },
             onDownload = { JukeboxDownloads.enqueue(menuSong); onDismissMenu() },
-            onRemoveDownload = { JukeboxDownloads.remove(menuSong.videoId); onDismissMenu() }
+            onRemoveDownload = { JukeboxDownloads.remove(menuSong.videoId); onDismissMenu() },
+            onOpenEqualizer = onOpenEqualizer
         )
     }
 
@@ -1170,7 +1184,6 @@ private fun AppleInspiredPlayerBody(
     volMax: Int,
     onVolChange: (Int) -> Unit,
     onShowMenu: () -> Unit,
-    onEq: () -> Unit,
     transportFill: Color,
     transportInk: Color,
     alreadySaved: Boolean,
@@ -1267,18 +1280,8 @@ private fun AppleInspiredPlayerBody(
                 .navigationBarsPadding()
         ) {
         // No close arrow in this layout: pull down on the artwork to dismiss
-        // the player, exactly like Echo's sheet. Equalizer keeps its corner.
-        if (HomePrefs.equalizerEnabled) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ChunkyBtn(Icons.Filled.Equalizer, "Equalizer", MaterialTheme.colorScheme.surface, 48.dp, onClick = onEq)
-            }
-        }
+        // the player, exactly like Echo's sheet. The equalizer moved into the
+        // overflow menu, so this layout no longer needs a corner row at all.
 
         // Hero: swipe changes song, pull down closes the player. In lyrics
         // mode both are off — the auto-hiding back button (tapped back into

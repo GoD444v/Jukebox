@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -116,7 +117,11 @@ fun SongMenuSheet(
     onToggleLike: (() -> Unit)? = null,
     liked: Boolean = false,
     onToggleDislike: (() -> Unit)? = null,
-    disliked: Boolean = false
+    disliked: Boolean = false,
+    // Player-only equalizer entry. Exists only when the equalizer is enabled in
+    // Home preferences, so the row follows the same switch the old header
+    // button did — and the file's null-means-not-offered rule.
+    onOpenEqualizer: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     ChunkyWindow(
@@ -151,6 +156,12 @@ fun SongMenuSheet(
                     Icons.Filled.ThumbDown,
                     onToggleDislike
                 )
+            }
+            // The equalizer used to be a corner button on the Apple-Inspired
+            // player; Echo keeps it in the overflow, so the menu is where it
+            // lives in both layouts now.
+            if (onOpenEqualizer != null) {
+                MenuItem("Equalizer", Icons.Filled.Equalizer, onOpenEqualizer)
             }
             MenuItem("Start radio", Icons.Filled.Radio, onStartRadio)
             MenuItem("Add to playlist", Icons.Filled.PlaylistAdd, onAddToPlaylist)

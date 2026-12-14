@@ -21,7 +21,10 @@ data class DownloadedSong(
             videoId = song.videoId,
             title = song.title,
             artist = song.artist,
-            thumbnailUrl = song.thumbnailUrl.takeIf { it.isNotBlank() }
+            // Same derivation the codec persists with, so a reconcile of a
+            // process-killed download does not write a row without art.
+            thumbnailUrl = SongCodec.artworkOf(song.videoId, song.thumbnailUrl)
+                .takeIf { it.isNotBlank() }
         )
     }
 }

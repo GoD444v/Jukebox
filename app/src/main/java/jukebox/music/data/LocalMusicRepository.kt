@@ -186,15 +186,31 @@ class LocalMusicRepository {
         )
     }
 
-    /** Everything scanned so far, title order. */
-    suspend fun all(context: Context): List<LocalSong> = withContext(Dispatchers.IO) {
-        JukeboxDatabase.getDatabase(context).localSongDao().getAllSongs()
-    }
+    /**
+     * Everything scanned so far, title order.
+     *
+     * Songs excluded from Local ([HiddenLocalSongs]) are filtered out here rather
+     * than at each call site, so no list can accidentally show one. The Settings
+     * manager that offers them back passes `includeHidden = true`.
+     */
+    suspend fun all(context: Context, includeHidden: Boolean = false): List<LocalSong> =
+        withContext(Dispatchers.IO) {
+            val rows = JukeboxDatabase.getDatabase(context).localSongDao().getAllSongs()
+            if (includeHidden) rows else HiddenLocalSongs.filter(rows)
+        }
 
-    /** Title/artist substring match — the dao query that existed but was never called. */
+    /**
+     * Title/artist substring match — the dao query that existed but was never called.
+     *
+     * The Local screen no longer goes through this: a database round trip per
+     * keystroke was the reason its search felt slow, so it filters the list it
+     * already holds. Kept because it is the correct primitive for a caller that
+     * has no list yet, and it honours the same exclusion filter.
+     */
     suspend fun search(context: Context, query: String): List<LocalSong> =
         withContext(Dispatchers.IO) {
-            JukeboxDatabase.getDatabase(context).localSongDao().searchSongs(query.trim())
+            val rows = JukeboxDatabase.getDatabase(context).localSongDao().searchSongs(query.trim())
+            HiddenLocalSongs.filter(rows)
         }
 
     suspend fun count(context: Context): Int = withContext(Dispatchers.IO) {

@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
@@ -29,16 +30,27 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VisibilityOff
 import jukebox.music.data.AppSettings
 import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtCookieStore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +79,9 @@ import jukebox.music.data.DetailPage
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.YtPlaylistRow
 import jukebox.music.data.db.dao.PlaylistWithCount
+import jukebox.music.data.download.JukeboxDownloads
+import jukebox.music.data.export.AudioExport
+import jukebox.music.data.models.SearchResult
 import jukebox.music.ui.components.ChunkyAction
 import jukebox.music.ui.components.ChunkyWindow
 import jukebox.music.ui.theme.BorderBlack
@@ -75,6 +90,7 @@ import jukebox.music.ui.theme.NeonPink
 import jukebox.music.ui.theme.SunnyYellow
 import jukebox.music.ui.theme.TextGrey
 import jukebox.music.viewmodel.DownloadViewModel
+import jukebox.music.viewmodel.PlayerViewModel
 import jukebox.music.viewmodel.PlaylistsViewModel
 import jukebox.music.viewmodel.activeDownloadCount
 import kotlinx.coroutines.Dispatchers
@@ -105,13 +121,32 @@ fun PlaylistsScreen(
     onOpenYtPlaylist: (String, String) -> Unit = { _, _ -> }
 ) {
     val playlists by vm.playlists.collectAsState()
+    val pinned by vm.pinnedPlaylists.collectAsState()
     val downloadsVm: DownloadViewModel = viewModel()
     val downloads by downloadsVm.downloads.collectAsState()
+    // Play next / Add to queue / Download all are playlist-level actions, and the player
+    // owns the queue — the same Activity-scoped instance the rest of the app uses, so a
+    // playlist queued from here is the queue the player sheet shows.
+    val playerVm: PlayerViewModel = viewModel()
     var showAddDialog by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<PlaylistWithCount?>(null) }
+    var renameFor by remember { mutableStateOf<PlaylistWithCount?>(null) }
+    var deleteFor by remember { mutableStateOf<PlaylistWithCount?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { SearchRepository() }
+
+    // Pinned first, in pin order, then everything else in the database's own
+    // last-updated order. `sortedWith` is stable, so the tails keep that order; a
+    // hidden playlist is filtered out rather than deleted.
+    val hiddenCount = playlists.count { !it.playlist.isSystem && it.playlist.isHidden }
+    val visiblePlaylists = androidx.compose.runtime.remember(playlists, pinned) {
+        val pinnedIds = pinned.map { it.playlistId }
+        playlists
+            .filter { !it.playlist.isSystem && !it.playlist.isHidden }
+            .sortedBy { pinnedIds.indexOf(it.playlist.id).let { i -> if (i == -1) Int.MAX_VALUE else i } }
+    }
 
     Column(
         modifier = Modifier
@@ -172,7 +207,7 @@ fun PlaylistsScreen(
                     .background(MaterialTheme.colorScheme.outline)
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
-                Text("${playlists.size} PLAYLISTS", color = BorderBlack, fontSize = 11.sp)
+                Text("${visiblePlaylists.size} PLAYLISTS", color = BorderBlack, fontSize = 11.sp)
             }
             Box(
                 modifier = Modifier
@@ -182,7 +217,7 @@ fun PlaylistsScreen(
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 Text(
-                    "${playlists.size} PLAYLISTS",
+                    "${visiblePlaylists.size} PLAYLISTS",
                     fontWeight = FontWeight.Black,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -264,7 +299,7 @@ fun PlaylistsScreen(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        if (playlists.isEmpty()) {
+        if (visiblePlaylists.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -281,14 +316,104 @@ fun PlaylistsScreen(
                 // Skip system playlists (e.g. Downloaded) — they are already
                 // shown as fixed entries above, so listing them again here
                 // would duplicate them.
-                playlists.filter { !it.playlist.isSystem }.forEachIndexed { index, playlist ->
+                visiblePlaylists.forEachIndexed { index, playlist ->
                     PlaylistCard(
                         playlist = playlist,
                         accent = tileAccents[index % tileAccents.size],
-                        onClick = { onOpenPlaylist(playlist.playlist.id) }
-                    )
+                        isPinned = pinned.any { it.playlistId == playlist.playlist.id },
+                        onClick = { onOpenPlaylist(playlist.playlist.id) },
+                        menuExpanded = menuFor?.playlist?.id == playlist.playlist.id,
+                        onOpenMenu = { menuFor = playlist },
+                        onDismissMenu = { menuFor = null }
+                    ) {
+                        val id = playlist.playlist.id
+                        val title = playlist.playlist.name
+                        val isPinned = pinned.any { it.playlistId == id }
+                        // Every action that needs the songs reads them once, here,
+                        // instead of each item fetching its own copy.
+                        val withSongs: (suspend (List<SearchResult>) -> Unit) -> Unit = { block ->
+                            menuFor = null
+                            scope.launch { block(vm.songsOf(id)) }
+                        }
+                        PlaylistMenuItem("Play next", Icons.Filled.PlaylistPlay) {
+                            withSongs { songs ->
+                                if (songs.isEmpty()) toast(context, "This playlist is empty")
+                                else playerVm.playNext(songs)
+                            }
+                        }
+                        PlaylistMenuItem("Add to queue", Icons.Filled.QueueMusic) {
+                            withSongs { songs ->
+                                if (songs.isEmpty()) toast(context, "This playlist is empty")
+                                else playerVm.addToQueue(songs)
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface)
+                        PlaylistMenuItem(
+                            if (isPinned) "Unpin from speed dial" else "Pin to speed dial",
+                            Icons.Filled.PushPin
+                        ) {
+                            menuFor = null
+                            if (isPinned) vm.unpinFromSpeedDial(id) else vm.pinToSpeedDial(id)
+                        }
+                        PlaylistMenuItem("Rename", Icons.Filled.Edit) {
+                            menuFor = null
+                            renameFor = playlist
+                        }
+                        // Hide, not delete: the destructive option is two rows below,
+                        // and a swipe-tap that silently removed a playlist would be the
+                        // worst possible reading of "get this out of my list".
+                        PlaylistMenuItem("Hide from Playlists", Icons.Filled.VisibilityOff) {
+                            menuFor = null
+                            vm.setHidden(id, true)
+                            toast(context, "Hidden — restore it in Settings → Playlists")
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface)
+                        if (playlist.songCount > 0) {
+                            PlaylistMenuItem("Download all", Icons.Filled.Download) {
+                                withSongs { songs ->
+                                    val queued = JukeboxDownloads.enqueueAll(songs)
+                                    toast(
+                                        context,
+                                        if (queued == 0) "Already downloaded"
+                                        else "Downloading $queued songs"
+                                    )
+                                }
+                            }
+                            PlaylistMenuItem("Save all as MP3", Icons.Filled.MusicNote) {
+                                withSongs { songs ->
+                                    AudioExport.exportPlaylist(
+                                        context, songs, AudioExport.Format.MP3
+                                    ) { msg -> toast(context, msg) }
+                                }
+                            }
+                            PlaylistMenuItem("Save all as m4a", Icons.Filled.AudioFile) {
+                                withSongs { songs ->
+                                    AudioExport.exportPlaylist(
+                                        context, songs, AudioExport.Format.M4A
+                                    ) { msg -> toast(context, msg) }
+                                }
+                            }
+                        }
+                        PlaylistMenuItem("Share", Icons.Filled.Share) {
+                            withSongs { songs -> sharePlaylist(context, title, songs) }
+                        }
+                        PlaylistMenuItem("Delete playlist", Icons.Filled.Delete, danger = true) {
+                            menuFor = null
+                            deleteFor = playlist
+                        }
+                    }
                 }
             }
+        }
+
+        if (hiddenCount > 0) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                "$hiddenCount hidden — restore in Settings → Playlists",
+                fontSize = 11.sp,
+                color = TextGrey(),
+                modifier = Modifier.padding(start = 4.dp)
+            )
         }
     }
 
@@ -337,6 +462,127 @@ fun PlaylistsScreen(
             onDismiss = { if (!busy) showAddDialog = false }
         )
     }
+
+    renameFor?.let { target ->
+        RenamePlaylistDialog(
+            current = target.playlist.name,
+            onRename = { newName ->
+                vm.rename(target.playlist.id, newName)
+                renameFor = null
+            },
+            onDismiss = { renameFor = null }
+        )
+    }
+
+    deleteFor?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteFor = null },
+            title = { Text("Delete playlist?") },
+            text = {
+                Text(
+                    "\"${target.playlist.name}\" and its ${target.songCount} tracks will be " +
+                        "removed. The songs themselves stay in your library."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.delete(target.playlist.id)
+                    deleteFor = null
+                    toast(context, "Playlist deleted")
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteFor = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+/** One row in a playlist's 3-dot menu. */
+@Composable
+private fun PlaylistMenuItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    val color = if (danger) MaterialTheme.colorScheme.error
+    else MaterialTheme.colorScheme.onSurface
+    androidx.compose.material3.DropdownMenuItem(
+        text = { Text(label, color = color) },
+        leadingIcon = {
+            Icon(icon, contentDescription = null, tint = color)
+        },
+        onClick = onClick
+    )
+}
+
+private fun toast(context: android.content.Context, message: String) {
+    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+}
+
+/**
+ * Shares the playlist as plain text: a name and a numbered track list.
+ *
+ * Deliberately not a link. A Jukebox playlist is a local database row, so there is no
+ * URL to send — inventing one that only works on this device would be a broken link
+ * dressed as a share. Text is what the receiving person can act on.
+ */
+private fun sharePlaylist(
+    context: android.content.Context,
+    name: String,
+    songs: List<SearchResult>
+) {
+    if (songs.isEmpty()) {
+        toast(context, "This playlist is empty")
+        return
+    }
+    val body = buildString {
+        append(name).append('\n').append('\n')
+        songs.forEachIndexed { index, song ->
+            append(index + 1).append(". ")
+            if (song.artist.isNotBlank()) append(song.artist).append(" - ")
+            append(song.title).append('\n')
+        }
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, name)
+        putExtra(Intent.EXTRA_TEXT, body.trim())
+    }
+    context.startActivity(Intent.createChooser(intent, "Share playlist"))
+}
+
+@Composable
+private fun RenamePlaylistDialog(
+    current: String,
+    onRename: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename playlist") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text("Name") },
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (name.isNotBlank()) onRename(name.trim()) else onDismiss() }
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 internal const val CHOSIC_URL = "https://www.chosic.com/spotify-playlist-exporter/"
@@ -631,11 +877,17 @@ private fun DownloadedEntryCard(onClick: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PlaylistCard(
     playlist: PlaylistWithCount,
     accent: Color,
-    onClick: () -> Unit
+    isPinned: Boolean,
+    onClick: () -> Unit,
+    menuExpanded: Boolean,
+    onOpenMenu: () -> Unit,
+    onDismissMenu: () -> Unit,
+    menuContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
     Box {
         Box(
@@ -653,7 +905,10 @@ private fun PlaylistCard(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
-                .clickable(onClick = onClick)
+                // Long-press opens the same menu the 3-dot does, the Echo gesture: a
+                // long list of playlists is faster to manage in place than to open each
+                // one and use the menu on its detail screen.
+                .combinedClickable(onClick = onClick, onLongClick = onOpenMenu)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -698,18 +953,53 @@ private fun PlaylistCard(
             Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    playlist.playlist.name,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isPinned) {
+                        Icon(
+                            Icons.Filled.PushPin,
+                            contentDescription = "Pinned",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .padding(end = 4.dp)
+                        )
+                    }
+                    Text(
+                        playlist.playlist.name,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 Text(
                     "${playlist.songCount} tracks",
                     fontSize = 12.sp,
                     maxLines = 1,
                     color = TextGrey()
+                )
+            }
+
+            // The 3-dot is the visible affordance; long-press is the shortcut. Kept
+            // small and borderless so the card still reads as a row, not a toolbar.
+            Box {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = "Playlist options",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenMenu)
+                        .padding(8.dp)
+                )
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = onDismissMenu,
+                    // Pinned to `surface` for the same reason the detail screen's menu
+                    // is: the default surfaceContainer is not part of any Vox palette.
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    content = menuContent
                 )
             }
         }

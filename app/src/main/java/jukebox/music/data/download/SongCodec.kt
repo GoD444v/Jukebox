@@ -21,7 +21,21 @@ internal object SongCodec {
     data class Decoded(val title: String, val artist: String, val thumbnailUrl: String)
 
     fun encode(song: SearchResult): String =
-        listOf(song.title, song.artist, song.thumbnailUrl).joinToString(SEP)
+        listOf(song.title, song.artist, artworkOf(song.videoId, song.thumbnailUrl))
+            .joinToString(SEP)
+
+    /**
+     * The art URL to persist for [videoId].
+     *
+     * A YouTube id is its own thumbnail address, so a result that arrived without art
+     * still gets a cover in the Downloaded playlist and in the download notification.
+     * Local files keep whatever their content URI was — there is nothing to derive.
+     */
+    fun artworkOf(videoId: String, thumbnailUrl: String): String {
+        if (thumbnailUrl.isNotBlank()) return thumbnailUrl
+        if (videoId.startsWith("local:") || videoId.length != 11) return ""
+        return "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+    }
 
     fun decode(raw: String): Decoded {
         val parts = raw.split(SEP)

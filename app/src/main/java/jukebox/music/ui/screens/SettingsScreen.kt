@@ -50,13 +50,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Waves
@@ -110,6 +115,7 @@ import kotlinx.coroutines.flow.first
 import androidx.lifecycle.viewmodel.compose.viewModel
 import jukebox.music.data.BackupManager
 import jukebox.music.data.BlockedSongs
+import jukebox.music.data.HiddenLocalSongs
 import coil3.compose.AsyncImage
 import jukebox.music.data.AppSettings
 import jukebox.music.data.AudioQualityOption
@@ -257,6 +263,7 @@ fun SettingsScreen(
                         "storage" -> StorageDownloadsSection(pal)
                         "audio_downloads" -> AudioDownloadsSection(pal)
                         "backup" -> BackupUpdateSection(pal, playlistsVm, homeVm)
+                        "library" -> LibrarySection(pal, playlistsVm)
                         "lyrics_style" -> LyricsStyleSection()
                         "lyrics" -> LyricsProvidersSection()
                         else -> {}
@@ -301,6 +308,74 @@ private fun SettingsHub(
         ) {
             Text("Settings", fontWeight = FontWeight.Black, fontSize = 16.sp, color = pal.onBg)
         }
+    }
+
+    // Search sits directly under the banner and replaces EVERY group while it has a
+    // query, which is the one thing a 3,400-line settings page needs: a way in that is
+    // not "remember which of seven categories holds the switch".
+    var query by remember { mutableStateOf("") }
+    Spacer(modifier = Modifier.height(14.dp))
+    OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        singleLine = true,
+        placeholder = { Text("Search settings", color = pal.onSurface.copy(alpha = 0.6f)) },
+        leadingIcon = {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = pal.onSurface)
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "Clear search",
+                    tint = pal.onSurface,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { query = "" }
+                        .padding(7.dp)
+                )
+            }
+        },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = pal.onSurface,
+            unfocusedTextColor = pal.onSurface,
+            focusedBorderColor = BorderBlack,
+            unfocusedBorderColor = BorderBlack,
+            cursorColor = pal.onSurface
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(pal.surface, RoundedCornerShape(12.dp))
+    )
+    if (query.isNotBlank()) {
+        val results = remember(query) { searchSettings(query) }
+        Spacer(modifier = Modifier.height(16.dp))
+        SettingsHeader(title = "Results", pal = pal)
+        Spacer(modifier = Modifier.height(10.dp))
+        if (results.isEmpty()) {
+            Text(
+                "No setting matches \"$query\"",
+                fontSize = 13.sp,
+                color = pal.onSurface,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        } else {
+            SettingsGroup(pal = pal) {
+                results.forEachIndexed { index, result ->
+                    if (index > 0) GroupDivider()
+                    HubRow(
+                        pal = pal,
+                        icon = result.icon,
+                        title = result.title,
+                        subtitle = result.subtitle,
+                        onClick = { onNavigate(result.section) }
+                    )
+                }
+            }
+        }
+        // Everything below is the normal hub; with a query the results ARE the page.
+        return
     }
 
     if (auth != null) {
@@ -356,6 +431,14 @@ private fun SettingsHub(
             title = "Queue",
             subtitle = "Restore, shuffle, duplicates",
             onClick = { onNavigate("queue_playback") }
+        )
+        GroupDivider()
+        HubRow(
+            pal = pal,
+            icon = Icons.Filled.VisibilityOff,
+            title = "Library",
+            subtitle = "Hidden playlists & local songs",
+            onClick = { onNavigate("library") }
         )
     }
 
@@ -511,9 +594,83 @@ private fun sectionTitle(section: String?): String = when (section) {
     "audio_downloads" -> "Audio & Downloads"
     "queue_playback" -> "Queue"
     "backup" -> "Backup & Update"
+    "library" -> "Library"
     "lyrics_style" -> "Lyrics style"
     "lyrics" -> "Lyrics"
     else -> "Settings"
+}
+
+/**
+ * A setting the hub search can find, and the sub-screen that actually holds it.
+ *
+ * Search jumps to the GROUP rather than to the row: the hub is the only page that
+ * owns sub-screen navigation, and a result that opened a group scrolled to one switch
+ * would need every section to accept an anchor. Landing on the right screen with the
+ * right header is enough to find a switch you already named.
+ *
+ * [keywords] carries the words people actually type — "wifi", "colour", "amt", "offline"
+ * — because the visible title rarely contains them.
+ */
+private data class SettingDestination(
+    val title: String,
+    val subtitle: String,
+    val section: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val keywords: String
+)
+
+private val settingDestinations = listOf(
+    SettingDestination("Theme & colours", "Palette, dark mode, AMOLED", "appearance", Icons.Filled.Palette, "theme palette colour color dark amoled custom background"),
+    SettingDestination("Player style", "Background, slider, buttons", "appearance", Icons.Filled.Brush, "player background slider buttons apple liquid glass layout"),
+    SettingDestination("App icon", "Change the launcher icon", "appearance", Icons.Filled.Star, "icon launcher logo"),
+    SettingDestination("Appearance", "Everything visual", "appearance", Icons.Filled.Palette, "appearance themes look"),
+    SettingDestination("Navigation tabs", "Reorder or hide bottom tabs", "navigation", Icons.Filled.QueueMusic, "tabs navigation reorder hide bottom bar"),
+    SettingDestination("Autoplay", "Keep playing similar songs", "playback_home", Icons.Filled.Autorenew, "autoplay radio endless"),
+    SettingDestination("Crossfade", "Blend songs into each other", "playback_home", Icons.Filled.Autorenew, "crossfade gapless transition"),
+    SettingDestination("Home layout", "Sections and chips", "playback_home", Icons.Filled.Autorenew, "home feed sections chips"),
+    SettingDestination("Music genres", "Genres shown on Home", "playback_home", Icons.Filled.QueueMusic, "genres mood home chips"),
+    SettingDestination("Blocked songs", "Songs hidden from Search & Home", "playback_home", Icons.Filled.Block, "block hide song ban"),
+    SettingDestination("Restore last queue", "Continue where you stopped", "queue_playback", Icons.Filled.History, "queue restore resume session offline"),
+    SettingDestination("Shuffle & repeat", "Persistent shuffle, remember mode", "queue_playback", Icons.Filled.QueueMusic, "shuffle repeat mode persist"),
+    SettingDestination("Prevent duplicate tracks", "One copy per song in the queue", "queue_playback", Icons.Filled.QueueMusic, "duplicate dedupe queue"),
+    SettingDestination("Auto load more", "Keep the queue going", "queue_playback", Icons.Filled.Autorenew, "auto load more pagination"),
+    SettingDestination("Skip on error", "Next song when one fails", "queue_playback", Icons.Filled.SkipNext, "skip error fail play next"),
+    SettingDestination("Volume keys with screen off", "Change track without waking", "queue_playback", Icons.Filled.PhoneAndroid, "volume keys screen off hardware"),
+    SettingDestination("Resume on Bluetooth", "Start when headphones connect", "queue_playback", Icons.Filled.PhoneAndroid, "bluetooth headset resume"),
+    SettingDestination("Stop when app closed", "Pause on swipe-away", "queue_playback", Icons.Filled.Delete, "stop close kill app background"),
+    SettingDestination("Pause when muted", "Follow the media volume", "queue_playback", Icons.Filled.Equalizer, "mute volume pause silent"),
+    SettingDestination("Data saver", "Low quality everywhere", "audio_downloads", Icons.Filled.Storage, "data saver mobile limit"),
+    SettingDestination("Audio quality", "Wi-Fi and cellular ceiling", "audio_downloads", Icons.Filled.Waves, "quality bitrate wifi cellular high low"),
+    SettingDestination("Download quality", "Applies to new downloads", "audio_downloads", Icons.Filled.Equalizer, "download quality bitrate"),
+    SettingDestination("Parallel downloads", "How many songs at once", "audio_downloads", Icons.Filled.QueueMusic, "parallel downloads simultaneous limit"),
+    SettingDestination("Auto-download liked songs", "Save your likes offline", "audio_downloads", Icons.Filled.Download, "auto download liked favourites offline"),
+    SettingDestination("Auto-download frequent songs", "Save what you replay", "audio_downloads", Icons.Filled.Download, "auto download frequent played offline"),
+    SettingDestination("Preload lyrics", "Fetch lyrics before you open them", "audio_downloads", Icons.Filled.Lyrics, "preload lyrics offline cache"),
+    SettingDestination("Wi-Fi only downloads", "Never download on mobile data", "storage", Icons.Filled.Storage, "wifi only downloads mobile data"),
+    SettingDestination("Clear cache", "Free space without losing downloads", "storage", Icons.Filled.Delete, "cache clear space storage"),
+    SettingDestination("Remove downloads", "Delete every saved song", "storage", Icons.Filled.Download, "downloads remove delete space"),
+    SettingDestination("YouTube sync", "Mirror likes and playlists", "account", Icons.Filled.AccountCircle, "youtube sync account sign in like playlist"),
+    SettingDestination("Your account", "Sign in or sign out", "account", Icons.Filled.AccountCircle, "account login sign in google youtube"),
+    SettingDestination("Backup", "One-file backup and restore", "backup", Icons.Filled.Refresh, "backup export import restore"),
+    SettingDestination("App updates", "Check for a new version", "backup", Icons.Filled.Refresh, "update version upgrade release"),
+    SettingDestination("Hidden playlists", "Restore playlists you hid", "library", Icons.Filled.VisibilityOff, "hidden hide playlist restore show"),
+    SettingDestination("Hidden local songs", "Restore songs you excluded", "library", Icons.Filled.MusicNote, "hidden hide local song restore show exclude"),
+    SettingDestination("Lyrics providers", "Sources and translation", "lyrics", Icons.Filled.Lyrics, "lyrics provider translation romanize"),
+    SettingDestination("Lyrics style", "Text size and alignment", "lyrics_style", Icons.Filled.Lyrics, "lyrics style font size align")
+)
+
+/**
+ * Matches every word of [query] against title, subtitle and keywords, so "wifi
+ * download" narrows instead of returning nothing the way one concatenated string would.
+ */
+private fun searchSettings(query: String): List<SettingDestination> {
+    val words = query.lowercase().trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (words.isEmpty()) return emptyList()
+    return settingDestinations.filter { destination ->
+        val haystack = (destination.title + " " + destination.subtitle + " " +
+            destination.keywords).lowercase()
+        words.all { haystack.contains(it) }
+    }.distinctBy { it.title }
 }
 
 /** Connected card block with the standard offset shadow — hub rows sit inside it. */
@@ -547,6 +704,141 @@ private fun GroupDivider() {
             .height(3.dp)
             .background(BorderBlack)
     )
+}
+
+/**
+ * Restore the two kinds of thing the library menus can hide.
+ *
+ * Both lists are restore-only by design: hiding happens where the item lives (a Local
+ * song's 3-dot, a playlist's 3-dot), and putting the "hide" control here too would mean
+ * two places that do the same thing with different context. What is missing without this
+ * screen is the way BACK, which is exactly what a hidden item removes from view.
+ */
+@Composable
+private fun LibrarySection(pal: VoxPalette, playlistsVm: PlaylistsViewModel?) {
+    val playlists = playlistsVm?.playlists?.collectAsState()?.value.orEmpty()
+    val hiddenPlaylists = playlists.filter { !it.playlist.isSystem && it.playlist.isHidden }
+    val hiddenSongs = HiddenLocalSongs.songs
+
+    SettingsHeader(title = "Hidden playlists", pal = pal)
+    Spacer(modifier = Modifier.height(10.dp))
+    SettingsGroup(pal = pal) {
+        if (hiddenPlaylists.isEmpty()) {
+            Text(
+                "Nothing hidden. Use a playlist's 3-dot menu → Hide from Playlists.",
+                fontSize = 13.sp,
+                color = pal.onSurface,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+            )
+        } else {
+            hiddenPlaylists.forEachIndexed { index, entry ->
+                if (index > 0) GroupDivider()
+                HiddenEntryRow(
+                    pal = pal,
+                    icon = Icons.Filled.QueueMusic,
+                    title = entry.playlist.name,
+                    subtitle = "${entry.songCount} tracks",
+                    action = "Show",
+                    onAction = { playlistsVm?.setHidden(entry.playlist.id, false) }
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+    SettingsHeader(title = "Hidden local songs", pal = pal)
+    Spacer(modifier = Modifier.height(10.dp))
+    SettingsGroup(pal = pal) {
+        if (hiddenSongs.isEmpty()) {
+            Text(
+                "Nothing hidden. Use a song's 3-dot menu → Hide from Local.",
+                fontSize = 13.sp,
+                color = pal.onSurface,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+            )
+        } else {
+            hiddenSongs.forEachIndexed { index, entry ->
+                if (index > 0) GroupDivider()
+                HiddenEntryRow(
+                    pal = pal,
+                    icon = Icons.Filled.MusicNote,
+                    title = entry.title.ifBlank { "Unknown title" },
+                    subtitle = entry.artist.ifBlank { "Unknown artist" },
+                    action = "Restore",
+                    onAction = { HiddenLocalSongs.unhide(entry.filePath) }
+                )
+            }
+        }
+    }
+}
+
+/** One restorable row: what was hidden, and the one button that puts it back. */
+@Composable
+private fun HiddenEntryRow(
+    pal: VoxPalette,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    action: String,
+    onAction: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = pal.onSurface,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                color = pal.onSurface
+            )
+            Text(
+                subtitle,
+                fontSize = 11.sp,
+                maxLines = 1,
+                color = pal.onSurface.copy(alpha = 0.7f)
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        // Same chunky pill as the rest of Settings: offset shadow, 2dp border.
+        Box {
+            Box(
+                modifier = Modifier
+                    .offset(x = 2.dp, y = 2.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pal.bg)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(action, color = pal.onSurface, fontSize = 12.sp)
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pal.yellow)
+                    .border(2.dp, BorderBlack, RoundedCornerShape(10.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    action,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                    color = pal.onSurface
+                )
+            }
+        }
+    }
 }
 
 /**

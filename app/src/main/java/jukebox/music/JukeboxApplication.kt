@@ -10,7 +10,9 @@ import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import jukebox.music.data.AppSettings
 import jukebox.music.data.BlockedSongs
+import jukebox.music.data.HiddenLocalSongs
 import jukebox.music.data.LikeStore
+import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.player.JukeboxEqualizer
 import jukebox.music.data.download.JukeboxDownloads
@@ -149,6 +151,9 @@ class JukeboxApplication : Application() {
         // Before any composable reads BlockedSongs.filter — the block list must be
         // loaded from DataStore before the first Search/Home render, not after.
         BlockedSongs.init(this)
+        // Same rule for the Local tab's exclusion list: it filters the scan result
+        // on first composition, so it has to be on hand before that.
+        HiddenLocalSongs.init(this)
         // The session cookie and the local like mirror must exist before the
         // search repository is constructed anywhere — including entry points
         // that never open MainActivity (playback service, download worker).
@@ -156,6 +161,10 @@ class JukeboxApplication : Application() {
         // until a restart.
         YtCookieStore.init(this)
         LikeStore.init(this)
+        // Before PlaylistsScreen reads it: restores the last known YouTube playlist
+        // list from disk so the account section renders with no connection instead
+        // of sitting on "Loading your playlists…" forever.
+        AccountLibrary.init(this)
         // Before PlaybackService can attach the Equalizer: the saved on/off, preset
         // and band levels must be read before the audio session id arrives.
         JukeboxEqualizer.init(this)

@@ -21,7 +21,7 @@ import jukebox.music.data.db.entities.SpeedDialItem
         LocalSong::class, PlaylistEntity::class, PlaylistSongEntity::class,
         PlayHistoryEntity::class, SpeedDialItem::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class JukeboxDatabase : RoomDatabase() {
@@ -52,7 +52,8 @@ abstract class JukeboxDatabase : RoomDatabase() {
             Room.databaseBuilder(context.applicationContext, JukeboxDatabase::class.java, name)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
+                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
 
         fun getDatabase(context: Context): JukeboxDatabase {
@@ -197,6 +198,17 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `playlists` ADD COLUMN `remoteId` TEXT")
+    }
+}
+
+/**
+ * v9 -> v10 adds isHidden: a playlist taken out of the Playlists tab without being
+ * deleted. NOT NULL DEFAULT 0 makes every existing playlist visible, which is what it
+ * already was — nothing to backfill, and no row can end up in a half-hidden state.
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `playlists` ADD COLUMN `isHidden` INTEGER NOT NULL DEFAULT 0")
     }
 }
 

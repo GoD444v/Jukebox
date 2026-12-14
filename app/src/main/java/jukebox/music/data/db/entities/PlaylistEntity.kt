@@ -13,6 +13,10 @@ import androidx.room.PrimaryKey
  * [isSystem] marks the one built-in playlist that mirrors the download index. It is
  * undeletable and is found by this flag rather than by name, so renaming it cannot
  * break the sync that keeps it up to date.
+ *
+ * [isHidden] takes a playlist out of the Playlists tab without deleting it. Removing a
+ * playlist is destructive and forces a re-import to undo, so the mild version is a flag:
+ * the songs, the remote link and the row all stay, and Settings lists it again.
  */
 @Entity(tableName = "playlists")
 data class PlaylistEntity(
@@ -22,5 +26,6 @@ data class PlaylistEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val lastUpdatedAt: Long = System.currentTimeMillis(),
     val isSystem: Boolean = false,
-    val remoteId: String? = null
+    val remoteId: String? = null,
+    val isHidden: Boolean = false
 )

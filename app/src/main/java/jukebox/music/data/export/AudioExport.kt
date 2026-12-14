@@ -26,10 +26,14 @@ import jukebox.music.data.models.SearchResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlin.coroutines.resume
 
 /**
  * Saves a downloaded song as a standalone audio file in Music/Jukebox.
@@ -64,6 +68,9 @@ object AudioExport {
     private val active = CopyOnWriteArraySet<Transformer>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private const val EXPORT_CHANNEL_ID = "jukebox_exports"
+    private const val EXPORT_NOTIFICATION_ID = 2010
+
     /**
      * Starts an export. [onStatus] is called on the main thread with a message
      * fit for a toast — "Preparing export…", then the result.
@@ -76,12 +83,8 @@ object AudioExport {
         }
         onStatus("Preparing export…")
         scope.launch {
-            val source = runCatching { copyFromCache(app, song.videoId) }.getOrNull()
-            if (source == null) {
-                onMain { onStatus("Could not read the downloaded file") }
-                return@launch
-            }
-            onMain { transcode(app, song, source, onStatus) }
+            val saved = saveM4a(app, song)
+            onMain { onStatus(if (saved != null) "Saved to $saved" else "Export failed") }
         }
     }
 
@@ -99,24 +102,203 @@ object AudioExport {
         }
         onStatus("Encoding MP3…")
         scope.launch {
-            val source = runCatching { copyFromCache(app, song.videoId) }.getOrNull()
-            if (source == null) {
-                onMain { onStatus("Could not read the downloaded file") }
-                return@launch
+            val saved = saveMp3(app, song)
+            onMain { onStatus(if (saved != null) "Saved to $saved" else "MP3 export failed") }
+        }
+    }
+
+    /** Which container a batch export writes. */
+    enum class Format(val label: String) { M4A("m4a"), MP3("MP3") }
+
+    /**
+     * Saves every song in a playlist as a file, one at a time.
+     *
+     * A song that is not downloaded yet is downloaded first and awaited, because
+     * [saveMp3] and [saveM4a] read the download cache and never the network — a batch
+     * export of a playlist nobody downloaded would otherwise fail on every track.
+     *
+     * Sequential on purpose. Media3's own scheduler already paces downloads, and LAME's
+     * encoder holds the whole PCM stream in memory, so two songs encoding at once is how
+     * a mid-range phone gets killed by its own task.
+     */
+    fun exportPlaylist(
+        context: Context,
+        songs: List<SearchResult>,
+        format: Format,
+        onStatus: (String) -> Unit
+    ) {
+        if (songs.isEmpty()) {
+            onStatus("This playlist has no songs")
+            return
+        }
+        val app = context.applicationContext
+        onStatus("Saving ${songs.size} songs as ${format.label}…")
+        scope.launch {
+            var saved = 0
+            var failed = 0
+            songs.forEachIndexed { index, song ->
+                if (!JukeboxDownloads.isDownloaded(song.videoId)) {
+                    notifyProgress(app, format, index, songs.size, "Downloading ${index + 1} of ${songs.size}")
+                    if (!downloadAndWait(song)) {
+                        failed++
+                        return@forEachIndexed
+                    }
+                }
+                notifyProgress(app, format, index, songs.size, "Saving ${index + 1} of ${songs.size}")
+                val path = if (format == Format.MP3) saveMp3(app, song) else saveM4a(app, song)
+                if (path != null) saved++ else failed++
             }
-            val outDir = File(app.cacheDir, "exports").apply { mkdirs() }
-            val out = File(outDir, "${safeName(song)}.mp3")
-            out.delete()
-            val encoded = runCatching { encodeToMp3(source, out, song) }.isSuccess &&
-                out.length() > 0L
-            val saved = if (encoded) {
-                runCatching { publish(app, out, song, "mp3", "audio/mpeg") }.getOrNull()
-            } else {
-                null
+            cancelProgress(app)
+            onMain {
+                onStatus(
+                    when {
+                        failed == 0 -> "Saved $saved songs to Music/Jukebox"
+                        saved == 0 -> "Could not save any of the ${songs.size} songs"
+                        else -> "Saved $saved of ${songs.size} songs"
+                    }
+                )
             }
+        }
+    }
+
+    /**
+     * Enqueues [song] and waits for it to finish. False on failure or after five
+     * minutes, which is a stall rather than a slow connection — and a stalled queue must
+     * not hold the whole batch hostage.
+     */
+    private suspend fun downloadAndWait(song: SearchResult): Boolean {
+        JukeboxDownloads.enqueue(song)
+        val deadline = System.currentTimeMillis() + 5 * 60_000L
+        while (System.currentTimeMillis() < deadline) {
+            if (JukeboxDownloads.isDownloaded(song.videoId)) return true
+            if (JukeboxDownloads.stateOf(song.videoId) == androidx.media3.exoplayer.offline.Download.STATE_FAILED) {
+                return false
+            }
+            delay(500)
+        }
+        return false
+    }
+
+    private suspend fun saveM4a(app: Context, song: SearchResult): String? {
+        val source = withContext(Dispatchers.IO) {
+            runCatching { copyFromCache(app, song.videoId) }.getOrNull()
+        } ?: return null
+        val outDir = File(app.cacheDir, "exports").apply { mkdirs() }
+        val out = File(outDir, "${safeName(song)}.m4a")
+        out.delete()
+        val completed = withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine<Boolean> { continuation ->
+                var transformer: Transformer? = null
+                val listener = object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        transformer?.let(active::remove)
+                        if (continuation.isActive) continuation.resume(true)
+                    }
+
+                    override fun onError(
+                        composition: Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException
+                    ) {
+                        transformer?.let(active::remove)
+                        if (continuation.isActive) continuation.resume(false)
+                    }
+                }
+                // Title and artist go into the MP4's mdta box so the file still says
+                // what it is after it leaves the phone. The muxer accepts metadata
+                // through this provider, which is why a factory is built per export.
+                val tags = listOf(
+                    tag(TITLE_KEY, song.title),
+                    tag(ARTIST_KEY, song.artist)
+                )
+                val muxerFactory = InAppMp4Muxer.Factory { entries -> entries.addAll(tags) }
+                val built = Transformer.Builder(app)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .setMuxerFactory(muxerFactory)
+                    .addListener(listener)
+                    .build()
+                transformer = built
+                active.add(built)
+                continuation.invokeOnCancellation {
+                    runCatching { built.cancel() }
+                    active.remove(built)
+                }
+                built.start(
+                    EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(source)))
+                        .setRemoveVideo(true)
+                        .build(),
+                    out.absolutePath
+                )
+            }
+        }
+        val saved = if (completed) {
+            withContext(Dispatchers.IO) {
+                runCatching { publish(app, out, song, "m4a", "audio/mp4") }.getOrNull()
+            }
+        } else {
+            null
+        }
+        withContext(Dispatchers.IO) {
             source.delete()
             out.delete()
-            onMain { onStatus(if (saved != null) "Saved to $saved" else "MP3 export failed") }
+        }
+        return saved
+    }
+
+    private suspend fun saveMp3(app: Context, song: SearchResult): String? {
+        val source = withContext(Dispatchers.IO) {
+            runCatching { copyFromCache(app, song.videoId) }.getOrNull()
+        } ?: return null
+        val outDir = File(app.cacheDir, "exports").apply { mkdirs() }
+        val out = File(outDir, "${safeName(song)}.mp3")
+        out.delete()
+        val encoded = withContext(Dispatchers.IO) {
+            runCatching { encodeToMp3(source, out, song) }.isSuccess && out.length() > 0L
+        }
+        val saved = if (encoded) {
+            withContext(Dispatchers.IO) {
+                runCatching { publish(app, out, song, "mp3", "audio/mpeg") }.getOrNull()
+            }
+        } else {
+            null
+        }
+        withContext(Dispatchers.IO) {
+            source.delete()
+            out.delete()
+        }
+        return saved
+    }
+
+    /** One progress notification for the whole batch: "3 of 12" beats twelve toasts. */
+    private fun notifyProgress(app: Context, format: Format, index: Int, total: Int, text: String) {
+        runCatching {
+            val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(
+                    android.app.NotificationChannel(
+                        EXPORT_CHANNEL_ID,
+                        "File exports",
+                        android.app.NotificationManager.IMPORTANCE_LOW
+                    ).apply { description = "Saving songs as MP3/m4a files" }
+                )
+            }
+            val notification = androidx.core.app.NotificationCompat.Builder(app, EXPORT_CHANNEL_ID)
+                .setSmallIcon(jukebox.music.R.drawable.ic_notification)
+                .setContentTitle("Saving ${format.label} files")
+                .setContentText(text)
+                .setProgress(total, index, false)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build()
+            androidx.core.app.NotificationManagerCompat.from(app)
+                .notify(EXPORT_NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun cancelProgress(app: Context) {
+        runCatching {
+            androidx.core.app.NotificationManagerCompat.from(app)
+                .cancel(EXPORT_NOTIFICATION_ID)
         }
     }
 
@@ -186,66 +368,6 @@ object AudioExport {
             return null
         }
         return out
-    }
-
-    private fun transcode(app: Context, song: SearchResult, source: File, onStatus: (String) -> Unit) {
-        val outDir = File(app.cacheDir, "exports").apply { mkdirs() }
-        val out = File(outDir, "${safeName(song)}.m4a")
-        out.delete()
-
-        var transformer: Transformer? = null
-        val listener = object : Transformer.Listener {
-            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                transformer?.let(active::remove)
-                scope.launch {
-                    val saved = runCatching {
-                        publish(app, out, song, "m4a", "audio/mp4")
-                    }.getOrNull()
-                    source.delete()
-                    out.delete()
-                    onMain {
-                        onStatus(
-                            if (saved != null) "Saved to $saved"
-                            else "Export finished but could not be saved"
-                        )
-                    }
-                }
-            }
-
-            override fun onError(
-                composition: Composition,
-                exportResult: ExportResult,
-                exportException: ExportException
-            ) {
-                transformer?.let(active::remove)
-                source.delete()
-                out.delete()
-                onMain { onStatus("Export failed: ${exportException.errorCodeName}") }
-            }
-        }
-
-        // Title and artist go into the MP4's mdta box so the file still says
-        // what it is after it leaves the phone. The muxer accepts metadata
-        // through this provider, which is why a factory is built per export.
-        val tags = listOf(
-            tag(TITLE_KEY, song.title),
-            tag(ARTIST_KEY, song.artist)
-        )
-        val muxerFactory = InAppMp4Muxer.Factory { entries -> entries.addAll(tags) }
-
-        val built = Transformer.Builder(app)
-            .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .setMuxerFactory(muxerFactory)
-            .addListener(listener)
-            .build()
-        transformer = built
-        active.add(built)
-        built.start(
-            EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(source)))
-                .setRemoveVideo(true)
-                .build(),
-            out.absolutePath
-        )
     }
 
     /** Puts the finished file where the user's music apps can see it. */

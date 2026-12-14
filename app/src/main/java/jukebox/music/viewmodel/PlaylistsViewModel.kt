@@ -198,6 +198,18 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Takes [id] out of the Playlists tab, or puts it back.
+     *
+     * `isSystem = 0` in the WHERE clause for the same reason Delete has it: the Downloaded
+     * playlist is the app's own list, and hiding it would leave the download index with no
+     * screen while looking like a user choice. Settings only offers the toggle for
+     * user playlists, so this is the second line of defence.
+     */
+    fun setHidden(id: Long, hidden: Boolean) = viewModelScope.launch {
+        dao.setHidden(id, hidden)
+    }
+
+    /**
      * Takes [videoId] out of the playlist [playlistId].
      *
      * The row is deleted, not flagged: a song the user removes from their own playlist

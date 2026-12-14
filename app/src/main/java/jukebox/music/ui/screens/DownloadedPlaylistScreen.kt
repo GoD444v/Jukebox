@@ -76,6 +76,7 @@ import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import jukebox.music.data.db.entities.PlaylistSongEntity
 import jukebox.music.data.download.JukeboxDownloads
+import jukebox.music.data.export.AudioExport
 import jukebox.music.data.models.SearchResult
 import jukebox.music.ui.components.SongInfoDialog
 import jukebox.music.ui.components.AddToPlaylistDialog
@@ -302,6 +303,22 @@ fun DownloadedPlaylistScreen(
 }
 
 private const val DownloadedFallbackName = "Downloaded"
+
+/**
+ * Artwork for a row: what was stored at enqueue time, or the canonical YouTube
+ * thumbnail for the id.
+ *
+ * The stored URL can be blank for two real reasons: older downloads recorded only a
+ * title (SongCodec grew its artwork field later), and a row added from a source whose
+ * result carried no art. A YouTube id is its own thumbnail address, so deriving one
+ * repairs those rows without a migration. `local:` ids have no such address and are
+ * left alone — their stored URI is the only art they have.
+ */
+private fun SearchResult.artworkUrl(): String? {
+    thumbnailUrl.takeIf { it.isNotBlank() }?.let { return it }
+    if (videoId.startsWith("local:") || videoId.length != 11) return null
+    return "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+}
 
 /** Media3's repeat ints into words for the button's content description. */
 private fun Int.label(): String = when (this) {
@@ -621,6 +638,37 @@ private fun DownloadedPlaylistContent(
                                 confirmingDownload = true
                             }
                         )
+                        // The two file formats a playlist can be written as. "Download
+                        // all" above keeps songs inside the app for offline playback;
+                        // these write real files to Music/Jukebox, which is what the
+                        // car-stereo case asks for. Same actions as the playlist card's
+                        // menu, so the detail screen is not the poorer one.
+                        DropdownMenuItem(
+                            text = { Text("Save all as MP3", color = MaterialTheme.colorScheme.onSurface) },
+                            onClick = {
+                                overflowOpen = false
+                                AudioExport.exportPlaylist(
+                                    context,
+                                    songs.map { it.toSearchResult() },
+                                    AudioExport.Format.MP3
+                                ) { msg ->
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Save all as m4a", color = MaterialTheme.colorScheme.onSurface) },
+                            onClick = {
+                                overflowOpen = false
+                                AudioExport.exportPlaylist(
+                                    context,
+                                    songs.map { it.toSearchResult() },
+                                    AudioExport.Format.M4A
+                                ) { msg ->
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface)
                     // Delete playlist, last in the menu and in the error colour so it does not
@@ -835,10 +883,14 @@ private fun DownloadedPlaylistContent(
  * not fit". Search results already used Crop, which is why the same song looked correct
  * there and wrong here. It is not a per-song problem: every non-square cover is affected,
  * and square ones simply hide it.
+ *
+ * A missing URL used to be tested with `!= null` on a non-null String, so it was always
+ * true: an empty model went to Coil, Coil errored, and the row kept a bare tile with no
+ * letter either. Blank now takes the same path as null.
  */
 @Composable
 private fun CoverArt(thumbnailUrl: String?, size: androidx.compose.ui.unit.Dp) {
-    if (thumbnailUrl != null) {
+    if (!thumbnailUrl.isNullOrBlank()) {
         AsyncImage(
             model = thumbnailUrl,
             contentDescription = null,
@@ -905,7 +957,7 @@ private fun DownloadedSongRow(
             // disagreed with the arrows the user had just pressed and it looked like the
             // list had reverted. The row order is the order; a number restating it adds
             // a second, contradicting one.
-            CoverArt(thumbnailUrl = song.thumbnailUrl, size = 44.dp)
+            CoverArt(thumbnailUrl = song.artworkUrl(), size = 44.dp)
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -972,7 +1024,7 @@ private fun PlaylistCover(thumbnailUrl: String?, size: androidx.compose.ui.unit.
             .background(MintTeal)
             .border(3.dp, BorderBlack, RoundedCornerShape(18.dp))
     ) {
-        if (thumbnailUrl != null) {
+        if (!thumbnailUrl.isNullOrBlank()) {
             AsyncImage(
                 model = thumbnailUrl,
                 contentDescription = null,

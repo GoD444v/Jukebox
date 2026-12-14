@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
@@ -75,14 +78,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil3.compose.SubcomposeAsyncImage
+import jukebox.music.data.HiddenLocalSongs
 import jukebox.music.data.LocalMusicRepository
 import jukebox.music.data.LocalSongScanSummary
 import jukebox.music.data.db.entities.LocalSong
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.SunnyYellow
 import jukebox.music.viewmodel.PlayerViewModel
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.media3.common.Player
 
@@ -110,7 +112,10 @@ fun LocalSongsScreen(
     val scope = rememberCoroutineScope()
     val repo = remember { LocalMusicRepository() }
 
-    var songs by remember { mutableStateOf<List<LocalSong>>(emptyList()) }
+    // The whole scan result, held in memory. Search filters THIS list instead of
+    // asking Room again: a query per keystroke is why typing in a large library
+    // felt slow, and the data is already here after the scan.
+    var library by remember { mutableStateOf<List<LocalSong>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -141,6 +146,15 @@ fun LocalSongsScreen(
     // One snapshot of the mode for this pass of the composition — the delegated
     // var cannot smart-cast, and every layer below branches on it.
     val mode = browseMode
+
+    // Excluded songs are filtered out of every view below. Reading the store's
+    // Compose state is what makes Hide land on screen immediately, without a rescan.
+    val hiddenSongs = HiddenLocalSongs.songs
+    val songs = remember(library, query, hiddenSongs) {
+        val visible =
+            if (hiddenSongs.isEmpty()) library else HiddenLocalSongs.filter(library)
+        if (query.isBlank()) visible else filterLocalSongs(visible, query)
+    }
 
     fun persistFilters() {
         prefs.edit()
@@ -177,9 +191,10 @@ fun LocalSongsScreen(
             .onSuccess { summary = it }
             .onFailure { error = it.message ?: it.javaClass.simpleName }
         scanning = false
-        songs = runCatching {
-            if (query.isBlank()) repo.all(context) else repo.search(context, query)
-        }.getOrDefault(emptyList())
+        // includeHidden: the exclusion list is applied in composition, so that
+        // hiding a song removes it from the list right away instead of at the
+        // next scan. A rescan must not silently drop the hidden rows either.
+        library = runCatching { repo.all(context, includeHidden = true) }.getOrDefault(emptyList())
     }
 
     val askPermission = rememberLauncherForActivityResult(
@@ -190,16 +205,14 @@ fun LocalSongsScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (granted && repo.count(context) == 0) scan()
-    }
-
-    // Debounced so typing does not fire a query per keystroke.
-    var searchJob: Job? = null
-    LaunchedEffect(query) {
-        searchJob?.cancel()
-        searchJob = launch {
-            delay(250)
-            songs = if (query.isBlank()) repo.all(context) else repo.search(context, query)
+        if (!granted) return@LaunchedEffect
+        // Load what is on disk right away; a rescan is the slow path and only
+        // runs when the table is empty (pull-to-refresh forces one later).
+        if (repo.count(context) == 0) {
+            scan()
+        } else {
+            library = runCatching { repo.all(context, includeHidden = true) }
+                .getOrDefault(emptyList())
         }
     }
 
@@ -347,28 +360,32 @@ fun LocalSongsScreen(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
+        // Sorted once and shared: the play-all row and the list below must never
+        // disagree about order, or tapping index N plays a different track.
+        val ordered = remember(songs, sortType, sortDescending) {
+            sortLocalSongs(songs, sortType, sortDescending)
+        }
+
         // Play all / Shuffle / Repeat — the same three controls the playlist, liked and
-        // browse screens carry, so local is not the one list you cannot shuffle. `visible`
+        // browse screens carry, so local is not the one list you cannot shuffle. `ordered`
         // (the searched + sorted list) is what plays, not the whole library, matching what
         // tapping a row does.
         //
         // Only in SONGS view: Albums and Artists are grouped headers, not a track list, so
         // "play all" there has no queue to build from.
-        if (songs.isNotEmpty() && mode == LocalBrowseMode.SONGS) {
-            // Exactly the list a row tap queues: the searched set in the shown order.
-            val visible = sortLocalSongs(songs, sortType, sortDescending)
+        if (ordered.isNotEmpty() && mode == LocalBrowseMode.SONGS) {
             val repeatMode = playerVm.repeatFor(LocalScope)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                VoxPlayAllButton(onClick = { playerVm.playLocalSongs(visible, 0, LocalScope) })
+                VoxPlayAllButton(onClick = { playerVm.playLocalSongs(ordered, 0, LocalScope) })
                 ChunkyIconButton(
                     icon = Icons.Filled.Shuffle,
                     description = "Shuffle local songs",
                     tint = if (playerVm.shuffleFor(LocalScope)) SunnyYellow else MaterialTheme.colorScheme.surface,
                     size = 44.dp,
-                    onClick = { playerVm.shufflePlayLocalSongs(visible, LocalScope) }
+                    onClick = { playerVm.shufflePlayLocalSongs(ordered, LocalScope) }
                 )
                 ChunkyIconButton(
                     icon = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
@@ -426,11 +443,10 @@ fun LocalSongsScreen(
                         openGroup = null
                     }
                     mode == LocalBrowseMode.SONGS -> {
-                        // Sorted ONCE and used for both the display order and the queue.
-                        // Sorting inline in itemsIndexed while handing the RAW list to
-                        // playLocalSongs made `index` an offset into a different list, so tapping
-                        // a row played whatever sat at that position in the unsorted one.
-                        val visible = sortLocalSongs(songs, sortType, sortDescending)
+                        // `ordered` is the one sorted list the play-all row also uses —
+                        // sorting inline in itemsIndexed while handing the RAW list to
+                        // playLocalSongs made `index` an offset into a different list, so
+                        // tapping a row played whatever sat at that position.
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             // The MiniPlayer floats over the bottom of the screen, so without
@@ -440,12 +456,22 @@ fun LocalSongsScreen(
                                 androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            itemsIndexed(visible) { index, song ->
+                            itemsIndexed(ordered) { index, song ->
                                 LocalSongRow(
                                     song = song,
                                     isPlaying = playerVm.currentSongTitle == song.title &&
                                         playerVm.isPlayingLocal(),
-                                    onClick = { playerVm.playLocalSongs(visible, index, LocalScope) }
+                                    onClick = { playerVm.playLocalSongs(ordered, index, LocalScope) },
+                                    onPlayNext = { playerVm.playNext(playerVm.localSongItem(song)) },
+                                    onAddToQueue = { playerVm.addToQueue(playerVm.localSongItem(song)) },
+                                    onHide = {
+                                        HiddenLocalSongs.hide(song)
+                                        Toast.makeText(
+                                            context,
+                                            "\"${song.title}\" hidden from Local",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 )
                             }
                         }
@@ -505,6 +531,16 @@ fun LocalSongsScreen(
                                                 playerVm.isPlayingLocal(),
                                             onClick = {
                                                 playerVm.playLocalSongs(group.songs, index, LocalScope)
+                                            },
+                                            onPlayNext = { playerVm.playNext(playerVm.localSongItem(song)) },
+                                            onAddToQueue = { playerVm.addToQueue(playerVm.localSongItem(song)) },
+                                            onHide = {
+                                                HiddenLocalSongs.hide(song)
+                                                Toast.makeText(
+                                                    context,
+                                                    "\"${song.title}\" hidden from Local",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         )
                                     }
@@ -785,8 +821,12 @@ private fun LocalSearchField(
 private fun LocalSongRow(
     song: LocalSong,
     isPlaying: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onHide: () -> Unit
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Box {
         Box(
             modifier = Modifier
@@ -852,6 +892,73 @@ private fun LocalSongRow(
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            Spacer(modifier = Modifier.width(6.dp))
+            // Per-row actions. Hide is the Local exclusion — Echo offers the same
+            // gesture, and without it a single podcast episode in Music/ ruined
+            // the whole tab with no way back.
+            Box {
+                ChunkyIconButton(
+                    icon = Icons.Filled.MoreVert,
+                    description = "Song options",
+                    tint = MaterialTheme.colorScheme.surface,
+                    size = 40.dp,
+                    onClick = { menuOpen = true }
+                )
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text("Play next", color = MaterialTheme.colorScheme.onSurface)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.PlaylistPlay,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onPlayNext()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text("Add to queue", color = MaterialTheme.colorScheme.onSurface)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.QueueMusic,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onAddToQueue()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text("Hide from Local", color = MaterialTheme.colorScheme.error)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.VisibilityOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onHide()
+                        }
+                    )
+                }
+            }
         }
     }
 }
