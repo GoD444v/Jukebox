@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import jukebox.music.data.BlockedSongs
+import jukebox.music.data.export.AudioExport
 import jukebox.music.data.models.SearchResult
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.MintTeal
@@ -116,6 +118,7 @@ fun SongMenuSheet(
     onToggleDislike: (() -> Unit)? = null,
     disliked: Boolean = false
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     ChunkyWindow(
         title = song.title.ifBlank { "Song options" },
         onDismissRequest = onDismiss
@@ -191,6 +194,13 @@ fun SongMenuSheet(
             // moves position under the user's thumb.
             if (isDownloaded) {
                 MenuItem("Remove download", Icons.Filled.Delete, onRemoveDownload, destructive = true)
+                // A downloaded song is the only one that can be exported without
+                // touching the network, so the row only exists for one.
+                MenuItem("Export audio (.m4a)", Icons.Filled.SaveAlt, onClick = {
+                    AudioExport.export(context, song) { message ->
+                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                })
             } else {
                 MenuItem("Download", Icons.Filled.Download, onDownload)
             }

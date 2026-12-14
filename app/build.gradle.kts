@@ -161,6 +161,8 @@ dependencies {
     implementation("com.google.mlkit:translate:17.0.3")
     // ponytail: pinned to media3 catalog version 1.6.1; skipped media3-ui (no video widgets)
     implementation("androidx.media3:media3-session:1.6.1")
+    // Export audio: remuxes a downloaded song to AAC in an .m4a container.
+    implementation("androidx.media3:media3-transformer:1.6.1")
     // ponytail: pinned to innertubex's own stack (ktor 3.5.2 / serialization 1.11.0)
     implementation("com.github.MetrolistGroup.innertubex:innertubex:0.7.1")
     implementation("io.ktor:ktor-client-core:3.5.2")

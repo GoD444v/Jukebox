@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -106,6 +107,7 @@ import kotlinx.coroutines.flow.first
 import androidx.lifecycle.viewmodel.compose.viewModel
 import jukebox.music.data.BackupManager
 import jukebox.music.data.BlockedSongs
+import coil3.compose.AsyncImage
 import jukebox.music.data.AppSettings
 import jukebox.music.data.AudioQualityOption
 import jukebox.music.data.GenreItem
@@ -163,6 +165,14 @@ fun SettingsScreen(
     var stack by remember { mutableStateOf<List<String>>(emptyList()) }
     // Direction for the slide animation: forward on open, backward on back.
     var forward by remember { mutableStateOf(true) }
+
+    // System back (gesture or button) must close the open sub-screen instead of
+    // leaving Settings. Before this, the hardware/gesture back had no handler at
+    // all, so it fell through to the app and did nothing from a sub-screen.
+    BackHandler(enabled = stack.isNotEmpty()) {
+        forward = false
+        stack = stack.dropLast(1)
+    }
 
     // The page is taller than the viewport (CLEAR CACHE sat below the fold, so the tap
     // never landed and its window never opened), hence the verticalScroll.
@@ -229,7 +239,7 @@ fun SettingsScreen(
                         "account" -> if (auth != null) AccountSection(pal, auth, onSignIn)
                         "navigation" -> NavigationSection(pal, onCustomizeTabs)
                         "playback_home" -> PlaybackHomeSection(pal, playerVm, homeVm, playlistsVm)
-                        "queue_playback" -> QueuePlaybackSection(pal, playerVm)
+                        "queue_playback" -> QueuePlaybackSection(pal)
                         "storage" -> StorageDownloadsSection(pal)
                         "audio_downloads" -> AudioDownloadsSection(pal)
                         "backup" -> BackupUpdateSection(pal, playlistsVm, homeVm)
@@ -292,6 +302,7 @@ private fun SettingsHub(
                 title = "Your account",
                 subtitle = if (ytSignedIn) ytAccount?.email ?: "Signed in"
                 else "Sign in to sync playlists and history with YouTube",
+                avatarUrl = if (ytSignedIn) ytAccount?.photoUrl else null,
                 onClick = { onNavigate("account") }
             )
         }
@@ -320,16 +331,16 @@ private fun SettingsHub(
         HubRow(
             pal = pal,
             icon = Icons.Filled.Autorenew,
-            title = "Playback & Home",
-            subtitle = "Autoplay, genres, playlists on Home",
+            title = "Playback",
+            subtitle = "Autoplay, crossfade, player & Home",
             onClick = { onNavigate("playback_home") }
         )
         GroupDivider()
         HubRow(
             pal = pal,
             icon = Icons.Filled.QueueMusic,
-            title = "Queue & Playback",
-            subtitle = "Shuffle, restore queue, automation",
+            title = "Queue",
+            subtitle = "Restore, shuffle, duplicates",
             onClick = { onNavigate("queue_playback") }
         )
     }
@@ -481,10 +492,10 @@ private fun sectionTitle(section: String?): String = when (section) {
     "appearance" -> "Appearance"
     "account" -> "Your account"
     "navigation" -> "Navigation"
-    "playback_home" -> "Playback & Home"
+    "playback_home" -> "Playback"
     "storage" -> "Storage & Downloads"
     "audio_downloads" -> "Audio & Downloads"
-    "queue_playback" -> "Queue & Playback"
+    "queue_playback" -> "Queue"
     "backup" -> "Backup & Update"
     "lyrics_style" -> "Lyrics style"
     "lyrics" -> "Lyrics"
@@ -534,6 +545,7 @@ private fun HubRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
+    avatarUrl: String? = null,
     onClick: () -> Unit
 ) {
     Row(
@@ -543,12 +555,25 @@ private fun HubRow(
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = pal.onSurface,
-            modifier = Modifier.size(22.dp)
-        )
+        // Signed in with a photo: the account row shows the real avatar, not a
+        // generic person glyph. Falls back to the icon when there is no photo.
+        if (avatarUrl.isNullOrBlank()) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = pal.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+        } else {
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, BorderBlack, CircleShape)
+            )
+        }
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -1364,12 +1389,24 @@ private fun AccountSection(pal: VoxPalette, auth: YtAuth, onSignIn: () -> Unit) 
                     .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Filled.AccountCircle,
-                    contentDescription = null,
-                    tint = pal.onSurface,
-                    modifier = Modifier.size(22.dp)
-                )
+                val photo = ytAccount?.photoUrl?.takeIf { ytSignedIn && it.isNotBlank() }
+                if (photo == null) {
+                    Icon(
+                        imageVector = Icons.Filled.AccountCircle,
+                        contentDescription = null,
+                        tint = pal.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else {
+                    AsyncImage(
+                        model = photo,
+                        contentDescription = "Profile picture",
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .border(3.dp, BorderBlack, CircleShape)
+                    )
+                }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1379,8 +1416,12 @@ private fun AccountSection(pal: VoxPalette, auth: YtAuth, onSignIn: () -> Unit) 
                         color = pal.onSurface
                     )
                     Text(
-                        if (ytSignedIn) ytAccount?.email ?: "Signed in"
-                        else "Sign in to sync playlists and history with YouTube",
+                        when {
+                            !ytSignedIn -> "Sign in to sync playlists and history with YouTube"
+                            !ytAccount?.email.isNullOrBlank() -> ytAccount?.email.orEmpty()
+                            !ytAccount?.channelHandle.isNullOrBlank() -> ytAccount?.channelHandle.orEmpty()
+                            else -> "Signed in"
+                        },
                         fontSize = 11.sp,
                         color = pal.onSurface.copy(alpha = 0.65f)
                     )
@@ -1884,6 +1925,78 @@ private fun PlaybackHomeSection(
                 )
             }
         }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    SettingsHeader(title = "Player & device", pal = pal)
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    val preloadLyrics by AppSettings.preloadLyrics.state.collectAsState()
+    val autoSkip by AppSettings.autoSkipOnError.state.collectAsState()
+    val keepScreen by AppSettings.keepScreenOn.state.collectAsState()
+    val stopOnClear by AppSettings.stopOnTaskClear.state.collectAsState()
+    val pauseMuted by AppSettings.pauseWhenMuted.state.collectAsState()
+    val volumeKeys by AppSettings.screenOffVolumeKeys.state.collectAsState()
+    val resumeBluetooth by AppSettings.resumeOnBluetooth.state.collectAsState()
+
+    SettingsGroup(pal = pal) {
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Lyrics,
+            title = "Preload lyrics",
+            subtitle = "Fetch the next song's lyrics in advance",
+            checked = preloadLyrics
+        ) { AppSettings.preloadLyrics.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.SkipNext,
+            title = "Auto-skip on error",
+            subtitle = "Move on when a song cannot play",
+            checked = autoSkip
+        ) { AppSettings.autoSkipOnError.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.PhoneAndroid,
+            title = "Keep screen on",
+            subtitle = "While the full player is open",
+            checked = keepScreen
+        ) { AppSettings.keepScreenOn.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Block,
+            title = "Stop music when app is closed",
+            subtitle = "A swipe from Recents stops playback",
+            checked = stopOnClear
+        ) { AppSettings.stopOnTaskClear.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Equalizer,
+            title = "Pause when media is muted",
+            subtitle = "Muting the music stream pauses it",
+            checked = pauseMuted
+        ) { AppSettings.pauseWhenMuted.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.SkipPrevious,
+            title = "Volume keys skip with screen off",
+            subtitle = "Volume up/down changes track, not volume",
+            checked = volumeKeys
+        ) { AppSettings.screenOffVolumeKeys.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Waves,
+            title = "Resume on Bluetooth connect",
+            subtitle = "Start again when your headphones return",
+            checked = resumeBluetooth
+        ) { AppSettings.resumeOnBluetooth.set(it) }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -3328,100 +3441,13 @@ private fun AudioDownloadsSection(pal: VoxPalette) {
 // ---- Queue & Playback ----
 
 @Composable
-private fun QueuePlaybackSection(pal: VoxPalette, playerVm: PlayerViewModel) {
-    val preloadLyrics by AppSettings.preloadLyrics.state.collectAsState()
-    val autoSkip by AppSettings.autoSkipOnError.state.collectAsState()
-    val keepScreen by AppSettings.keepScreenOn.state.collectAsState()
-    val stopOnClear by AppSettings.stopOnTaskClear.state.collectAsState()
-    val pauseMuted by AppSettings.pauseWhenMuted.state.collectAsState()
-    val volumeKeys by AppSettings.screenOffVolumeKeys.state.collectAsState()
-    val resumeBluetooth by AppSettings.resumeOnBluetooth.state.collectAsState()
+private fun QueuePlaybackSection(pal: VoxPalette) {
     val persistentQueue by AppSettings.persistentQueue.state.collectAsState()
     val autoLoadMore by AppSettings.autoLoadMore.state.collectAsState()
     val rememberModes by AppSettings.rememberShuffleRepeat.state.collectAsState()
     val persistentShuffle by AppSettings.persistentShuffle.state.collectAsState()
     val shuffleFirst by AppSettings.shuffleFirst.state.collectAsState()
     val preventDuplicates by AppSettings.preventDuplicates.state.collectAsState()
-
-    SettingsHeader(title = "Playback", pal = pal)
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    SettingsGroup(pal = pal) {
-        SwitchRow(
-            pal = pal,
-            icon = Icons.Filled.Lyrics,
-            title = "Preload lyrics",
-            subtitle = "Fetch the next song's lyrics in advance",
-            checked = preloadLyrics
-        ) { AppSettings.preloadLyrics.set(it) }
-        GroupDivider()
-        SwitchRow(
-            pal = pal,
-            icon = Icons.Filled.Waves,
-            title = "Crossfade",
-            subtitle = "Fade the last 3 seconds of every song",
-            checked = playerVm.crossfadeOn
-        ) { playerVm.toggleCrossfade() }
-        GroupDivider()
-        SwitchRow(
-            pal = pal,
-            icon = Icons.Filled.SkipNext,
-            title = "Auto-skip on error",
-            subtitle = "Move on when a song cannot play",
-            checked = autoSkip
-        ) { AppSettings.autoSkipOnError.set(it) }
-        GroupDivider()
-        SwitchRow(
-            pal = pal,
-            icon = Icons.Filled.PhoneAndroid,
-            title = "Keep screen on",
-            subtitle = "While the full player is open",
-            checked = keepScreen
-        ) { AppSettings.keepScreenOn.set(it) }
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    SettingsHeader(title = "App behaviour", pal = pal)
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    SettingsGroup(pal = pal) {
-        SwitchRow(
-            pal = pal,
-            icon = Icons.Filled.Block,
-            title = "Stop music when app is closed",
-            subtitle = "A swipe from Recents stops playback",
-            checked = stopOnClear
-        ) { AppSettings.stopOnTaskClear.set(it) }
-        GroupDivider()
-        SwitchRow(
-            pal = pal,
-            icon = Icons.Filled.Equalizer,
-            title = "Pause when media is muted",
-            subtitle = "Muting the music stream pauses it",
-            checked = pauseMuted
-        ) { AppSettings.pauseWhenMuted.set(it) }
-        GroupDivider()
-        SwitchRow(
-            pal = pal,
-            icon = Icons.Filled.SkipPrevious,
-            title = "Volume keys skip with screen off",
-            subtitle = "Volume up/down changes track, not volume",
-            checked = volumeKeys
-        ) { AppSettings.screenOffVolumeKeys.set(it) }
-        GroupDivider()
-        SwitchRow(
-            pal = pal,
-            icon = Icons.Filled.Waves,
-            title = "Resume on Bluetooth connect",
-            subtitle = "Start again when your headphones return",
-            checked = resumeBluetooth
-        ) { AppSettings.resumeOnBluetooth.set(it) }
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
 
     SettingsHeader(title = "Queue", pal = pal)
 

@@ -1,0 +1,210 @@
+package jukebox.music.data.export
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import jukebox.music.JukeboxApplication
+import jukebox.music.data.download.JukeboxDownloads
+import jukebox.music.data.models.SearchResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.CopyOnWriteArraySet
+
+/**
+ * Saves a downloaded song as a standalone audio file in Music/Jukebox.
+ *
+ * Android has no MP3 encoder — MediaCodec ships decoders only — so "export to
+ * MP3" cannot be done honestly. What this does instead is transcode the cached
+ * stream to AAC in an .m4a container, which every phone, car head unit and
+ * desktop plays. The bytes come from the download cache, so exporting never
+ * touches the network.
+ *
+ * The work is split: reading the cache and writing MediaStore happen on IO, the
+ * Transformer itself is created and started on the main looper because that is
+ * what its API requires.
+ */
+object AudioExport {
+
+    /** Keeps the Transformer reachable until its listener fires. */
+    private val active = CopyOnWriteArraySet<Transformer>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Starts an export. [onStatus] is called on the main thread with a message
+     * fit for a toast — "Preparing export…", then the result.
+     */
+    fun export(context: Context, song: SearchResult, onStatus: (String) -> Unit) {
+        val app = context.applicationContext
+        if (song.videoId.isBlank() || !JukeboxDownloads.isDownloaded(song.videoId)) {
+            onStatus("Download the song first, then export it")
+            return
+        }
+        onStatus("Preparing export…")
+        scope.launch {
+            val source = runCatching { copyFromCache(app, song.videoId) }.getOrNull()
+            if (source == null) {
+                onMain { onStatus("Could not read the downloaded file") }
+                return@launch
+            }
+            onMain { transcode(app, song, source, onStatus) }
+        }
+    }
+
+    /**
+     * Copies the downloaded bytes out of the Media3 cache.
+     *
+     * `setKey(videoId)` is what makes this a cache hit: downloads are stored
+     * under the custom cache key the DownloadRequest was built with, and
+     * CacheDataSource looks that key up before it ever considers the upstream
+     * source. The export only runs for completed downloads, so the upstream
+     * source (which would need googlevideo headers) is never used.
+     */
+    private fun copyFromCache(app: Context, videoId: String): File? {
+        val out = File(app.cacheDir, "export-$videoId.src")
+        val dataSource = CacheDataSource.Factory()
+            .setCache(JukeboxApplication.getDownloadCache())
+            .setUpstreamDataSourceFactory(DefaultDataSource.Factory(app))
+            .createDataSource()
+        val spec = androidx.media3.datasource.DataSpec.Builder()
+            .setUri(Uri.parse("https://jukebox.local/export/$videoId"))
+            .setKey(videoId)
+            .build()
+        var total = 0L
+        try {
+            dataSource.open(spec)
+            out.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = dataSource.read(buffer, 0, buffer.size)
+                    if (read == -1) break
+                    output.write(buffer, 0, read)
+                    total += read
+                }
+            }
+        } finally {
+            runCatching { dataSource.close() }
+        }
+        if (total <= 0L) {
+            out.delete()
+            return null
+        }
+        return out
+    }
+
+    private fun transcode(app: Context, song: SearchResult, source: File, onStatus: (String) -> Unit) {
+        val outDir = File(app.cacheDir, "exports").apply { mkdirs() }
+        val out = File(outDir, "${safeName(song)}.m4a")
+        out.delete()
+
+        var transformer: Transformer? = null
+        val listener = object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                transformer?.let(active::remove)
+                scope.launch {
+                    val saved = runCatching { publish(app, out, song) }.getOrNull()
+                    source.delete()
+                    out.delete()
+                    onMain {
+                        onStatus(
+                            if (saved != null) "Saved to $saved"
+                            else "Export finished but could not be saved"
+                        )
+                    }
+                }
+            }
+
+            override fun onError(
+                composition: Composition,
+                exportResult: ExportResult,
+                exportException: ExportException
+            ) {
+                transformer?.let(active::remove)
+                source.delete()
+                out.delete()
+                onMain { onStatus("Export failed: ${exportException.errorCodeName}") }
+            }
+        }
+
+        val built = Transformer.Builder(app)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .addListener(listener)
+            .build()
+        transformer = built
+        active.add(built)
+        built.start(
+            EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(source)))
+                .setRemoveVideo(true)
+                .build(),
+            out.absolutePath
+        )
+    }
+
+    /** Puts the finished file where the user's music apps can see it. */
+    private fun publish(app: Context, out: File, song: SearchResult): String {
+        val fileName = "${safeName(song)}.m4a"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Jukebox")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val resolver = app.contentResolver
+            val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("MediaStore refused the file")
+            try {
+                resolver.openOutputStream(uri)?.use { output ->
+                    out.inputStream().use { it.copyTo(output) }
+                } ?: error("MediaStore returned no stream")
+                values.clear()
+                values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
+            return "Music/Jukebox/$fileName"
+        }
+        // Before Android 10 there is no scoped MediaStore write, and asking for
+        // WRITE_EXTERNAL_STORAGE to export one song would be a worse trade.
+        @Suppress("DEPRECATION")
+        val dir = File(app.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "Jukebox")
+        dir.mkdirs()
+        val dest = File(dir, fileName)
+        out.copyTo(dest, overwrite = true)
+        return dest.absolutePath
+    }
+
+    /** "Artist - Title", stripped of characters a filesystem refuses. */
+    private fun safeName(song: SearchResult): String {
+        val title = song.title.ifBlank { song.videoId }
+        val base = if (song.artist.isBlank()) title else "${song.artist} - $title"
+        return base.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+            .trim()
+            .trim('.')
+            .take(120)
+            .ifBlank { song.videoId }
+    }
+
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block()
+        else Handler(Looper.getMainLooper()).post(block)
+    }
+}

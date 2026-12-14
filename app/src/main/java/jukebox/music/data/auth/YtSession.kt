@@ -83,11 +83,14 @@ object YtSession {
         val thumbs = acct.obj("accountPhoto")?.arr("thumbnails")?.mapNotNull {
             (it as? JsonObject)?.str("url")
         }
+        // accountPhoto URLs are normally absolute, but protocol-relative values
+        // ("//yt3...") do appear; Coil cannot load those, so make them absolute.
+        val photo = thumbs?.lastOrNull()?.let { if (it.startsWith("//")) "https:$it" else it }
         return YtAccount(
             name = name,
             email = textOf(acct.obj("accountEmail")).takeIf { it.isNotBlank() },
             channelHandle = textOf(acct.obj("accountChannelHandle")).takeIf { it.isNotBlank() },
-            photoUrl = thumbs?.lastOrNull()
+            photoUrl = photo
         )
     }
 
