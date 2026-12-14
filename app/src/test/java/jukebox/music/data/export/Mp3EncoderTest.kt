@@ -33,6 +33,28 @@ class Mp3EncoderTest {
     }
 
     @Test
+    fun id3TagCarriesEmbeddedCoverArt() {
+        val jpeg = ByteArray(64) { (it + 1).toByte() }
+        val out = ByteArrayOutputStream()
+        Mp3Encoder.writeId3v23(
+            out,
+            "Test Tone",
+            "Jukebox",
+            CoverArt.Image(jpeg, png = false)
+        )
+        val tag = out.toByteArray()
+
+        val body = String(tag, 10, tag.size - 10, Charsets.ISO_8859_1)
+        assertTrue("APIC frame missing", body.contains("APIC"))
+        assertTrue("MIME type missing", body.contains("image/jpeg"))
+        // Picture type 3 = front cover, followed by the JPEG bytes.
+        val apic = body.indexOf("APIC")
+        val typeAt = apic + 4 + 4 + 2 + 1 + "image/jpeg".length + 1
+        assertEquals(3, tag[10 + typeAt].toInt())
+        assertTrue("cover bytes missing", body.contains(String(jpeg, Charsets.ISO_8859_1)))
+    }
+
+    @Test
     fun encodesMp3FramesAfterTheTag() {
         val out = ByteArrayOutputStream()
         Mp3Encoder.writeId3v23(out, "Test Tone", "Jukebox")

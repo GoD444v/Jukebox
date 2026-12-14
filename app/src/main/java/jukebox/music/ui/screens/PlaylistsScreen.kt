@@ -49,8 +49,6 @@ import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtCookieStore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -322,86 +320,8 @@ fun PlaylistsScreen(
                         accent = tileAccents[index % tileAccents.size],
                         isPinned = pinned.any { it.playlistId == playlist.playlist.id },
                         onClick = { onOpenPlaylist(playlist.playlist.id) },
-                        menuExpanded = menuFor?.playlist?.id == playlist.playlist.id,
-                        onOpenMenu = { menuFor = playlist },
-                        onDismissMenu = { menuFor = null }
-                    ) {
-                        val id = playlist.playlist.id
-                        val title = playlist.playlist.name
-                        val isPinned = pinned.any { it.playlistId == id }
-                        // Every action that needs the songs reads them once, here,
-                        // instead of each item fetching its own copy.
-                        val withSongs: (suspend (List<SearchResult>) -> Unit) -> Unit = { block ->
-                            menuFor = null
-                            scope.launch { block(vm.songsOf(id)) }
-                        }
-                        PlaylistMenuItem("Play next", Icons.Filled.PlaylistPlay) {
-                            withSongs { songs ->
-                                if (songs.isEmpty()) toast(context, "This playlist is empty")
-                                else playerVm.playNext(songs)
-                            }
-                        }
-                        PlaylistMenuItem("Add to queue", Icons.Filled.QueueMusic) {
-                            withSongs { songs ->
-                                if (songs.isEmpty()) toast(context, "This playlist is empty")
-                                else playerVm.addToQueue(songs)
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface)
-                        PlaylistMenuItem(
-                            if (isPinned) "Unpin from speed dial" else "Pin to speed dial",
-                            Icons.Filled.PushPin
-                        ) {
-                            menuFor = null
-                            if (isPinned) vm.unpinFromSpeedDial(id) else vm.pinToSpeedDial(id)
-                        }
-                        PlaylistMenuItem("Rename", Icons.Filled.Edit) {
-                            menuFor = null
-                            renameFor = playlist
-                        }
-                        // Hide, not delete: the destructive option is two rows below,
-                        // and a swipe-tap that silently removed a playlist would be the
-                        // worst possible reading of "get this out of my list".
-                        PlaylistMenuItem("Hide from Playlists", Icons.Filled.VisibilityOff) {
-                            menuFor = null
-                            vm.setHidden(id, true)
-                            toast(context, "Hidden — restore it in Settings → Playlists")
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface)
-                        if (playlist.songCount > 0) {
-                            PlaylistMenuItem("Download all", Icons.Filled.Download) {
-                                withSongs { songs ->
-                                    val queued = JukeboxDownloads.enqueueAll(songs)
-                                    toast(
-                                        context,
-                                        if (queued == 0) "Already downloaded"
-                                        else "Downloading $queued songs"
-                                    )
-                                }
-                            }
-                            PlaylistMenuItem("Save all as MP3", Icons.Filled.MusicNote) {
-                                withSongs { songs ->
-                                    AudioExport.exportPlaylist(
-                                        context, songs, AudioExport.Format.MP3
-                                    ) { msg -> toast(context, msg) }
-                                }
-                            }
-                            PlaylistMenuItem("Save all as m4a", Icons.Filled.AudioFile) {
-                                withSongs { songs ->
-                                    AudioExport.exportPlaylist(
-                                        context, songs, AudioExport.Format.M4A
-                                    ) { msg -> toast(context, msg) }
-                                }
-                            }
-                        }
-                        PlaylistMenuItem("Share", Icons.Filled.Share) {
-                            withSongs { songs -> sharePlaylist(context, title, songs) }
-                        }
-                        PlaylistMenuItem("Delete playlist", Icons.Filled.Delete, danger = true) {
-                            menuFor = null
-                            deleteFor = playlist
-                        }
-                    }
+                        onOpenMenu = { menuFor = playlist }
+                    )
                 }
             }
         }
@@ -414,6 +334,95 @@ fun PlaylistsScreen(
                 color = TextGrey(),
                 modifier = Modifier.padding(start = 4.dp)
             )
+        }
+    }
+
+    // One window for whichever card was long-pressed (or tapped on its 3-dot).
+    // A Dialog, not a DropdownMenu: long-press fires while the finger is still
+    // down, and a focusable popup opened then takes the following ACTION_UP as an
+    // outside tap — the menu flashed once and closed, which read as "long-press
+    // does nothing". A dialog is a separate window, so the release cannot dismiss it.
+    menuFor?.let { entry ->
+        val id = entry.playlist.id
+        val title = entry.playlist.name
+        val pinnedNow = pinned.any { it.playlistId == id }
+        // Every action that needs the songs reads them once, here, instead of
+        // each item fetching its own copy.
+        val withSongs: (suspend (List<SearchResult>) -> Unit) -> Unit = { block ->
+            menuFor = null
+            scope.launch { block(vm.songsOf(id)) }
+        }
+        ChunkyWindow(
+            title = title,
+            onDismissRequest = { menuFor = null },
+            scrollContent = true
+        ) {
+            PlaylistMenuItem("Play next", Icons.Filled.PlaylistPlay) {
+                withSongs { songs ->
+                    if (songs.isEmpty()) toast(context, "This playlist is empty")
+                    else playerVm.playNext(songs)
+                }
+            }
+            PlaylistMenuItem("Add to queue", Icons.Filled.QueueMusic) {
+                withSongs { songs ->
+                    if (songs.isEmpty()) toast(context, "This playlist is empty")
+                    else playerVm.addToQueue(songs)
+                }
+            }
+            PlaylistMenuDivider()
+            PlaylistMenuItem(
+                if (pinnedNow) "Unpin from speed dial" else "Pin to speed dial",
+                Icons.Filled.PushPin
+            ) {
+                menuFor = null
+                if (pinnedNow) vm.unpinFromSpeedDial(id) else vm.pinToSpeedDial(id)
+            }
+            PlaylistMenuItem("Rename", Icons.Filled.Edit) {
+                menuFor = null
+                renameFor = entry
+            }
+            // Hide, not delete: the destructive option is below, and a long-press
+            // that silently removed a playlist would be the worst possible reading
+            // of "get this out of my list".
+            PlaylistMenuItem("Hide from Playlists", Icons.Filled.VisibilityOff) {
+                menuFor = null
+                vm.setHidden(id, true)
+                toast(context, "Hidden — restore it in Settings → Library")
+            }
+            PlaylistMenuDivider()
+            if (entry.songCount > 0) {
+                PlaylistMenuItem("Download all", Icons.Filled.Download) {
+                    withSongs { songs ->
+                        val queued = JukeboxDownloads.enqueueAll(songs)
+                        toast(
+                            context,
+                            if (queued == 0) "Already downloaded"
+                            else "Downloading $queued songs"
+                        )
+                    }
+                }
+                PlaylistMenuItem("Save all as MP3", Icons.Filled.MusicNote) {
+                    withSongs { songs ->
+                        AudioExport.exportPlaylist(
+                            context, songs, AudioExport.Format.MP3
+                        ) { msg -> toast(context, msg) }
+                    }
+                }
+                PlaylistMenuItem("Save all as m4a", Icons.Filled.AudioFile) {
+                    withSongs { songs ->
+                        AudioExport.exportPlaylist(
+                            context, songs, AudioExport.Format.M4A
+                        ) { msg -> toast(context, msg) }
+                    }
+                }
+            }
+            PlaylistMenuItem("Share", Icons.Filled.Share) {
+                withSongs { songs -> sharePlaylist(context, title, songs) }
+            }
+            PlaylistMenuItem("Delete playlist", Icons.Filled.Delete, danger = true) {
+                menuFor = null
+                deleteFor = entry
+            }
         }
     }
 
@@ -500,7 +509,7 @@ fun PlaylistsScreen(
     }
 }
 
-/** One row in a playlist's 3-dot menu. */
+/** One row in a playlist's options window. */
 @Composable
 private fun PlaylistMenuItem(
     label: String,
@@ -510,12 +519,29 @@ private fun PlaylistMenuItem(
 ) {
     val color = if (danger) MaterialTheme.colorScheme.error
     else MaterialTheme.colorScheme.onSurface
-    androidx.compose.material3.DropdownMenuItem(
-        text = { Text(label, color = color) },
-        leadingIcon = {
-            Icon(icon, contentDescription = null, tint = color)
-        },
-        onClick = onClick
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(label, fontSize = 15.sp, color = color)
+    }
+}
+
+/** 3dp black rule between groups inside a playlist's options window. */
+@Composable
+private fun PlaylistMenuDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .height(3.dp)
+            .background(BorderBlack)
     )
 }
 
@@ -884,10 +910,7 @@ private fun PlaylistCard(
     accent: Color,
     isPinned: Boolean,
     onClick: () -> Unit,
-    menuExpanded: Boolean,
-    onOpenMenu: () -> Unit,
-    onDismissMenu: () -> Unit,
-    menuContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+    onOpenMenu: () -> Unit
 ) {
     Box {
         Box(
@@ -982,26 +1005,21 @@ private fun PlaylistCard(
 
             // The 3-dot is the visible affordance; long-press is the shortcut. Kept
             // small and borderless so the card still reads as a row, not a toolbar.
-            Box {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    contentDescription = "Playlist options",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenMenu)
-                        .padding(8.dp)
-                )
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = onDismissMenu,
-                    // Pinned to `surface` for the same reason the detail screen's menu
-                    // is: the default surfaceContainer is not part of any Vox palette.
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    content = menuContent
-                )
-            }
+            //
+            // Both open the same window (below), not a DropdownMenu: a focusable
+            // popup opened while the long-press finger is still down gets its
+            // dismiss from the following ACTION_UP, so the menu flashed and closed
+            // — which read as "long-press does nothing". A Dialog survives that.
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = "Playlist options",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenMenu)
+                    .padding(8.dp)
+            )
         }
     }
 }

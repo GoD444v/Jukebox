@@ -74,37 +74,72 @@ object AudioExport {
     /**
      * Starts an export. [onStatus] is called on the main thread with a message
      * fit for a toast — "Preparing export…", then the result.
+     *
+     * A song that is not downloaded yet is downloaded first (see
+     * [prepareAndSave]) so the row works from every song menu, not only on the
+     * Downloaded list.
      */
-    fun export(context: Context, song: SearchResult, onStatus: (String) -> Unit) {
+    fun export(context: Context, song: SearchResult, onStatus: (String) -> Unit) =
+        exportSong(context, song, Format.M4A, onStatus)
+
+    /**
+     * Exports a song as a real .mp3: cached bytes are decoded to PCM and
+     * re-encoded by LAME, then tagged with ID3v2.3 and the cover art. This is a
+     * lossy-to-lossy transcode, so the .m4a export above stays the better choice
+     * for archiving; MP3 is here because car stereos and old players still ask
+     * for it.
+     */
+    fun exportMp3(context: Context, song: SearchResult, onStatus: (String) -> Unit) =
+        exportSong(context, song, Format.MP3, onStatus)
+
+    private fun exportSong(
+        context: Context,
+        song: SearchResult,
+        format: Format,
+        onStatus: (String) -> Unit
+    ) {
         val app = context.applicationContext
-        if (song.videoId.isBlank() || !JukeboxDownloads.isDownloaded(song.videoId)) {
-            onStatus("Download the song first, then export it")
+        if (song.videoId.isBlank()) {
+            onStatus("This song cannot be exported")
             return
         }
-        onStatus("Preparing export…")
+        onStatus("Preparing ${format.label} export…")
         scope.launch {
-            val saved = saveM4a(app, song)
-            onMain { onStatus(if (saved != null) "Saved to $saved" else "Export failed") }
+            val saved = prepareAndSave(app, song, format)
+            onMain {
+                onStatus(
+                    if (saved != null) "Saved to $saved"
+                    else "Export failed"
+                )
+            }
         }
     }
 
     /**
-     * Exports a downloaded song as a real .mp3: cached bytes are decoded to PCM
-     * and re-encoded by LAME, then tagged with ID3v2.3. This is a lossy-to-lossy
-     * transcode, so the .m4a export above stays the better choice for archiving;
-     * MP3 is here because car stereos and old players still ask for it.
+     * Downloads the song if needed, then encodes it.
+     *
+     * The notification is the export's progress surface now. A single song can
+     * spend a minute downloading before the encoder starts, and a toast that only
+     * says "Preparing" looks like the tap was ignored. Same channel and id as a
+     * batch export on purpose: one ongoing row for "Jukebox is writing files",
+     * never two competing ones.
      */
-    fun exportMp3(context: Context, song: SearchResult, onStatus: (String) -> Unit) {
-        val app = context.applicationContext
-        if (song.videoId.isBlank() || !JukeboxDownloads.isDownloaded(song.videoId)) {
-            onStatus("Download the song first, then export it")
-            return
+    private suspend fun prepareAndSave(
+        app: Context,
+        song: SearchResult,
+        format: Format
+    ): String? {
+        if (!JukeboxDownloads.isDownloaded(song.videoId)) {
+            notifyProgress(app, format, 0, 0, "Downloading for export…")
+            if (!downloadAndWait(song)) {
+                cancelProgress(app)
+                return null
+            }
         }
-        onStatus("Encoding MP3…")
-        scope.launch {
-            val saved = saveMp3(app, song)
-            onMain { onStatus(if (saved != null) "Saved to $saved" else "MP3 export failed") }
-        }
+        notifyProgress(app, format, 0, 0, "Saving ${format.label}…")
+        val saved = if (format == Format.MP3) saveMp3(app, song) else saveM4a(app, song)
+        cancelProgress(app)
+        return saved
     }
 
     /** Which container a batch export writes. */
@@ -183,6 +218,10 @@ object AudioExport {
         val source = withContext(Dispatchers.IO) {
             runCatching { copyFromCache(app, song.videoId) }.getOrNull()
         } ?: return null
+        // Fetched before the muxer runs and applied after it: Media3's in-app MP4
+        // muxer can write mdta keys but has no API for `covr`, which is where
+        // Android and car players look for a cover. Null just means no art.
+        val cover = withContext(Dispatchers.IO) { CoverArt.fetch(song) }
         val outDir = File(app.cacheDir, "exports").apply { mkdirs() }
         val out = File(outDir, "${safeName(song)}.m4a")
         out.delete()
@@ -233,6 +272,11 @@ object AudioExport {
         }
         val saved = if (completed) {
             withContext(Dispatchers.IO) {
+                if (cover != null) {
+                    // A failed patch is not a failed export: the untagged m4a still
+                    // plays, and refusing to save it would lose the download too.
+                    Mp4Artwork.embed(out, cover, song.title, song.artist)
+                }
                 runCatching { publish(app, out, song, "m4a", "audio/mp4") }.getOrNull()
             }
         } else {
@@ -249,11 +293,12 @@ object AudioExport {
         val source = withContext(Dispatchers.IO) {
             runCatching { copyFromCache(app, song.videoId) }.getOrNull()
         } ?: return null
+        val cover = withContext(Dispatchers.IO) { CoverArt.fetch(song) }
         val outDir = File(app.cacheDir, "exports").apply { mkdirs() }
         val out = File(outDir, "${safeName(song)}.mp3")
         out.delete()
         val encoded = withContext(Dispatchers.IO) {
-            runCatching { encodeToMp3(source, out, song) }.isSuccess && out.length() > 0L
+            runCatching { encodeToMp3(source, out, song, cover) }.isSuccess && out.length() > 0L
         }
         val saved = if (encoded) {
             withContext(Dispatchers.IO) {
@@ -282,16 +327,19 @@ object AudioExport {
                     ).apply { description = "Saving songs as MP3/m4a files" }
                 )
             }
-            val notification = androidx.core.app.NotificationCompat.Builder(app, EXPORT_CHANNEL_ID)
+            val builder = androidx.core.app.NotificationCompat.Builder(app, EXPORT_CHANNEL_ID)
                 .setSmallIcon(jukebox.music.R.drawable.ic_notification)
                 .setContentTitle("Saving ${format.label} files")
                 .setContentText(text)
-                .setProgress(total, index, false)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .build()
+            // total = 0 means the work has no countable steps yet (a single export
+            // that may still be downloading), so the bar spins instead of claiming
+            // a determinate 0%.
+            if (total > 0) builder.setProgress(total, index, false)
+            else builder.setProgress(0, 0, true)
             androidx.core.app.NotificationManagerCompat.from(app)
-                .notify(EXPORT_NOTIFICATION_ID, notification)
+                .notify(EXPORT_NOTIFICATION_ID, builder.build())
         }
     }
 
@@ -305,11 +353,16 @@ object AudioExport {
     /**
      * Decode -> ID3 header -> LAME frames -> flush, all streamed into [out].
      * The header goes first because the frame stream is written as it is
-     * produced, so the tags are known before the first frame either way.
+     * produced, so the tags and cover are known before the first frame either way.
      */
-    private fun encodeToMp3(source: File, out: File, song: SearchResult) {
+    private fun encodeToMp3(
+        source: File,
+        out: File,
+        song: SearchResult,
+        cover: CoverArt.Image?
+    ) {
         FileOutputStream(out).use { stream ->
-            Mp3Encoder.writeId3v23(stream, song.title, song.artist)
+            Mp3Encoder.writeId3v23(stream, song.title, song.artist, cover)
             var encoder: Mp3Encoder? = null
             try {
                 PcmDecoder.decode(

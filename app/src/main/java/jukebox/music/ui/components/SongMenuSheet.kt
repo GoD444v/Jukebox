@@ -205,23 +205,25 @@ fun SongMenuSheet(
             // moves position under the user's thumb.
             if (isDownloaded) {
                 MenuItem("Remove download", Icons.Filled.Delete, onRemoveDownload, destructive = true)
-                // A downloaded song is the only one that can be exported without
-                // touching the network, so the rows only exist for one. MP3 is
-                // re-encoded by the app (lossy), m4a is the untouched stream
-                // remuxed (lossless) — both are offered rather than picking.
-                MenuItem("Export as MP3", Icons.Filled.SaveAlt, onClick = {
-                    AudioExport.exportMp3(context, song) { message ->
-                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                })
-                MenuItem("Export audio (.m4a)", Icons.Filled.SaveAlt, onClick = {
-                    AudioExport.export(context, song) { message ->
-                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                })
             } else {
                 MenuItem("Download", Icons.Filled.Download, onDownload)
             }
+            // Offered for every song, in every layout this menu opens from. When the
+            // song is not on disk yet the exporter downloads it first (with the
+            // export notification showing progress) instead of refusing with
+            // "download the song first" — a menu row that only works on one screen
+            // reads as broken. MP3 is re-encoded (lossy), m4a is the untouched stream
+            // remuxed (lossless).
+            MenuItem("Export as MP3", Icons.Filled.SaveAlt, onClick = {
+                AudioExport.exportMp3(context, song) { message ->
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            })
+            MenuItem("Export audio (.m4a)", Icons.Filled.SaveAlt, onClick = {
+                AudioExport.export(context, song) { message ->
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            })
 
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 6.dp),

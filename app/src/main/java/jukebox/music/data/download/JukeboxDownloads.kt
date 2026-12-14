@@ -12,9 +12,11 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
@@ -28,6 +30,7 @@ import jukebox.music.data.StreamQuality
 import jukebox.music.data.db.JukeboxDatabase
 import jukebox.music.data.models.SearchResult
 import jukebox.music.player.JukeboxDownloadService
+import jukebox.music.player.chunked
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +71,14 @@ import java.util.concurrent.Executors
 object JukeboxDownloads {
 
     private const val MAX_PARALLEL_DOWNLOADS = 4
+
+    /**
+     * 1MB per range request. googlevideo serves a continuous response at playback
+     * pace (~15kB/s) but a bounded range at line rate, which is the difference
+     * between a download that finishes in seconds and one that crawls — and then
+     * sits at 99% while the last throttled bytes trickle in.
+     */
+    private const val CHUNK_SIZE_BYTES = 1024L * 1024L
 
     /** Placeholder URI: the resolver swaps in the real, short-lived stream URL. */
     private const val IDLE_URI_PREFIX = "https://jukebox.local/"
@@ -184,7 +195,11 @@ object JukeboxDownloads {
         // Sync writes to Room, not to Media3, so it cannot be reached from this object's
         // own listener without a DAO. Supplied by init() before build() runs.
         val sync = checkNotNull(playlistSync) { "JukeboxDownloads.playlistSync was never set" }
-        val httpFactory = DefaultHttpDataSource.Factory()
+        // Range reads, not one open-ended GET: googlevideo throttles the latter to
+        // roughly playback speed, which is why a download used to crawl and then
+        // stall a byte short of the end. Same chunk size playback uses.
+        val httpFactory = DefaultHttpDataSource.Factory().chunked(CHUNK_SIZE_BYTES)
+        val network = evictingStreams(httpFactory)
 
         // Read-only view of the STREAM cache: a song already streamed while being
         // downloaded is served from what is on disk. setCacheWriteDataSinkFactory(null)
@@ -192,7 +207,7 @@ object JukeboxDownloads {
         // streaming cache and fight its LRU evictor.
         val playerCacheReader = CacheDataSource.Factory()
             .setCache(JukeboxApplication.getCache())
-            .setUpstreamDataSourceFactory(httpFactory)
+            .setUpstreamDataSourceFactory(network)
             .setCacheWriteDataSinkFactory(null)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
@@ -278,7 +293,60 @@ object JukeboxDownloads {
         val url = runBlocking(Dispatchers.IO) {
             searchRepository.getAudioStreamUrl(videoId, StreamQuality.forDownload())
         } ?: throw IOException("Could not resolve stream URL for $videoId")
-        return dataSpec.buildUpon().setUri(Uri.parse(url)).build()
+        // The client that minted the URL also minted the headers it expects.
+        // googlevideo compares them against the `c=` baked into the URL and 403s
+        // a mismatch — which surfaces as a dead download, not as a network error.
+        val headers = SearchRepository.headersForUri(url)
+        return dataSpec.buildUpon()
+            .setUri(Uri.parse(url))
+            .setHttpRequestHeaders(headers)
+            .build()
+    }
+
+    /**
+     * Drops a resolved URL when the bytes it promised fail to arrive.
+     *
+     * Media3 retries a failed download several times; without this every retry
+     * reused the same refused or truncated URL from the repository's cache until
+     * its TTL expired, so the download always ended in STATE_FAILED. Dropping it
+     * makes the retry mint a fresh URL instead.
+     */
+    private fun evictingStreams(upstream: DataSource.Factory): DataSource.Factory =
+        object : DataSource.Factory {
+            override fun createDataSource(): DataSource =
+                EvictingDataSource(upstream.createDataSource())
+        }
+
+    private class EvictingDataSource(private val delegate: DataSource) : DataSource {
+        private var videoId: String? = null
+
+        override fun addTransferListener(transferListener: TransferListener) =
+            delegate.addTransferListener(transferListener)
+
+        override fun open(dataSpec: DataSpec): Long {
+            videoId = dataSpec.key
+            return failing { delegate.open(dataSpec) }
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            failing { delegate.read(buffer, offset, length) }
+
+        private inline fun <T> failing(block: () -> T): T =
+            try {
+                block()
+            } catch (e: IOException) {
+                videoId?.let { id ->
+                    if (id.isNotBlank()) SearchRepository.invalidateStream(id)
+                }
+                throw e
+            }
+
+        override fun getUri(): Uri? = delegate.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            delegate.responseHeaders
+
+        override fun close() = delegate.close()
     }
 
     /**

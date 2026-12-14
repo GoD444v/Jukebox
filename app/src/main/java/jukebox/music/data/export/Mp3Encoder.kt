@@ -121,16 +121,24 @@ internal class Mp3Encoder(
         )
 
         /**
-         * Writes an ID3v2.3 tag with title and artist, before the frames.
+         * Writes an ID3v2.3 tag with title, artist and optional cover art, before
+         * the frames.
          *
          * v2.3 and UTF-16 are the combination old car head units actually
          * understand; v2.4 is still patchy outside modern software. Text frames
-         * are TIT2 (title) and TPE1 (artist).
+         * are TIT2 (title) and TPE1 (artist); the cover is an APIC frame with
+         * picture type 3 ("front cover"), which is the one every player draws.
          */
-        fun writeId3v23(out: OutputStream, title: String, artist: String) {
+        fun writeId3v23(
+            out: OutputStream,
+            title: String,
+            artist: String,
+            cover: CoverArt.Image? = null
+        ) {
             val body = ByteArrayOutputStream()
             textFrame(body, "TIT2", title)
             textFrame(body, "TPE1", artist)
+            cover?.let { apicFrame(body, it) }
             if (body.size() == 0) return
 
             val frames = body.toByteArray()
@@ -165,6 +173,33 @@ internal class Mp3Encoder(
             out.write(0)
             out.write(1) // UTF-16 with BOM
             out.write(text)
+        }
+
+        /**
+         * APIC frame: encoding, MIME, picture type, description, bytes.
+         *
+         * ISO-8859-1 (encoding 0) rather than UTF-16: the only text in the frame
+         * is the ASCII MIME type and an empty description, and every ID3 reader
+         * accepts it regardless of how well it handles UTF-16.
+         */
+        private fun apicFrame(out: ByteArrayOutputStream, cover: CoverArt.Image) {
+            val mime = (if (cover.png) "image/png" else "image/jpeg")
+                .toByteArray(Charsets.ISO_8859_1)
+            // encoding(1) + mime+0 + picture type(1) + description+0 + bytes
+            val frameSize = 1 + mime.size + 1 + 1 + 1 + cover.bytes.size
+            out.write("APIC".toByteArray(Charsets.ISO_8859_1))
+            out.write((frameSize shr 24) and 0xFF)
+            out.write((frameSize shr 16) and 0xFF)
+            out.write((frameSize shr 8) and 0xFF)
+            out.write(frameSize and 0xFF)
+            out.write(0) // flags
+            out.write(0)
+            out.write(0) // ISO-8859-1
+            out.write(mime)
+            out.write(0) // MIME terminator
+            out.write(3) // front cover
+            out.write(0) // empty description
+            out.write(cover.bytes)
         }
     }
 }

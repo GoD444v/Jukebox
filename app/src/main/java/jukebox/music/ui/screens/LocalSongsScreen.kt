@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +83,7 @@ import jukebox.music.data.HiddenLocalSongs
 import jukebox.music.data.LocalMusicRepository
 import jukebox.music.data.LocalSongScanSummary
 import jukebox.music.data.db.entities.LocalSong
+import jukebox.music.ui.components.ChunkyWindow
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.SunnyYellow
 import jukebox.music.viewmodel.PlayerViewModel
@@ -817,6 +819,7 @@ private fun LocalSearchField(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun LocalSongRow(
     song: LocalSong,
@@ -844,7 +847,10 @@ private fun LocalSongRow(
                     else MaterialTheme.colorScheme.surface
                 )
                 .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
-                .clickable(onClick = onClick)
+                // Long-press, not a 3-dot: the reference implementation keeps local
+                // rows clean and puts these actions behind a press-and-hold. The
+                // visible button crowded out the duration on narrow screens.
+                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -892,74 +898,68 @@ private fun LocalSongRow(
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            // Per-row actions. Hide is the Local exclusion — Echo offers the same
-            // gesture, and without it a single podcast episode in Music/ ruined
-            // the whole tab with no way back.
-            Box {
-                ChunkyIconButton(
-                    icon = Icons.Filled.MoreVert,
-                    description = "Song options",
-                    tint = MaterialTheme.colorScheme.surface,
-                    size = 40.dp,
-                    onClick = { menuOpen = true }
-                )
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    containerColor = MaterialTheme.colorScheme.surface
-                ) {
-                    DropdownMenuItem(
-                        text = {
-                            Text("Play next", color = MaterialTheme.colorScheme.onSurface)
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Filled.PlaylistPlay,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onPlayNext()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text("Add to queue", color = MaterialTheme.colorScheme.onSurface)
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Filled.QueueMusic,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onAddToQueue()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text("Hide from Local", color = MaterialTheme.colorScheme.error)
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Filled.VisibilityOff,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onHide()
-                        }
-                    )
-                }
-            }
         }
+        // Same actions as before, moved behind the long press. A dialog rather
+        // than a DropdownMenu: the long press fires while the finger is still down,
+        // and a focusable popup opened then takes the following ACTION_UP as an
+        // outside tap — the menu flashes and closes, which reads as "long-press
+        // does nothing".
+        if (menuOpen) {
+            LocalSongMenu(
+                title = song.title,
+                onDismiss = { menuOpen = false },
+                onPlayNext = {
+                    menuOpen = false
+                    onPlayNext()
+                },
+                onAddToQueue = {
+                    menuOpen = false
+                    onAddToQueue()
+                },
+                onHide = {
+                    menuOpen = false
+                    onHide()
+                }
+            )
+        }
+    }
+}
+
+/** The long-press window for a local song: queue actions and the hide switch. */
+@Composable
+private fun LocalSongMenu(
+    title: String,
+    onDismiss: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onHide: () -> Unit
+) {
+    ChunkyWindow(title = title, onDismissRequest = onDismiss) {
+        LocalMenuRow("Play next", Icons.Filled.PlaylistPlay, onPlayNext)
+        LocalMenuRow("Add to queue", Icons.Filled.QueueMusic, onAddToQueue)
+        LocalMenuRow("Hide from Local", Icons.Filled.VisibilityOff, onHide, danger = true)
+    }
+}
+
+@Composable
+private fun LocalMenuRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    danger: Boolean = false
+) {
+    val color = if (danger) MaterialTheme.colorScheme.error
+    else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(label, fontSize = 15.sp, color = color)
     }
 }
 
