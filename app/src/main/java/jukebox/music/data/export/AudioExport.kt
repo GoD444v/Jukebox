@@ -2,6 +2,7 @@ package jukebox.music.data.export
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -10,12 +11,14 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.container.MdtaMetadataEntry
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.Transformer
 import jukebox.music.JukeboxApplication
 import jukebox.music.data.download.JukeboxDownloads
@@ -36,11 +39,20 @@ import java.util.concurrent.CopyOnWriteArraySet
  * desktop plays. The bytes come from the download cache, so exporting never
  * touches the network.
  *
+ * The finished file is tagged: title and artist are written into the MP4's
+ * `mdta` box, and the same values go into the MediaStore row, so the song keeps
+ * its name in other players and file managers instead of an opaque blob.
+ *
  * The work is split: reading the cache and writing MediaStore happen on IO, the
  * Transformer itself is created and started on the main looper because that is
  * what its API requires.
  */
 object AudioExport {
+
+    // Keys from the QuickTime metadata table. Android players that read the
+    // MP4 itself (VLC, mpv, Apple's ecosystem) look these up by name.
+    private const val TITLE_KEY = "com.apple.quicktime.title"
+    private const val ARTIST_KEY = "com.apple.quicktime.artist"
 
     /** Keeps the Transformer reachable until its listener fires. */
     private val active = CopyOnWriteArraySet<Transformer>()
@@ -142,8 +154,18 @@ object AudioExport {
             }
         }
 
+        // Title and artist go into the MP4's mdta box so the file still says
+        // what it is after it leaves the phone. The muxer accepts metadata
+        // through this provider, which is why a factory is built per export.
+        val tags = listOf(
+            tag(TITLE_KEY, song.title),
+            tag(ARTIST_KEY, song.artist)
+        )
+        val muxerFactory = InAppMp4Muxer.Factory { entries -> entries.addAll(tags) }
+
         val built = Transformer.Builder(app)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .setMuxerFactory(muxerFactory)
             .addListener(listener)
             .build()
         transformer = built
@@ -164,6 +186,13 @@ object AudioExport {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Jukebox")
+                put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                // MediaStore keeps its own index of tags. A player that never
+                // parses the MP4 itself (most Android pickers) reads these,
+                // so they carry the same title and artist as the embedded tags.
+                if (song.title.isNotBlank()) put(MediaStore.Audio.Media.TITLE, song.title)
+                if (song.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, song.artist)
+                durationMs(out)?.let { put(MediaStore.Audio.Media.DURATION, it) }
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
             val resolver = app.contentResolver
@@ -190,6 +219,31 @@ object AudioExport {
         val dest = File(dir, fileName)
         out.copyTo(dest, overwrite = true)
         return dest.absolutePath
+    }
+
+    /** One UTF-8 value in the MP4 `mdta` key table. */
+    private fun tag(key: String, value: String): MdtaMetadataEntry =
+        MdtaMetadataEntry(
+            key,
+            value.toByteArray(Charsets.UTF_8),
+            MdtaMetadataEntry.TYPE_INDICATOR_STRING
+        )
+
+    /**
+     * Length of the finished file, for the MediaStore row. A missing duration
+     * only costs the seek bar in other apps; it must never fail the export.
+     */
+    private fun durationMs(file: File): Long? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+        } catch (t: Throwable) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     /** "Artist - Title", stripped of characters a filesystem refuses. */
