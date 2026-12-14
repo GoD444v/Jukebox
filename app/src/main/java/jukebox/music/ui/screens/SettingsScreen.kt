@@ -3330,12 +3330,10 @@ private fun AudioDownloadsSection(pal: VoxPalette) {
     val wifiQuality by AppSettings.audioQualityWifi.state.collectAsState()
     val cellQuality by AppSettings.audioQualityCellular.state.collectAsState()
     val downloadQuality by AppSettings.downloadQuality.state.collectAsState()
-    val wifiOnly by DownloadPrefs.wifiOnly.collectAsState(initial = false)
     val parallel by AppSettings.downloadLimit.state.collectAsState()
     val autoLiked by AppSettings.autoDownloadLiked.state.collectAsState()
     val autoFrequent by AppSettings.autoDownloadFrequent.state.collectAsState()
     val autoLimit by AppSettings.autoDownloadLimit.state.collectAsState()
-    val scope = rememberCoroutineScope()
     val qualityOptions = AudioQualityOption.entries.map { it.label }
 
     SettingsHeader(title = "Music quality", pal = pal)
@@ -3391,17 +3389,6 @@ private fun AudioDownloadsSection(pal: VoxPalette) {
     Spacer(modifier = Modifier.height(10.dp))
 
     SettingsGroup(pal = pal) {
-        SwitchRow(
-            pal = pal,
-            icon = Icons.Filled.Waves,
-            title = "Download on Wi-Fi only",
-            subtitle = "Never spend mobile data on downloads",
-            checked = wifiOnly
-        ) { enabled ->
-            scope.launch { DownloadPrefs.setWifiOnly(enabled) }
-            JukeboxDownloads.setWifiOnly(enabled)
-        }
-        GroupDivider()
         ChoiceRow(
             pal = pal,
             icon = Icons.Filled.QueueMusic,
