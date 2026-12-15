@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -378,14 +381,71 @@ fun JukeboxTheme(
     // labels to monospace (Echo's nothingTypography). Body text keeps the
     // system sans: dot matrix at body sizes stops being readable.
     val typography = if (palette.isNothing) {
+        // Full styles at Echo's Nothing sizes (its nothingTypography): dot
+        // matrix for display/headlines, system sans for title/body (Echo ships
+        // Inter; Jukebox keeps the platform sans), monospace tabular labels.
+        val dot = DotMatrixFontFamily
         Typography(
-            displayLarge = TextStyle(fontFamily = DotMatrixFontFamily),
-            headlineLarge = TextStyle(fontFamily = DotMatrixFontFamily),
-            headlineMedium = TextStyle(fontFamily = DotMatrixFontFamily),
-            titleLarge = TextStyle(fontFamily = DotMatrixFontFamily),
-            labelLarge = TextStyle(fontFamily = FontFamily.Monospace),
-            labelMedium = TextStyle(fontFamily = FontFamily.Monospace),
-            labelSmall = TextStyle(fontFamily = FontFamily.Monospace)
+            displayLarge = TextStyle(
+                fontFamily = dot, fontWeight = FontWeight.Normal,
+                fontSize = 44.sp, lineHeight = 50.sp, letterSpacing = 0.06.em
+            ),
+            displayMedium = TextStyle(
+                fontFamily = dot, fontWeight = FontWeight.Normal,
+                fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = 0.07.em
+            ),
+            displaySmall = TextStyle(
+                fontFamily = dot, fontWeight = FontWeight.Normal,
+                fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = 0.08.em
+            ),
+            headlineLarge = TextStyle(
+                fontFamily = dot, fontWeight = FontWeight.Normal,
+                fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = 0.07.em
+            ),
+            headlineMedium = TextStyle(
+                fontFamily = dot, fontWeight = FontWeight.Normal,
+                fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = 0.07.em
+            ),
+            headlineSmall = TextStyle(
+                fontFamily = dot, fontWeight = FontWeight.Normal,
+                fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = 0.06.em
+            ),
+            titleLarge = TextStyle(
+                fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
+                fontSize = 20.sp, lineHeight = 26.sp
+            ),
+            titleMedium = TextStyle(
+                fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp, lineHeight = 22.sp
+            ),
+            titleSmall = TextStyle(
+                fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium,
+                fontSize = 14.sp, lineHeight = 19.sp
+            ),
+            bodyLarge = TextStyle(
+                fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal,
+                fontSize = 16.sp, lineHeight = 22.sp
+            ),
+            bodyMedium = TextStyle(
+                fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal,
+                fontSize = 14.sp, lineHeight = 20.sp
+            ),
+            bodySmall = TextStyle(
+                fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal,
+                fontSize = 12.sp, lineHeight = 16.sp
+            ),
+            labelLarge = TextStyle(
+                fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp, lineHeight = 18.sp
+            ),
+            labelMedium = TextStyle(
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium,
+                fontSize = 12.sp, lineHeight = 16.sp, fontFeatureSettings = "tnum"
+            ),
+            labelSmall = TextStyle(
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium,
+                fontSize = 10.sp, lineHeight = 14.sp, fontFeatureSettings = "tnum"
+            )
         )
     } else {
         Typography()
