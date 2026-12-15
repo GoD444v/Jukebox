@@ -2,6 +2,19 @@
 
 import android.content.Context
 
+/**
+ * Which full player the lyrics open in.
+ *
+ * JUKEBOX is the original page: lyrics take the artwork slot (chunky card in
+ * the classic layout, plain in Apple-Inspired) over the chosen backdrop.
+ * ECHO is Echo's page: thumbnail-colour gradient behind the whole player,
+ * large bold fading lines — with every player control unchanged.
+ */
+enum class LyricsPageStyle {
+    JUKEBOX,
+    ECHO
+}
+
 /** Word-highlight renderer for synced lyrics. */
 enum class LyricHighlight {
     NONE,
@@ -23,6 +36,8 @@ object LyricsStyleStore {
     private const val KEY_COLOR = "lyrics_word_color"
     private const val KEY_TRANSLATION = "lyrics_translation"
     private const val KEY_ROMANIZE = "lyrics_romanize"
+    private const val KEY_PAGE = "lyrics_page_style"
+    private const val KEY_AUTOHIDE = "lyrics_auto_hide_controls"
 
     fun getMode(context: Context): LyricHighlight = try {
         val stored = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -81,5 +96,49 @@ object LyricsStyleStore {
     fun setRomanize(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ROMANIZE, on).apply()
+    }
+
+    /**
+     * The page-mode default before the user ever picks one: follows the
+     * onboarding-era player choice — Modern (Apple-Inspired on) gets the Echo
+     * page, Jukebox gets the Jukebox page. Pure so the mapping is testable
+     * without a Context.
+     */
+    internal fun defaultPageStyle(appleInspired: Boolean): LyricsPageStyle =
+        if (appleInspired) LyricsPageStyle.ECHO else LyricsPageStyle.JUKEBOX
+
+    /**
+     * Explicit page pick, or the onboarding-derived default. An explicit pick
+     * always wins — changing the player design later does not drag the lyrics
+     * page along with it.
+     */
+    fun getPageStyle(context: Context): LyricsPageStyle {
+        val stored = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_PAGE, null)
+        if (stored != null) {
+            return runCatching { LyricsPageStyle.valueOf(stored) }
+                .getOrDefault(LyricsPageStyle.ECHO)
+        }
+        return defaultPageStyle(
+            jukebox.music.data.PlayerAppearancePrefs.appleMusicInspired
+        )
+    }
+
+    fun setPageStyle(context: Context, style: LyricsPageStyle) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_PAGE, style.name).apply()
+    }
+
+    /**
+     * Fade the player controls away a few seconds after opening lyrics (tap
+     * brings them back). On by default, in both page modes.
+     */
+    fun getAutoHide(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTOHIDE, true)
+
+    fun setAutoHide(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUTOHIDE, on).apply()
     }
 }

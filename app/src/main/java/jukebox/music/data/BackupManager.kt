@@ -58,7 +58,9 @@ object BackupManager {
         val hideVolumeSlider: Boolean = false,
         val appleMusicInspired: Boolean = true,
         val swipeToChangeSong: Boolean = true,
-        val playerNothingStyle: Boolean = false
+        val playerNothingStyle: Boolean = false,
+        val lyricsPageStyle: String = "ECHO",
+        val lyricsAutoHide: Boolean = true
     )
 
     data class Backup(
@@ -109,6 +111,8 @@ object BackupManager {
                 put("appleMusicInspired", JsonPrimitive(settings.appleMusicInspired))
                 put("swipeToChangeSong", JsonPrimitive(settings.swipeToChangeSong))
                 put("playerNothingStyle", JsonPrimitive(settings.playerNothingStyle))
+                put("lyricsPageStyle", JsonPrimitive(settings.lyricsPageStyle))
+                put("lyricsAutoHide", JsonPrimitive(settings.lyricsAutoHide))
             })
         }.toString()
 
@@ -158,7 +162,10 @@ object BackupManager {
                 swipeToChangeSong =
                     s["swipeToChangeSong"]?.jsonPrimitive?.booleanOrNull ?: true,
                 playerNothingStyle =
-                    s["playerNothingStyle"]?.jsonPrimitive?.booleanOrNull ?: false
+                    s["playerNothingStyle"]?.jsonPrimitive?.booleanOrNull ?: false,
+                lyricsPageStyle = str("lyricsPageStyle").ifBlank { "ECHO" },
+                lyricsAutoHide =
+                    s["lyricsAutoHide"]?.jsonPrimitive?.booleanOrNull ?: true
             )
         )
     } catch (_: Exception) {

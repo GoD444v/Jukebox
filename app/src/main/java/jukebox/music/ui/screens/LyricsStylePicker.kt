@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jukebox.music.data.models.LyricHighlight
+import jukebox.music.data.models.LyricsPageStyle
 import jukebox.music.data.models.LyricsStyleStore
 import jukebox.music.data.lyrics.LyricsProviderRegistry
 import jukebox.music.ui.theme.BorderBlack
@@ -101,6 +102,8 @@ fun LyricsStyleSection() {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(LyricsStyleStore.getMode(context)) }
     var customColor by remember { mutableStateOf(LyricsStyleStore.getCustomColor(context)) }
+    var pageStyle by remember { mutableStateOf(LyricsStyleStore.getPageStyle(context)) }
+    var autoHide by remember { mutableStateOf(LyricsStyleStore.getAutoHide(context)) }
     val cardShape = RoundedCornerShape(16.dp)
     val rowShape = RoundedCornerShape(12.dp)
     val wordColor = customColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
@@ -159,6 +162,51 @@ fun LyricsStyleSection() {
                 modifier = Modifier.fillMaxWidth().padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Which player the lyrics open in. The player itself (layout,
+                // buttons) never changes — only the lyrics area and its backdrop.
+                Text("Lyrics page", fontWeight = FontWeight.Black, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                listOf(
+                    LyricsPageStyle.JUKEBOX to "Jukebox",
+                    LyricsPageStyle.ECHO to "Echo"
+                ).forEach { (value, label) ->
+                    val selected = pageStyle == value
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape)
+                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                            .border(3.dp, BorderBlack, rowShape)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    LyricsStyleStore.setPageStyle(context, value)
+                                    pageStyle = value
+                                }
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(18.dp).clip(CircleShape)
+                                .background(if (selected) MaterialTheme.colorScheme.onPrimary else Color.Transparent)
+                                .border(3.dp, if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(label, fontWeight = FontWeight.Black, fontSize = 14.sp,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                if (value == LyricsPageStyle.ECHO) "Thumbnail gradient · large fading lines"
+                                else "Chunky card · centred lines",
+                                fontSize = 11.sp,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+                }
+                Text("Highlight style", fontWeight = FontWeight.Black, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                 ModeLabels.forEach { (value, label) ->
                     val selected = mode == value
                     Row(
@@ -245,6 +293,32 @@ fun LyricsStyleSection() {
                             }
                         }
                     }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(BorderBlack))
+                // Auto-hide applies while lyrics are on, in both page modes:
+                // controls fade out after a few seconds, tap/drag brings them back.
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-hide controls", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("While lyrics are on · tap to bring them back", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = autoHide,
+                        onCheckedChange = { on ->
+                            LyricsStyleStore.setAutoHide(context, on)
+                            autoHide = on
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        )
+                    )
                 }
             }
         }

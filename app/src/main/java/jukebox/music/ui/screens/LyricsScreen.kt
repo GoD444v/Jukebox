@@ -477,14 +477,45 @@ private fun ActiveLine(
     echoStyle: Boolean = false,
     ink: Color = Color.White
 ) {
-    // Echo look: one plain, large, full-bright line. No word fill, no accent —
-    // the fade on the lines around it carries the motion.
+    // Echo page: same layout/fade as plain Echo, but the active line still
+    // takes the selected highlight style — Echo's own lyrics renderer applies
+    // its animation style to the current line over plain fading neighbours,
+    // it does not flatten every style to one look. Accent hues become the
+    // Echo ink (white over the gradient, Nothing ink on the flat canvas).
     if (echoStyle) {
+        if (line.words.isEmpty() || style == LyricHighlight.NONE) {
+            Text(
+                line.text,
+                fontWeight = FontWeight.Bold,
+                fontSize = 30.sp,
+                lineHeight = 40.sp,
+                textAlign = TextAlign.Start,
+                color = ink,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSeek() }
+                    .padding(horizontal = 2.dp, vertical = 6.dp)
+            )
+            return
+        }
+        val echoPositionMs = vm.lyricsPositionMs
+        val echoText = when (style) {
+            LyricHighlight.NONE -> karaokeLine(line, echoPositionMs, ink, ink)
+            LyricHighlight.KARAOKE -> karaokeLine(line, echoPositionMs, ink, ink)
+            LyricHighlight.APPLE -> appleLine(line, echoPositionMs, ink, ink)
+            LyricHighlight.APPLE_V2 -> appleV2Line(line, echoPositionMs, ink, ink)
+            LyricHighlight.FADE -> fadeLine(line, echoPositionMs, ink, ink)
+            LyricHighlight.GLOW -> glowLine(line, echoPositionMs, ink, ink)
+            LyricHighlight.SLIDE -> slideLine(line, echoPositionMs, ink, ink)
+            LyricHighlight.VIVI -> viviLine(line, echoPositionMs, ink, ink)
+            LyricHighlight.LYRICS_V2 -> lyricsV2Line(line, echoPositionMs, ink, ink)
+            LyricHighlight.METRO_LYRICS -> metroLine(line, echoPositionMs, ink, ink)
+        }
         Text(
-            line.text,
+            text = echoText,
             fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
-            lineHeight = 40.sp,
+            fontSize = 28.sp,
+            lineHeight = 38.sp,
             textAlign = TextAlign.Start,
             color = ink,
             modifier = Modifier

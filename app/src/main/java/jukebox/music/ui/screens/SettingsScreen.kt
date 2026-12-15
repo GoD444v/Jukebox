@@ -3114,6 +3114,13 @@ private fun BackupUpdateSection(
                 swipeToChangeSong = s.swipeToChangeSong,
                 nothingStyle = s.playerNothingStyle
             )
+            jukebox.music.data.models.LyricsStyleStore.setPageStyle(
+                context,
+                runCatching {
+                    jukebox.music.data.models.LyricsPageStyle.valueOf(s.lyricsPageStyle)
+                }.getOrDefault(jukebox.music.data.models.LyricsPageStyle.ECHO)
+            )
+            jukebox.music.data.models.LyricsStyleStore.setAutoHide(context, s.lyricsAutoHide)
             homeVm.loadPersonalized()
             backupScope.launch(Dispatchers.Main) {
                 Toast.makeText(
@@ -3210,7 +3217,11 @@ private fun BackupUpdateSection(
                                         hideVolumeSlider = PlayerAppearancePrefs.hideVolumeSlider,
                                         appleMusicInspired = PlayerAppearancePrefs.appleMusicInspired,
                                         swipeToChangeSong = PlayerAppearancePrefs.swipeToChangeSong,
-                                        playerNothingStyle = PlayerAppearancePrefs.nothingStyle
+                                        playerNothingStyle = PlayerAppearancePrefs.nothingStyle,
+                                        lyricsPageStyle = jukebox.music.data.models.LyricsStyleStore
+                                            .getPageStyle(context).name,
+                                        lyricsAutoHide = jukebox.music.data.models.LyricsStyleStore
+                                            .getAutoHide(context)
                                     )
                                 )
                                 exportLauncher.launch("jukebox-backup.json")
