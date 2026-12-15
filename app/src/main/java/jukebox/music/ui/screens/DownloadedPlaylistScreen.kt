@@ -89,9 +89,12 @@ import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.MintTeal
 import jukebox.music.ui.theme.SunnyYellow
 import jukebox.music.ui.theme.TextGrey
+import androidx.lifecycle.viewmodel.compose.viewModel
+import jukebox.music.viewmodel.DownloadViewModel
 import jukebox.music.viewmodel.PlaylistsViewModel
 import jukebox.music.viewmodel.PlaylistSortChoice
 import jukebox.music.viewmodel.PlayerViewModel
+import jukebox.music.viewmodel.activeDownloadCount
 
 /**
  * The Downloaded playlist: every completed download, in the order the user arranged.
@@ -116,7 +119,8 @@ fun DownloadedPlaylistScreen(
     playerVm: PlayerViewModel,
     onBack: () -> Unit,
     playlistId: Long? = null,
-    onListenTogether: () -> Unit = {}
+    onListenTogether: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {}
 ) {
     // Navigating in from the list passes the id; tests seed the selection directly and
     // pass nothing, so a null here must not clear an already-selected playlist.
@@ -126,6 +130,9 @@ fun DownloadedPlaylistScreen(
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // The download-queue button's badge: how many downloads are still in flight.
+    val downloadsVm: DownloadViewModel = viewModel()
+    val downloads by downloadsVm.downloads.collectAsState()
     val songs by vm.songs.collectAsState()
     val selectedId by vm.selectedPlaylistId.collectAsState()
     val playlists by vm.playlists.collectAsState()
@@ -213,7 +220,9 @@ fun DownloadedPlaylistScreen(
             playerVm.playFromHere(song, if (idx == -1) emptyList() else items.drop(idx + 1), playlistScope)
         },
         onShowInfo = { song -> infoFor = song },
-        onBack = onBack
+        onBack = onBack,
+        onOpenDownloads = onOpenDownloads,
+        activeDownloads = activeDownloadCount(downloads)
     )
 
     // The search-and-pick sheet for adding songs to this playlist. It stays open as you
@@ -399,7 +408,11 @@ private fun DownloadedPlaylistContent(
     onMove: (Int, Int) -> Unit,
     onPlaySong: (SearchResult) -> Unit,
     onShowInfo: (SearchResult) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    // The download-queue button moved here from the Playlists banner: it belongs
+    // next to the downloaded list it manages, with the in-flight count as badge.
+    onOpenDownloads: () -> Unit = {},
+    activeDownloads: Int = 0
 ) {
     var showRename by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
@@ -441,6 +454,13 @@ private fun DownloadedPlaylistContent(
             )
 
             Spacer(modifier = Modifier.weight(1f))
+            // Download queue, moved here from the Playlists banner where it read
+            // as a playlist entry. Same button, same badge, new home.
+            DownloadsIconButton(
+                activeCount = activeDownloads,
+                onClick = onOpenDownloads
+            )
+            Spacer(modifier = Modifier.width(10.dp))
             // 3-dots overflow menu, in the top right corner of the header, opposite
             // the Back button. It belongs to the screen rather than to the title, so
             // it sits above everything instead of interrupting the name and the cover.

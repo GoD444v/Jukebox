@@ -1146,7 +1146,7 @@ fun addToQueue(item: SearchResult) {
         videoId = LOCAL_PREFIX + song.filePath,
         title = song.title,
         artist = song.artist,
-        // Same repair as LocalMusicRepository: an old row can still say
+        // Same repair as LocalArtExtractor: an old row can still say
         // albumart/0, and the player draws from the queue item, not the row.
         thumbnailUrl = song.thumbnailUri.takeIf {
             it.isNotBlank() && !it.endsWith("/albumart/0")

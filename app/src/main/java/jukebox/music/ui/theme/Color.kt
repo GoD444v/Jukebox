@@ -17,6 +17,10 @@ val NeonPink = Color(0xFFFF0080)
 val SunnyYellow = Color(0xFFFFDE00)
 val MintTeal = Color(0xFF00FFFF)
 
+// Nothing accent (Echo's Nothing theme): the single red the whole system is
+// built around — everything else is black, white and greys.
+val NothingRed = Color(0xFFD71921)
+
 // Borders and text
 val BorderBlack = Color(0xFF000000)
 val TextBlack = Color(0xFF111111)

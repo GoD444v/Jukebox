@@ -459,7 +459,6 @@ class MainActivity : ComponentActivity() {
                                         // Downloads is reached from the Playlists
                                         // card, not the nav bar — the route stays.
                                         "playlists" -> PlaylistsScreen(
-                                            onOpenDownloads = { screen = "downloads" },
                                             onOpenLocal = { screen = "local" },
                                             // AlbumDetailScreen already renders any
                                             // browse page by id, so liked songs reuse
@@ -488,7 +487,8 @@ class MainActivity : ComponentActivity() {
                                             playerVm = vm,
                                             onBack = { playlistId = null; screen = "playlists" },
                                             playlistId = playlistId,
-                                            onListenTogether = { screen = "listen_together" }
+                                            onListenTogether = { screen = "listen_together" },
+                                            onOpenDownloads = { screen = "downloads" }
                                         )
                                         "downloads" -> DownloadQueueScreen(
                                             onBack = { screen = "playlists" },

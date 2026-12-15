@@ -19,6 +19,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,6 +62,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Autorenew
@@ -141,16 +144,20 @@ import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.ui.components.ChunkyAction
 import jukebox.music.ui.components.ChunkyPlayButton
 import jukebox.music.ui.components.ChunkyWindow
+import jukebox.music.ui.components.JukeboxSwitch
 import jukebox.music.ui.components.MiniPlayerStylePreview
+import jukebox.music.ui.components.NothingDottedDivider
 import jukebox.music.ui.components.PlayerBackdrop
 import jukebox.music.ui.components.playerButtonColors
 import jukebox.music.ui.theme.BorderBlack
+import jukebox.music.ui.theme.DotMatrixFontFamily
 import jukebox.music.ui.theme.JukeboxTheme
 import jukebox.music.ui.theme.OnboardingStore
 import jukebox.music.ui.theme.ThemeStore
 import jukebox.music.ui.theme.VoxCustom
 import jukebox.music.ui.theme.VoxPalette
 import jukebox.music.ui.theme.VoxPalettes
+import jukebox.music.ui.theme.isNothing
 import jukebox.music.ui.theme.paletteById
 import jukebox.music.ui.theme.toPalette
 import jukebox.music.viewmodel.HomeViewModel
@@ -184,18 +191,21 @@ fun SettingsScreen(
     }
 
     // The page is taller than the viewport (CLEAR CACHE sat below the fold, so the tap
-    // never landed and its window never opened), hence the verticalScroll.
+    // never landed and its window never opened), hence the verticalScroll — but it now
+    // lives INSIDE AnimatedContent, one per page. When the hub and every sub-screen
+    // shared a single ScrollState, opening a section started already scrolled to
+    // wherever the hub was (its top cut off), and Back returned to that same offset.
+    // rememberSaveable keyed by section gives each page its own position: sub-screens
+    // open at the top, and the hub is restored exactly where it was left.
     // Order matters: .background() stays OUTSIDE the scroll so it still paints the full
     // screen when the content is shorter than the viewport, and .padding() stays inside
     // it so the 16dp gutter scrolls away with the content. fillMaxSize() before
     // verticalScroll is what gives the scroll node its finite height — measure the scroll
     // node with an infinite maxHeight and it throws outright.
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(pal.bg)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
     ) {
         // Push/pop animation: opening a screen slides it in from the right, back
         // slides it out to the right (standard Android navigation feel).
@@ -223,6 +233,16 @@ fun SettingsScreen(
             },
             label = "settings-nav"
         ) { section ->
+          val scrollState = rememberSaveable(
+              section ?: "settings_hub",
+              saver = ScrollState.Saver
+          ) { ScrollState(0) }
+          Column(
+              modifier = Modifier
+                  .fillMaxSize()
+                  .verticalScroll(scrollState)
+                  .padding(16.dp)
+          ) {
             val popBack: () -> Unit = { forward = false; stack = stack.dropLast(1) }
             if (section == null) {
                 Column {
@@ -256,6 +276,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     when (section) {
                         "appearance" -> AppearanceSection(pal) { forward = true; stack = stack + it }
+                        "player_style" -> PlayerStyleSection(pal)
                         "account" -> if (auth != null) AccountSection(pal, auth, onSignIn)
                         "navigation" -> NavigationSection(pal, onCustomizeTabs)
                         "playback_home" -> PlaybackHomeSection(pal, playerVm, homeVm, playlistsVm)
@@ -270,6 +291,7 @@ fun SettingsScreen(
                     }
                 }
             }
+          }
         }
     }
 }
@@ -587,6 +609,7 @@ private fun BackRow(pal: VoxPalette, title: String, onBack: () -> Unit) {
 /** Sub-screen title for a hub category id. */
 private fun sectionTitle(section: String?): String = when (section) {
     "appearance" -> "Appearance"
+    "player_style" -> "Player style"
     "account" -> "Your account"
     "navigation" -> "Navigation"
     "playback_home" -> "Playback"
@@ -621,7 +644,7 @@ private data class SettingDestination(
 
 private val settingDestinations = listOf(
     SettingDestination("Theme & colours", "Palette, dark mode, AMOLED", "appearance", Icons.Filled.Palette, "theme palette colour color dark amoled custom background"),
-    SettingDestination("Player style", "Background, slider, buttons", "appearance", Icons.Filled.Brush, "player background slider buttons apple liquid glass layout"),
+    SettingDestination("Player style", "Background, slider, buttons, mini player", "player_style", Icons.Filled.PlayArrow, "player background slider buttons mini apple liquid glass layout"),
     SettingDestination("App icon", "Change the launcher icon", "appearance", Icons.Filled.Star, "icon launcher logo"),
     SettingDestination("Appearance", "Everything visual", "appearance", Icons.Filled.Palette, "appearance themes look"),
     SettingDestination("Navigation tabs", "Reorder or hide bottom tabs", "navigation", Icons.Filled.QueueMusic, "tabs navigation reorder hide bottom bar"),
@@ -1020,10 +1043,21 @@ private fun AppearanceSection(pal: VoxPalette, onOpen: (String) -> Unit) {
 
     Spacer(modifier = Modifier.height(22.dp))
 
-    // Echo keeps its player controls inside Appearance under a PLAYER header,
-    // instead of a separate top-level Settings page. The whole block is inline
-    // so this screen remains a single visual surface.
-    PlayerAppearanceBlock(pal)
+    // Player style is its own sub-screen now (Echo's Appearance -> Player
+    // page): live preview on top, picker windows for background, buttons,
+    // slider and mini player. The row answers "what is it set to?" at a glance.
+    SettingsGroup(pal = pal) {
+        HubRow(
+            pal = pal,
+            icon = Icons.Filled.PlayArrow,
+            title = "Player style",
+            subtitle = "${PlayerAppearancePrefs.backgroundStyle.label} · " +
+                "${PlayerAppearancePrefs.buttonStyle.label} · " +
+                "${PlayerAppearancePrefs.sliderStyle.label} · " +
+                "Mini ${PlayerAppearancePrefs.miniPlayerStyle.label}",
+            onClick = { onOpen("player_style") }
+        )
+    }
 
     Spacer(modifier = Modifier.height(22.dp))
 
@@ -1254,17 +1288,20 @@ private fun AppearanceSection(pal: VoxPalette, onOpen: (String) -> Unit) {
 }
 
 /**
- * Echo-style PLAYER section. The layout stays recognisably Jukebox: chunky
- * borders, offset shadows and palette-coloured plates. These options change the
- * backdrop, the square transport stamp, the seek track and the mini player.
+ * The Player sub-screen (Echo's Appearance -> Player page): a live preview on
+ * top, the player toggles, then one row per style surface. Tapping a row opens
+ * a picker window with a preview card for every option, and selecting applies
+ * immediately so the preview behind the window updates. The layout stays
+ * recognisably Jukebox: chunky borders, offset shadows, palette plates.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlayerAppearanceBlock(pal: VoxPalette) {
+private fun PlayerStyleSection(pal: VoxPalette) {
     val context = LocalContext.current
     val appleInspired = PlayerAppearancePrefs.appleMusicInspired
     val background = PlayerAppearancePrefs.backgroundStyle
     val miniStyle = PlayerAppearancePrefs.miniPlayerStyle
+    // Which picker window is open: "background", "buttons", "slider" or "mini".
+    var picker by remember { mutableStateOf<String?>(null) }
 
     SettingsHeader(title = "Player", pal = pal)
     Spacer(modifier = Modifier.height(6.dp))
@@ -1317,38 +1354,29 @@ private fun PlayerAppearanceBlock(pal: VoxPalette) {
     Spacer(modifier = Modifier.height(16.dp))
 
     SettingsGroup(pal = pal) {
-        PlayerChoiceBlock(
+        PlayerPickerRow(
+            pal = pal,
+            icon = Icons.Filled.Brush,
             title = "Player background style",
-            subtitle = "Seven paints, all built from the active palette.",
-            options = PlayerBackgroundStyle.entries,
-            selected = background,
-            pal = pal,
-            label = { it.label }
-        ) {
-            PlayerAppearancePrefs.setBackgroundStyle(context, it)
-        }
+            subtitle = "Backdrop paint behind the artwork",
+            value = background.label
+        ) { picker = "background" }
         GroupDivider()
-        PlayerChoiceBlock(
+        PlayerPickerRow(
+            pal = pal,
+            icon = Icons.Filled.PlayArrow,
             title = "Player button colors",
-            subtitle = "Default keeps the palette's cyan. Primary and Tertiary use its pink and yellow.",
-            options = PlayerButtonStyle.entries,
-            selected = PlayerAppearancePrefs.buttonStyle,
-            pal = pal,
-            label = { it.label }
-        ) {
-            PlayerAppearancePrefs.setButtonStyle(context, it)
-        }
+            subtitle = "Default cyan, Primary pink, Tertiary yellow",
+            value = PlayerAppearancePrefs.buttonStyle.label
+        ) { picker = "buttons" }
         GroupDivider()
-        PlayerChoiceBlock(
-            title = "Player slider style",
-            subtitle = "Bar, Wavy, Squiggly or Slim — the seek range stays the same.",
-            options = PlayerSliderStyle.entries,
-            selected = PlayerAppearancePrefs.sliderStyle,
+        PlayerPickerRow(
             pal = pal,
-            label = { it.label }
-        ) {
-            PlayerAppearancePrefs.setSliderStyle(context, it)
-        }
+            icon = Icons.Filled.MusicNote,
+            title = "Player slider style",
+            subtitle = "Bar, Wavy, Squiggly or Slim seek track",
+            value = PlayerAppearancePrefs.sliderStyle.label
+        ) { picker = "slider" }
     }
 
     Spacer(modifier = Modifier.height(22.dp))
@@ -1370,39 +1398,13 @@ private fun PlayerAppearanceBlock(pal: VoxPalette) {
             MiniPlayerStylePreview(miniStyle)
         }
         GroupDivider()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Text(
-                "Mini-player background",
-                fontWeight = FontWeight.Black,
-                fontSize = 15.sp,
-                color = pal.onSurface
-            )
-            Text(
-                "Default follows the theme surface. The other four reuse the player paints.",
-                fontSize = 11.sp,
-                color = pal.onSurface
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                modifier = Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MiniPlayerStyle.entries.forEach { option ->
-                    PlayerChoiceChip(
-                        label = option.label,
-                        selected = miniStyle == option,
-                        pal = pal
-                    ) {
-                        PlayerAppearancePrefs.setMiniPlayerStyle(context, option)
-                    }
-                }
-            }
-        }
+        PlayerPickerRow(
+            pal = pal,
+            icon = Icons.Filled.MusicNote,
+            title = "Mini-player background",
+            subtitle = "Default follows the theme surface",
+            value = miniStyle.label
+        ) { picker = "mini" }
     }
 
     Spacer(modifier = Modifier.height(10.dp))
@@ -1411,49 +1413,350 @@ private fun PlayerAppearanceBlock(pal: VoxPalette) {
         fontSize = 11.sp,
         color = pal.onSurface
     )
+
+    // Picker windows. Selecting applies at once and closes, so the live
+    // previews above/behind show the new style immediately (Echo's modals).
+    when (picker) {
+        "background" -> PlayerStyleDialog("Player background style", { picker = null }) {
+            PlayerBackgroundStyle.entries.forEach { option ->
+                StyleOptionCard(
+                    label = option.label,
+                    selected = background == option,
+                    pal = pal,
+                    onClick = {
+                        PlayerAppearancePrefs.setBackgroundStyle(context, option)
+                        picker = null
+                    }
+                ) {
+                    BackgroundStylePreview(option, pal)
+                }
+            }
+        }
+        "buttons" -> PlayerStyleDialog("Player button colors", { picker = null }) {
+            PlayerButtonStyle.entries.forEach { option ->
+                StyleOptionCard(
+                    label = option.label,
+                    selected = PlayerAppearancePrefs.buttonStyle == option,
+                    pal = pal,
+                    onClick = {
+                        PlayerAppearancePrefs.setButtonStyle(context, option)
+                        picker = null
+                    }
+                ) {
+                    ButtonStylePreview(option)
+                }
+            }
+        }
+        "slider" -> PlayerStyleDialog("Player slider style", { picker = null }) {
+            PlayerSliderStyle.entries.forEach { option ->
+                StyleOptionCard(
+                    label = option.label,
+                    selected = PlayerAppearancePrefs.sliderStyle == option,
+                    pal = pal,
+                    onClick = {
+                        PlayerAppearancePrefs.setSliderStyle(context, option)
+                        picker = null
+                    }
+                ) {
+                    SliderStylePreview(option)
+                }
+            }
+        }
+        "mini" -> PlayerStyleDialog("Mini-player background", { picker = null }) {
+            MiniPlayerStyle.entries.forEach { option ->
+                StyleOptionCard(
+                    label = option.label,
+                    selected = miniStyle == option,
+                    pal = pal,
+                    onClick = {
+                        PlayerAppearancePrefs.setMiniPlayerStyle(context, option)
+                        picker = null
+                    }
+                ) {
+                    MiniPlayerStylePreview(option)
+                }
+            }
+        }
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * One style row on the Player page: what it controls, what it is set to, and a
+ * chevron into its picker window. Echo's Appearance rows in miniature.
+ */
 @Composable
-private fun <T> PlayerChoiceBlock(
+private fun PlayerPickerRow(
+    pal: VoxPalette,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
-    options: List<T>,
-    selected: T,
-    pal: VoxPalette,
-    label: (T) -> String,
-    onSelect: (T) -> Unit
+    value: String,
+    onClick: () -> Unit
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = pal.onSurface,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                color = pal.onSurface
+            )
+            Text(
+                subtitle,
+                fontSize = 11.sp,
+                color = pal.onSurface
+            )
+        }
         Text(
-            title,
+            value,
             fontWeight = FontWeight.Black,
-            fontSize = 15.sp,
-            color = pal.onSurface
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.primary
         )
-        Text(
-            subtitle,
-            fontSize = 11.sp,
-            color = pal.onSurface
+        Spacer(modifier = Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = pal.onSurface,
+            modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        FlowRow(
-            modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            options.forEach { option ->
-                PlayerChoiceChip(
-                    label = label(option),
-                    selected = selected == option,
-                    pal = pal
-                ) {
-                    onSelect(option)
+    }
+}
+
+/** Chunky picker window for one player-style surface (Echo's style modals). */
+@Composable
+private fun PlayerStyleDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ChunkyWindow(title = title, onDismissRequest = onDismiss, scrollContent = true) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content
+        )
+    }
+}
+
+/**
+ * One selectable style inside a picker window: a live preview of that style
+ * over its label, with a check on the active one. The preview is the point —
+ * Echo's modals are grids of mock players for the same reason.
+ */
+@Composable
+private fun StyleOptionCard(
+    label: String,
+    selected: Boolean,
+    pal: VoxPalette,
+    onClick: () -> Unit,
+    preview: @Composable () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(pal.surface)
+            .border(
+                if (selected) 3.dp else 2.dp,
+                if (selected) MaterialTheme.colorScheme.primary else BorderBlack,
+                shape
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            preview()
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 13.sp,
+                    color = pal.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Selected",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
+            }
+        }
+    }
+}
+
+/** What each backdrop paint does to the area behind the artwork, at card size. */
+@Composable
+private fun BackgroundStylePreview(style: PlayerBackgroundStyle, pal: VoxPalette) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(76.dp)
+            .clip(shape)
+            .border(2.dp, BorderBlack, shape)
+    ) {
+        when (style) {
+            PlayerBackgroundStyle.DEFAULT -> Box(
+                Modifier.fillMaxSize().background(pal.surface)
+            )
+            PlayerBackgroundStyle.APPLE_MUSIC -> {
+                Box(
+                    Modifier.fillMaxSize().background(pal.bg)
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.62f)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(pal.pink, pal.cyan)
+                            )
+                        )
+                )
+            }
+            PlayerBackgroundStyle.LIQUID_GLASS -> Box(
+                Modifier.fillMaxSize().background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(
+                            pal.cyan.copy(alpha = 0.55f),
+                            pal.pink.copy(alpha = 0.45f),
+                            pal.surface
+                        )
+                    )
+                )
+            )
+        }
+        // The cover card every paint sits behind, so the differences read at a glance.
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 12.dp)
+                .size(44.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.secondary)
+                .border(2.dp, BorderBlack, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "J",
+                fontWeight = FontWeight.Black,
+                fontSize = 16.sp,
+                color = MaterialTheme.colorScheme.onSecondary
+            )
+        }
+    }
+}
+
+/** Transport row painted in one button-colour style. */
+@Composable
+private fun ButtonStylePreview(style: PlayerButtonStyle) {
+    val scheme = MaterialTheme.colorScheme
+    val (fill, ink) = when (style) {
+        PlayerButtonStyle.DEFAULT -> scheme.secondary to scheme.onSecondary
+        PlayerButtonStyle.PRIMARY -> scheme.primary to scheme.onPrimary
+        PlayerButtonStyle.TERTIARY -> scheme.tertiary to scheme.onTertiary
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            Icons.Filled.SkipPrevious,
+            contentDescription = null,
+            tint = scheme.onSurface,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(modifier = Modifier.width(18.dp))
+        ChunkyPlayButton(
+            playing = true,
+            onClick = {},
+            size = 48.dp,
+            fill = fill,
+            contentColor = ink,
+            shadowOffset = 3.dp
+        )
+        Spacer(modifier = Modifier.width(18.dp))
+        Icon(
+            Icons.Filled.SkipNext,
+            contentDescription = null,
+            tint = scheme.onSurface,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+/** Seek track in one slider style, played to the same 46% mark for every option. */
+@Composable
+private fun SliderStylePreview(style: PlayerSliderStyle) {
+    val scheme = MaterialTheme.colorScheme
+    val played = scheme.primary
+    val rest = scheme.onSurface.copy(alpha = 0.22f)
+    val fraction = 0.46f
+    Canvas(modifier = Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 4.dp)) {
+        val cy = size.height / 2f
+        val thumbX = size.width * fraction
+        when (style) {
+            PlayerSliderStyle.DEFAULT, PlayerSliderStyle.SLIM -> {
+                val trackH = if (style == PlayerSliderStyle.SLIM) 3.dp.toPx() else 6.dp.toPx()
+                drawRoundRect(
+                    color = rest,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, cy - trackH / 2f),
+                    size = androidx.compose.ui.geometry.Size(size.width, trackH),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackH / 2f, trackH / 2f)
+                )
+                drawRoundRect(
+                    color = played,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, cy - trackH / 2f),
+                    size = androidx.compose.ui.geometry.Size(thumbX, trackH),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackH / 2f, trackH / 2f)
+                )
+                drawCircle(played, radius = 7.dp.toPx(), center = androidx.compose.ui.geometry.Offset(thumbX, cy))
+                drawCircle(
+                    BorderBlack,
+                    radius = 7.dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(thumbX, cy),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx())
+                )
+            }
+            PlayerSliderStyle.WAVY, PlayerSliderStyle.SQUIGGLY -> {
+                val amp = if (style == PlayerSliderStyle.WAVY) 5.dp.toPx() else 8.dp.toPx()
+                val waves = if (style == PlayerSliderStyle.WAVY) 5f else 11f
+                fun sinePath(from: Float, to: Float): androidx.compose.ui.graphics.Path =
+                    androidx.compose.ui.graphics.Path().apply {
+                        var x = from
+                        moveTo(x, cy + kotlin.math.sin(x / size.width * waves * 6.28318f) * amp)
+                        while (x < to) {
+                            x = minOf(x + 4f, to)
+                            lineTo(x, cy + kotlin.math.sin(x / size.width * waves * 6.28318f) * amp)
+                        }
+                    }
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 3.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                drawPath(sinePath(0f, size.width), rest, style = stroke)
+                drawPath(sinePath(0f, thumbX), played, style = stroke)
+                drawCircle(played, radius = 6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(thumbX, cy))
             }
         }
     }
@@ -1592,35 +1895,6 @@ private fun PlayerBackgroundPreview(pal: VoxPalette) {
 }
 
 @Composable
-private fun PlayerChoiceChip(
-    label: String,
-    selected: Boolean,
-    pal: VoxPalette,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(if (selected) MaterialTheme.colorScheme.primary else pal.surface)
-            .border(3.dp, BorderBlack, shape)
-            .selectable(
-                selected = selected,
-                role = Role.RadioButton,
-                onClick = onClick
-            )
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) {
-        Text(
-            label,
-            fontWeight = FontWeight.Black,
-            fontSize = 13.sp,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else pal.onSurface
-        )
-    }
-}
-
-@Composable
 private fun PlayerSwitchRow(
     title: String,
     subtitle: String,
@@ -1647,15 +1921,9 @@ private fun PlayerSwitchRow(
                 color = pal.onSurface
             )
         }
-        Switch(
+        JukeboxSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = pal.yellow,
-                checkedTrackColor = pal.yellow.copy(alpha = 0.5f),
-                uncheckedThumbColor = pal.onSurface,
-                uncheckedTrackColor = pal.onSurface.copy(alpha = 0.3f)
-            )
+            onCheckedChange = onCheckedChange
         )
     }
 }
@@ -2952,13 +3220,34 @@ private fun launchUrl(context: Context, url: String) {
 /** Small caps label dividing Settings into groups. */
 @Composable
 private fun SettingsHeader(title: String, pal: VoxPalette) {
-    Text(
-        title.uppercase(),
-        fontWeight = FontWeight.Black,
-        fontSize = 12.sp,
-        color = pal.yellow,
-        modifier = Modifier.padding(start = 4.dp)
-    )
+    if (pal.isNothing) {
+        // Nothing section header (Echo's NothingSectionHeader): dot-matrix
+        // title with a dotted rule running to the edge, red only on the live dot.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title.uppercase(),
+                fontFamily = DotMatrixFontFamily,
+                fontSize = 14.sp,
+                color = pal.onSurface
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            NothingDottedDivider(
+                modifier = Modifier.weight(1f),
+                color = pal.onSurface.copy(alpha = 0.35f)
+            )
+        }
+    } else {
+        Text(
+            title.uppercase(),
+            fontWeight = FontWeight.Black,
+            fontSize = 12.sp,
+            color = pal.yellow,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+    }
 }
 
 /** One tappable About row: icon + title + subtitle, same card idiom as above. */
@@ -3457,16 +3746,10 @@ private fun SwitchRow(
                 color = pal.onSurface.copy(alpha = 0.7f)
             )
         }
-        Switch(
+        JukeboxSwitch(
             checked = checked,
             onCheckedChange = { if (enabled) onCheckedChange(it) },
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = pal.yellow,
-                checkedTrackColor = pal.yellow.copy(alpha = 0.5f),
-                uncheckedThumbColor = pal.onSurface,
-                uncheckedTrackColor = pal.onSurface.copy(alpha = 0.3f)
-            )
+            enabled = enabled
         )
     }
 }

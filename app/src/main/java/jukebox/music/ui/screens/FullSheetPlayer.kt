@@ -115,7 +115,9 @@ import jukebox.music.ui.components.AddToPlaylistDialog
 import jukebox.music.ui.components.ChunkyPlayButton
 import jukebox.music.ui.components.ImmersiveMode
 import jukebox.music.ui.components.JukeboxSeekSlider
+import jukebox.music.ui.components.NothingCropMarks
 import jukebox.music.ui.components.PlayerBackdrop
+import jukebox.music.ui.components.isNothingTheme
 import jukebox.music.ui.components.SongMenuSheet
 import jukebox.music.ui.components.playerButtonColors
 import jukebox.music.ui.theme.BorderBlack
@@ -809,6 +811,10 @@ private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: Strin
             contentAlignment = Alignment.Center
         ) {
             ArtImage(artUrls(videoId, thumbnailUrl), title)
+            // Nothing hardware crop marks over the cover, under the ink frame.
+            if (isNothingTheme()) {
+                NothingCropMarks(Modifier.fillMaxSize())
+            }
             // The black frame, redrawn ON TOP. A child draws after the parent's own draw
             // modifiers, so the border above was painted over by the fillMaxSize photo and
             // by the letter tile — the art had no black edge at all. Sibling, declared last.

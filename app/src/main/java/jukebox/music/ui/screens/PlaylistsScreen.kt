@@ -89,10 +89,8 @@ import jukebox.music.ui.theme.MintTeal
 import jukebox.music.ui.theme.NeonPink
 import jukebox.music.ui.theme.SunnyYellow
 import jukebox.music.ui.theme.TextGrey
-import jukebox.music.viewmodel.DownloadViewModel
 import jukebox.music.viewmodel.PlayerViewModel
 import jukebox.music.viewmodel.PlaylistsViewModel
-import jukebox.music.viewmodel.activeDownloadCount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -114,7 +112,6 @@ private val tileAccents = listOf(NeonPink, SunnyYellow, MintTeal)
  */
 fun PlaylistsScreen(
     vm: PlaylistsViewModel = viewModel(),
-    onOpenDownloads: () -> Unit = {},
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenLocal: () -> Unit = {},
     onOpenLiked: () -> Unit = {},
@@ -122,8 +119,6 @@ fun PlaylistsScreen(
 ) {
     val playlists by vm.playlists.collectAsState()
     val pinned by vm.pinnedPlaylists.collectAsState()
-    val downloadsVm: DownloadViewModel = viewModel()
-    val downloads by downloadsVm.downloads.collectAsState()
     // Play next / Add to queue / Download all are playlist-level actions, and the player
     // owns the queue — the same Activity-scoped instance the rest of the app uses, so a
     // playlist queued from here is the queue the player sheet shows.
@@ -186,13 +181,8 @@ fun PlaylistsScreen(
             // + and import buttons opened two dialogs; a playlist starts either
             // empty or from somewhere, so one window covers both.
             NewPlaylistButton(onClick = { showAddDialog = true })
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            DownloadsIconButton(
-                activeCount = activeDownloadCount(downloads),
-                onClick = onOpenDownloads
-            )
+            // The download-queue button used to sit here; it lives on the
+            // Downloaded songs screen now, next to the list it manages.
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -1252,7 +1242,8 @@ private fun AddPlaylistWindow(
     }
 }
 /**
- * Header button into the download queue, pinned to the top-right of the banner.
+ * Header button into the download queue. It lives at the top-right of the
+ * Downloaded songs screen (next to its overflow), not on the Playlists banner.
  *
  * Built from the same primitives as [PlaylistCard] — offset shadow, 3px
  * [BorderBlack] border, 16dp corners — so it cannot drift from the VoxMusic look.

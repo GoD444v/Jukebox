@@ -5,6 +5,7 @@
 import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -13,6 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -92,8 +96,40 @@ val VoxPalettes = listOf(
         yellow = Color(0xFFFFD166), pink = Color(0xFFB56576), cyan = Color(0xFF118AB2),
         bg = Color(0xFF001A24), surface = Color(0xFF00293D),
         onBg = Color(0xFFE0E1DD), onSurface = Color(0xFFE0E1DD)
+    ),
+    // Nothing (Echo's Nothing OS theme, adapted to Jukebox slots): monochrome
+    // black/white/grey with the single Nothing Red accent — pink carries the
+    // red, yellow collapses to the ink, cyan to the secondary grey, so no
+    // component can invent a second hue. Chunky anatomy stays; only the
+    // paint turns Nothing. Dark is pure black canvas, light is off-white.
+    VoxPalette(
+        id = "nothing_dark", name = "Nothing Dark",
+        yellow = Color(0xFFFFFFFF), pink = Color(0xFFD71921), cyan = Color(0xFF8E8E93),
+        bg = Color(0xFF000000), surface = Color(0xFF111111),
+        onBg = Color(0xFFFFFFFF), onSurface = Color(0xFFFFFFFF),
+        nav = Color(0xFFD71921)
+    ),
+    VoxPalette(
+        id = "nothing_light", name = "Nothing Light",
+        yellow = Color(0xFF111111), pink = Color(0xFFD71921), cyan = Color(0xFF636366),
+        bg = Color(0xFFF4F4F4), surface = Color(0xFFFFFFFF),
+        onBg = Color(0xFF000000), onSurface = Color(0xFF000000),
+        nav = Color(0xFFD71921)
     )
 )
+
+/** True for the Nothing palettes, whose key components switch to Nothing hardware styling. */
+val VoxPalette.isNothing: Boolean
+    get() = id.startsWith("nothing")
+
+/**
+ * Echo's dot-matrix display face, used for Nothing section headers and the
+ * Nothing typography slots. Lazy because building a FontFamily touches
+ * resources that JVM unit tests cannot serve.
+ */
+val DotMatrixFontFamily: FontFamily by lazy {
+    FontFamily(Font(jukebox.music.R.font.dot_gothic_16))
+}
 
 // ---- Custom palette: the 7 colours the user picks in Settings, stored as ARGB ints ----
 data class VoxCustom(
@@ -338,8 +374,25 @@ fun JukeboxTheme(
         outlineVariant = surfaceRamp.dim,
         surfaceTint = palette.surface
     )
+    // Nothing swaps the display/heading slots to the dot-matrix face and the
+    // labels to monospace (Echo's nothingTypography). Body text keeps the
+    // system sans: dot matrix at body sizes stops being readable.
+    val typography = if (palette.isNothing) {
+        Typography(
+            displayLarge = TextStyle(fontFamily = DotMatrixFontFamily),
+            headlineLarge = TextStyle(fontFamily = DotMatrixFontFamily),
+            headlineMedium = TextStyle(fontFamily = DotMatrixFontFamily),
+            titleLarge = TextStyle(fontFamily = DotMatrixFontFamily),
+            labelLarge = TextStyle(fontFamily = FontFamily.Monospace),
+            labelMedium = TextStyle(fontFamily = FontFamily.Monospace),
+            labelSmall = TextStyle(fontFamily = FontFamily.Monospace)
+        )
+    } else {
+        Typography()
+    }
     MaterialTheme(
         colorScheme = colors,
+        typography = typography,
         content = content
     )
 }

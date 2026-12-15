@@ -52,6 +52,13 @@ fun MiniPlayer(vm: PlayerViewModel, onOpen: () -> Unit) {
         artist = vm.currentArtist.ifBlank { "Unknown artist" },
         artUrl = artUrl,
         playing = vm.isPlaying,
+        // Fraction feeds the Nothing dotted progress line; null under every
+        // other palette, where the bar stays progress-free as before.
+        progress = if (vm.durationMs > 0L) {
+            (vm.positionMs.toFloat() / vm.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            null
+        },
         style = PlayerAppearancePrefs.miniPlayerStyle,
         onOpen = onOpen,
         onPrevious = { vm.previous() },
@@ -75,6 +82,7 @@ fun MiniPlayerCard(
     artUrl: String?,
     playing: Boolean,
     style: MiniPlayerStyle,
+    progress: Float? = null,
     onOpen: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
@@ -196,6 +204,16 @@ fun MiniPlayerCard(
                         modifier = Modifier.size(22.dp)
                     )
                 }
+            }
+            // Nothing's dotted progress rides the bar's bottom edge (drawn only
+            // when a progress fraction was supplied and Nothing is active).
+            if (progress != null && !previewArtwork && isNothingTheme()) {
+                NothingMiniProgress(
+                    progress = progress,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 3.dp)
+                )
             }
             // Draw the ink frame last: PlayerBackdrop fills the node, so a border
             // declared on the parent would be painted under the artwork wash.
