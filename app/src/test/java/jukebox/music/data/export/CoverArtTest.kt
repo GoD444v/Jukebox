@@ -26,14 +26,17 @@ class CoverArtTest {
     @Test
     fun `protocol relative thumbnail becomes an https candidate`() {
         val urls = CoverArt.candidates(song("dQw4w9WgXcQ", "//lh3.googleusercontent.com/abc=w60"))
-        assertEquals("https://lh3.googleusercontent.com/abc=w60", urls.first())
+        // The stored row URL is a 60px copy; it stays as a fallback but must not
+        // win over the full-size still.
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg", urls.first())
+        assertTrue(urls.contains("https://lh3.googleusercontent.com/abc=w60"))
         assertTrue(urls.all { it.startsWith("https://") })
     }
 
     @Test
     fun `plain http thumbnail is upgraded rather than dropped`() {
         val urls = CoverArt.candidates(song("dQw4w9WgXcQ", "http://i.ytimg.com/vi/dQw4w9WgXcQ/hq.jpg"))
-        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hq.jpg", urls.first())
+        assertTrue(urls.contains("https://i.ytimg.com/vi/dQw4w9WgXcQ/hq.jpg"))
     }
 
     @Test
@@ -50,9 +53,10 @@ class CoverArtTest {
     }
 
     @Test
-    fun `the stored url is tried before the derived ones`() {
+    fun `the sharpest derived url is tried before the stored one`() {
         val urls = CoverArt.candidates(song("dQw4w9WgXcQ", "https://lh3.googleusercontent.com/x=w544"))
-        assertEquals("https://lh3.googleusercontent.com/x=w544", urls.first())
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg", urls.first())
+        assertEquals("https://lh3.googleusercontent.com/x=w544", urls.last())
         assertEquals(4, urls.size)
         // No duplicate when the stored URL is already one of the derived sizes.
         val dupes = CoverArt.candidates(

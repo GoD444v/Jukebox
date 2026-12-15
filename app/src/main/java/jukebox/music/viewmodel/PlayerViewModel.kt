@@ -393,7 +393,15 @@ class PlayerViewModel : ViewModel() {
             if (state != null) {
                 queue.clear()
                 state.songs.forEach { s ->
-                    queue.add(SearchResult(s.videoId, s.title, s.artist, s.thumbnailUrl))
+                    val thumb = if (
+                        s.videoId.startsWith(LOCAL_PREFIX) &&
+                        (s.thumbnailUrl.isBlank() || s.thumbnailUrl.endsWith("/albumart/0"))
+                    ) {
+                        s.videoId.removePrefix(LOCAL_PREFIX)
+                    } else {
+                        s.thumbnailUrl
+                    }
+                    queue.add(SearchResult(s.videoId, s.title, s.artist, thumb))
                 }
                 queueIndex = state.currentIndex
                 publishQueue()
@@ -1138,7 +1146,11 @@ fun addToQueue(item: SearchResult) {
         videoId = LOCAL_PREFIX + song.filePath,
         title = song.title,
         artist = song.artist,
-        thumbnailUrl = song.thumbnailUri
+        // Same repair as LocalMusicRepository: an old row can still say
+        // albumart/0, and the player draws from the queue item, not the row.
+        thumbnailUrl = song.thumbnailUri.takeIf {
+            it.isNotBlank() && !it.endsWith("/albumart/0")
+        } ?: song.filePath
     )
 
     /** The song playing right now, when it came from the device rather than the network. */

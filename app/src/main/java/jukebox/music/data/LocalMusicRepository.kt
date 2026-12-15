@@ -142,9 +142,15 @@ class LocalMusicRepository {
                 }
                 // Album art is keyed on the ALBUM id, not the audio track id — the
                 // ".../media/<trackId>/albumart" form is legacy and does not resolve on
-                // modern Android. Same shape RetroMusic uses.
+                // modern Android. Same shape RetroMusic uses. A file without an album
+                // tag (our own exports included) has no album-art row, so fall back
+                // to the track URI: LocalAlbumArtFetcher resolves its embedded picture.
                 val albumId = cursor.getLong(albumIdColumn)
-                val thumbnailUri = "content://media/external/audio/albumart/$albumId"
+                val thumbnailUri = if (albumId > 0L) {
+                    "content://media/external/audio/albumart/$albumId"
+                } else {
+                    filePath
+                }
 
                 // Folder exclusion matches the parent of the file path, so excluding
                 // "Music/Podcasts" drops everything under it too. DATA can be null on
@@ -195,7 +201,9 @@ class LocalMusicRepository {
      */
     suspend fun all(context: Context, includeHidden: Boolean = false): List<LocalSong> =
         withContext(Dispatchers.IO) {
-            val rows = JukeboxDatabase.getDatabase(context).localSongDao().getAllSongs()
+            val rows = JukeboxDatabase.getDatabase(context).localSongDao()
+                .getAllSongs()
+                .map { it.withUsableArt() }
             if (includeHidden) rows else HiddenLocalSongs.filter(rows)
         }
 
@@ -209,8 +217,27 @@ class LocalMusicRepository {
      */
     suspend fun search(context: Context, query: String): List<LocalSong> =
         withContext(Dispatchers.IO) {
-            val rows = JukeboxDatabase.getDatabase(context).localSongDao().searchSongs(query.trim())
+            val rows = JukeboxDatabase.getDatabase(context).localSongDao()
+                .searchSongs(query.trim())
+                .map { it.withUsableArt() }
             HiddenLocalSongs.filter(rows)
+        }
+
+    /**
+     * Repairs rows written before the album-id fallback existed.
+     *
+     * A file with no album tag was stored as `albumart/0`, which is not an image
+     * and not a track: Coil could not decode it, so the row showed its title
+     * letter even when the file carried a cover. The track's own URI is the
+     * durable handle, and LocalAlbumArtFetcher reads the embedded picture from it.
+     * Done on read because the table survives an app update and nothing rescans
+     * until the user pulls to refresh.
+     */
+    private fun LocalSong.withUsableArt(): LocalSong =
+        if (thumbnailUri.isBlank() || thumbnailUri.endsWith("/albumart/0")) {
+            copy(thumbnailUri = filePath)
+        } else {
+            this
         }
 
     suspend fun count(context: Context): Int = withContext(Dispatchers.IO) {

@@ -2,6 +2,9 @@
 
 import android.app.Application
 import androidx.media3.common.util.UnstableApi
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
@@ -16,10 +19,11 @@ import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.player.JukeboxEqualizer
 import jukebox.music.data.download.JukeboxDownloads
+import jukebox.music.ui.components.LocalAlbumArtFetcher
 import java.io.File
 
 @UnstableApi
-class JukeboxApplication : Application() {
+class JukeboxApplication : Application(), SingletonImageLoader.Factory {
 
     companion object {
         private const val STREAM_CACHE_DIR = "media_cache"
@@ -168,5 +172,20 @@ class JukeboxApplication : Application() {
         // Before PlaybackService can attach the Equalizer: the saved on/off, preset
         // and band levels must be read before the audio session id arrives.
         JukeboxEqualizer.init(this)
+    }
+
+    /**
+     * Coil reads local album art through MediaStore. The stock content fetcher
+     * only opens images, so albumart and audio track URIs resolved to nothing and
+     * every local row fell back to its title letter even when the file carried a
+     * cover. Registering our own fetcher fixes the list, mini player, full player
+     * and palette extraction in one place.
+     */
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        return ImageLoader.Builder(context)
+            .components {
+                add(LocalAlbumArtFetcher.Factory())
+            }
+            .build()
     }
 }

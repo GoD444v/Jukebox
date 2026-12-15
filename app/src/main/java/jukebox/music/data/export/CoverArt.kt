@@ -43,15 +43,21 @@ internal object CoverArt {
     /** Candidate URLs, best first, without duplicates. Internal so a test can pin them. */
     internal fun candidates(song: SearchResult): List<String> {
         val out = LinkedHashSet<String>()
-        normalize(song.thumbnailUrl)?.let(out::add)
         val id = song.videoId
         // A local file's id is "local:<path>" and has no thumbnail host.
         if (!id.startsWith("local:") && id.length == 11) {
             // maxres is the sharpest cover and 404s for older uploads, so the
-            // known-available sizes follow it rather than replacing it.
+            // known-available sizes follow it rather than replacing it. It goes
+            // FIRST: playlist rows routinely hand back a 60–120px lh3 thumbnail,
+            // and taking that just because it answered first embedded a cover so
+            // small that players drew it as a smudge. The row URL stays as a
+            // last resort for hosts that are not YouTube.
             out.add("https://i.ytimg.com/vi/$id/maxresdefault.jpg")
             out.add("https://i.ytimg.com/vi/$id/hqdefault.jpg")
             out.add("https://i.ytimg.com/vi/$id/mqdefault.jpg")
+            normalize(song.thumbnailUrl)?.let(out::add)
+        } else {
+            normalize(song.thumbnailUrl)?.let(out::add)
         }
         return out.toList()
     }

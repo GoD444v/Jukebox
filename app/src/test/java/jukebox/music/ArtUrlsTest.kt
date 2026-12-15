@@ -37,9 +37,26 @@ class ArtUrlsTest {
     }
 
     @Test
-    fun `a local song with no stored art has nothing to try`() {
-        assertEquals(emptyList<String>(), artUrls("local:content://media/audio/media/9", null))
-        assertEquals(emptyList<String>(), artUrls("local:content://media/audio/media/9", ""))
+    fun `a local song with no stored art falls back to its own track uri`() {
+        assertEquals(
+            listOf("content://media/audio/media/9"),
+            artUrls("local:content://media/audio/media/9", null)
+        )
+        assertEquals(
+            listOf("content://media/audio/media/9"),
+            artUrls("local:content://media/audio/media/9", "")
+        )
+    }
+
+    @Test
+    fun `a stored albumart zero is replaced by the track uri`() {
+        assertEquals(
+            listOf("content://media/audio/media/9"),
+            artUrls(
+                "local:content://media/audio/media/9",
+                "content://media/external/audio/albumart/0"
+            )
+        )
     }
 
     @Test

@@ -161,7 +161,9 @@ class SearchRepository {
         return SearchResult(videoId, title, artist, thumb)
     }
 
-    private fun mapSearchItem(item: JsonObject): SearchResult? {
+    // Internal so the playlist-row regression test can feed it a captured row
+    // without going near the network; the JVM network path is not exercised there.
+    internal fun mapSearchItem(item: JsonObject): SearchResult? {
         val titleRuns = flexRuns(item, 0)
         val videoId = item.obj("overlay")
             ?.obj("musicItemThumbnailOverlayRenderer")
@@ -173,6 +175,11 @@ class SearchRepository {
             ?: item.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
             ?: titleRuns.firstOrNull()?.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
             ?: titleRuns.firstOrNull()?.obj("navigationEndpoint")?.obj("watchPlaylistEndpoint")?.str("videoId")
+            // Regular YouTube uploads inside a playlist (non-music videos) carry no
+            // watchEndpoint on the row — their navigation is an addToToastAction —
+            // so the id exists only in playlistItemData. Without this fallback
+            // every such row was dropped and a 63-track video playlist showed one.
+            ?: item.obj("playlistItemData")?.str("videoId")
         val title = runsText(item.obj("title")).ifBlank {
             titleRuns.joinToString("") { ((it["text"] as? JsonPrimitive)?.contentOrNull) ?: "" }
         }

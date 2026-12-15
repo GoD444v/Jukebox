@@ -833,8 +833,15 @@ private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: Strin
 internal fun artUrls(videoId: String, thumbnailUrl: String?): List<String> {
     if (videoId.isBlank()) return emptyList()
     val queueArt = thumbnailUrl?.takeIf { it.isNotBlank() }
-    return if (videoId.startsWith("local:")) listOfNotNull(queueArt)
-    else listOfNotNull("https://i.ytimg.com/vi/$videoId/maxresdefault.jpg", queueArt)
+    return if (videoId.startsWith("local:")) {
+        // A queue saved before the album-art repair can still say albumart/0.
+        // The track URI is embedded in the id, so use it rather than showing a
+        // letter tile for a file that has a cover.
+        val track = videoId.removePrefix("local:")
+        listOfNotNull(queueArt?.takeIf { !it.endsWith("/albumart/0") } ?: track)
+    } else {
+        listOfNotNull("https://i.ytimg.com/vi/$videoId/maxresdefault.jpg", queueArt)
+    }
 }
 
 /**
