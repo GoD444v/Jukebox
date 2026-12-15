@@ -67,7 +67,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -128,7 +130,6 @@ fun PlaylistsScreen(
     val playerVm: PlayerViewModel = viewModel()
     var showAddDialog by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var menuFor by remember { mutableStateOf<PlaylistWithCount?>(null) }
     var renameFor by remember { mutableStateOf<PlaylistWithCount?>(null) }
     var deleteFor by remember { mutableStateOf<PlaylistWithCount?>(null) }
     val context = LocalContext.current
@@ -320,7 +321,17 @@ fun PlaylistsScreen(
                         accent = tileAccents[index % tileAccents.size],
                         isPinned = pinned.any { it.playlistId == playlist.playlist.id },
                         onClick = { onOpenPlaylist(playlist.playlist.id) },
-                        onOpenMenu = { menuFor = playlist }
+                        menu = { dismiss ->
+                            PlaylistOptionsWindow(
+                                entry = playlist,
+                                pinnedNow = pinned.any { it.playlistId == playlist.playlist.id },
+                                vm = vm,
+                                playerVm = playerVm,
+                                onDismiss = dismiss,
+                                onRename = { renameFor = playlist },
+                                onDelete = { deleteFor = playlist }
+                            )
+                        }
                     )
                 }
             }
@@ -334,95 +345,6 @@ fun PlaylistsScreen(
                 color = TextGrey(),
                 modifier = Modifier.padding(start = 4.dp)
             )
-        }
-    }
-
-    // One window for whichever card was long-pressed (or tapped on its 3-dot).
-    // A Dialog, not a DropdownMenu: long-press fires while the finger is still
-    // down, and a focusable popup opened then takes the following ACTION_UP as an
-    // outside tap — the menu flashed once and closed, which read as "long-press
-    // does nothing". A dialog is a separate window, so the release cannot dismiss it.
-    menuFor?.let { entry ->
-        val id = entry.playlist.id
-        val title = entry.playlist.name
-        val pinnedNow = pinned.any { it.playlistId == id }
-        // Every action that needs the songs reads them once, here, instead of
-        // each item fetching its own copy.
-        val withSongs: (suspend (List<SearchResult>) -> Unit) -> Unit = { block ->
-            menuFor = null
-            scope.launch { block(vm.songsOf(id)) }
-        }
-        ChunkyWindow(
-            title = title,
-            onDismissRequest = { menuFor = null },
-            scrollContent = true
-        ) {
-            PlaylistMenuItem("Play next", Icons.Filled.PlaylistPlay) {
-                withSongs { songs ->
-                    if (songs.isEmpty()) toast(context, "This playlist is empty")
-                    else playerVm.playNext(songs)
-                }
-            }
-            PlaylistMenuItem("Add to queue", Icons.Filled.QueueMusic) {
-                withSongs { songs ->
-                    if (songs.isEmpty()) toast(context, "This playlist is empty")
-                    else playerVm.addToQueue(songs)
-                }
-            }
-            PlaylistMenuDivider()
-            PlaylistMenuItem(
-                if (pinnedNow) "Unpin from speed dial" else "Pin to speed dial",
-                Icons.Filled.PushPin
-            ) {
-                menuFor = null
-                if (pinnedNow) vm.unpinFromSpeedDial(id) else vm.pinToSpeedDial(id)
-            }
-            PlaylistMenuItem("Rename", Icons.Filled.Edit) {
-                menuFor = null
-                renameFor = entry
-            }
-            // Hide, not delete: the destructive option is below, and a long-press
-            // that silently removed a playlist would be the worst possible reading
-            // of "get this out of my list".
-            PlaylistMenuItem("Hide from Playlists", Icons.Filled.VisibilityOff) {
-                menuFor = null
-                vm.setHidden(id, true)
-                toast(context, "Hidden — restore it in Settings → Library")
-            }
-            PlaylistMenuDivider()
-            if (entry.songCount > 0) {
-                PlaylistMenuItem("Download all", Icons.Filled.Download) {
-                    withSongs { songs ->
-                        val queued = JukeboxDownloads.enqueueAll(songs)
-                        toast(
-                            context,
-                            if (queued == 0) "Already downloaded"
-                            else "Downloading $queued songs"
-                        )
-                    }
-                }
-                PlaylistMenuItem("Save all as MP3", Icons.Filled.MusicNote) {
-                    withSongs { songs ->
-                        AudioExport.exportPlaylist(
-                            context, songs, AudioExport.Format.MP3
-                        ) { msg -> toast(context, msg) }
-                    }
-                }
-                PlaylistMenuItem("Save all as m4a", Icons.Filled.AudioFile) {
-                    withSongs { songs ->
-                        AudioExport.exportPlaylist(
-                            context, songs, AudioExport.Format.M4A
-                        ) { msg -> toast(context, msg) }
-                    }
-                }
-            }
-            PlaylistMenuItem("Share", Icons.Filled.Share) {
-                withSongs { songs -> sharePlaylist(context, title, songs) }
-            }
-            PlaylistMenuItem("Delete playlist", Icons.Filled.Delete, danger = true) {
-                menuFor = null
-                deleteFor = entry
-            }
         }
     }
 
@@ -910,8 +832,19 @@ private fun PlaylistCard(
     accent: Color,
     isPinned: Boolean,
     onClick: () -> Unit,
-    onOpenMenu: () -> Unit
+    menu: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
+    // The window flag lives with the card, not on the screen. Hoisting it up to
+    // PlaylistsScreen — as it was — meant the flag changed but the window never
+    // appeared, while the identical pattern inside a list row worked. Keeping the
+    // state and the window in the same composition as the gesture is what the
+    // working local-song rows do, so this follows them exactly.
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val openMenu = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        menuOpen = true
+    }
     Box {
         Box(
             modifier = Modifier
@@ -931,7 +864,7 @@ private fun PlaylistCard(
                 // Long-press opens the same menu the 3-dot does, the Echo gesture: a
                 // long list of playlists is faster to manage in place than to open each
                 // one and use the menu on its detail screen.
-                .combinedClickable(onClick = onClick, onLongClick = onOpenMenu)
+                .combinedClickable(onClick = onClick, onLongClick = openMenu)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1017,9 +950,113 @@ private fun PlaylistCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenMenu)
+                    .clickable(onClick = openMenu)
                     .padding(8.dp)
             )
+        }
+    }
+    if (menuOpen) {
+        menu { menuOpen = false }
+    }
+}
+
+/**
+ * The options window for one playlist card.
+ *
+ * Built here rather than inline in [PlaylistsScreen] so the card can host it:
+ * the open flag and the window then live in the same place as the long-press
+ * that raises them, which is how the local-song hold menu is wired.
+ */
+@Composable
+private fun PlaylistOptionsWindow(
+    entry: PlaylistWithCount,
+    pinnedNow: Boolean,
+    vm: PlaylistsViewModel,
+    playerVm: PlayerViewModel,
+    onDismiss: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val id = entry.playlist.id
+    val title = entry.playlist.name
+    // Every action that needs the songs reads them once, here, instead of
+    // each item fetching its own copy.
+    val withSongs: (suspend (List<SearchResult>) -> Unit) -> Unit = { block ->
+        onDismiss()
+        scope.launch { block(vm.songsOf(id)) }
+    }
+    ChunkyWindow(
+        title = title,
+        onDismissRequest = onDismiss,
+        scrollContent = true
+    ) {
+        PlaylistMenuItem("Play next", Icons.Filled.PlaylistPlay) {
+            withSongs { songs ->
+                if (songs.isEmpty()) toast(context, "This playlist is empty")
+                else playerVm.playNext(songs)
+            }
+        }
+        PlaylistMenuItem("Add to queue", Icons.Filled.QueueMusic) {
+            withSongs { songs ->
+                if (songs.isEmpty()) toast(context, "This playlist is empty")
+                else playerVm.addToQueue(songs)
+            }
+        }
+        PlaylistMenuDivider()
+        PlaylistMenuItem(
+            if (pinnedNow) "Unpin from speed dial" else "Pin to speed dial",
+            Icons.Filled.PushPin
+        ) {
+            onDismiss()
+            if (pinnedNow) vm.unpinFromSpeedDial(id) else vm.pinToSpeedDial(id)
+        }
+        PlaylistMenuItem("Rename", Icons.Filled.Edit) {
+            onDismiss()
+            onRename()
+        }
+        // Hide, not delete: the destructive option is below, and a long-press
+        // that silently removed a playlist would be the worst possible reading
+        // of "get this out of my list".
+        PlaylistMenuItem("Hide from Playlists", Icons.Filled.VisibilityOff) {
+            onDismiss()
+            vm.setHidden(id, true)
+            toast(context, "Hidden — restore it in Settings → Library")
+        }
+        PlaylistMenuDivider()
+        if (entry.songCount > 0) {
+            PlaylistMenuItem("Download all", Icons.Filled.Download) {
+                withSongs { songs ->
+                    val queued = JukeboxDownloads.enqueueAll(songs)
+                    toast(
+                        context,
+                        if (queued == 0) "Already downloaded"
+                        else "Downloading $queued songs"
+                    )
+                }
+            }
+            PlaylistMenuItem("Save all as MP3", Icons.Filled.MusicNote) {
+                withSongs { songs ->
+                    AudioExport.exportPlaylist(
+                        context, songs, AudioExport.Format.MP3
+                    ) { msg -> toast(context, msg) }
+                }
+            }
+            PlaylistMenuItem("Save all as m4a", Icons.Filled.AudioFile) {
+                withSongs { songs ->
+                    AudioExport.exportPlaylist(
+                        context, songs, AudioExport.Format.M4A
+                    ) { msg -> toast(context, msg) }
+                }
+            }
+        }
+        PlaylistMenuItem("Share", Icons.Filled.Share) {
+            withSongs { songs -> sharePlaylist(context, title, songs) }
+        }
+        PlaylistMenuItem("Delete playlist", Icons.Filled.Delete, danger = true) {
+            onDismiss()
+            onDelete()
         }
     }
 }

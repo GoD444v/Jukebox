@@ -3,6 +3,7 @@ package jukebox.music.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +45,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -920,6 +920,7 @@ private fun CoverArt(thumbnailUrl: String?, size: androidx.compose.ui.unit.Dp) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadedSongRow(
     song: SearchResult,
@@ -949,7 +950,9 @@ private fun DownloadedSongRow(
                 )
                 // The row itself plays the song. The reference implementation does the same:
                 // inside a playlist, tap plays from here rather than starting a radio.
-                .clickable(onClick = onPlay)
+                // Hold opens the same song window the 3-dot does, which is the gesture
+                // every other list in the app uses now.
+                .combinedClickable(onClick = onPlay, onLongClick = onShowInfo)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -977,14 +980,9 @@ private fun DownloadedSongRow(
                 )
             }
 
-            IconButton(onClick = onShowInfo) {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    contentDescription = "More options for ${song.title}",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
+            // No 3-dot: the row is hold-to-act, like every other song list in the
+            // app. The reorder arrows stay because they are the only way to change
+            // the order, and long-press now opens the same song window.
             // Vox-style reorder arrows: offset shadow behind a bordered chip, the same
             // primitive as the header buttons, so the row does not sprout a second
             // visual language. Hidden rather than disabled at the ends of the list — an

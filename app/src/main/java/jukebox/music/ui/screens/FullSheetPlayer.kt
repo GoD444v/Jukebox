@@ -203,6 +203,29 @@ fun FullSheetPlayer(
     val currentLiked = vm.currentVideoId in likedIds
     val currentDisliked = vm.currentVideoId in dislikedIds
 
+    // Back does what a pull-down does: lyrics leave first, then the sheet
+    // slides away with its own drop animation instead of vanishing. Without
+    // this the system back fell through to the activity and closed the app
+    // from the player, which is the one screen where back should mean "put
+    // this down".
+    var sheetClosing by remember { mutableStateOf(false) }
+    val sheetOffset by animateFloatAsState(
+        targetValue = if (sheetClosing) 2600f else 0f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 400f),
+        label = "sheetBackOffset"
+    )
+    LaunchedEffect(sheetClosing) {
+        // The Apple-Inspired body owns its own pull-down animation and close
+        // callback, so only the classic column needs the timer here.
+        if (sheetClosing && !appleInspired) {
+            delay(320)
+            onClose()
+        }
+    }
+    BackHandler {
+        if (showLyrics) showLyrics = false else sheetClosing = true
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         PlayerBackdrop(
             style = backdropStyle,
@@ -232,12 +255,14 @@ fun FullSheetPlayer(
                     if (!alreadySaved) vm.currentSong()?.let { JukeboxDownloads.enqueue(it) }
                 },
                 swipeSongs = swipeSongs,
-                backdropStyle = backdropStyle
+                backdropStyle = backdropStyle,
+                closeRequested = sheetClosing
             )
         } else {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .offset { IntOffset(0, sheetOffset.roundToInt()) }
                 .verticalScroll(rememberScrollState())
                 // Without these the close button sat under the status bar clock and
                 // the queue list sat under the gesture bar.
@@ -1189,7 +1214,8 @@ private fun AppleInspiredPlayerBody(
     alreadySaved: Boolean,
     onDownload: () -> Unit,
     swipeSongs: Boolean,
-    backdropStyle: PlayerBackgroundStyle
+    backdropStyle: PlayerBackgroundStyle,
+    closeRequested: Boolean
 ) {
     val bg = MaterialTheme.colorScheme.background
     val context = LocalContext.current
@@ -1221,6 +1247,12 @@ private fun AppleInspiredPlayerBody(
     var pullDragPx by remember { mutableFloatStateOf(0f) }
     var pullDragging by remember { mutableStateOf(false) }
     var pullClosing by remember { mutableStateOf(false) }
+    // A back gesture raises the same flag a long enough pull does, so the
+    // sheet drops away under the same spring and closes after the same beat
+    // instead of snapping shut.
+    LaunchedEffect(closeRequested) {
+        if (closeRequested) pullClosing = true
+    }
     val pullAnimated by animateFloatAsState(
         targetValue = when {
             pullClosing -> 2600f
