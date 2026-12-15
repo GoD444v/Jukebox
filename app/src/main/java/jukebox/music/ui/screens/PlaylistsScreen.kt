@@ -92,8 +92,11 @@ import jukebox.music.ui.theme.TextGrey
 import jukebox.music.viewmodel.PlayerViewModel
 import jukebox.music.viewmodel.PlaylistsViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Placeholder tile colour, cycling the same three accents the mockup used. */
 private val tileAccents = listOf(NeonPink, SunnyYellow, MintTeal)
@@ -110,6 +113,7 @@ private val tileAccents = listOf(NeonPink, SunnyYellow, MintTeal)
  *
  * [onOpenPlaylist] opens a playlist's detail screen, which is where Play lives.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun PlaylistsScreen(
     vm: PlaylistsViewModel = viewModel(),
     onOpenPlaylist: (Long) -> Unit = {},
@@ -142,6 +146,30 @@ fun PlaylistsScreen(
             .sortedBy { pinnedIds.indexOf(it.playlist.id).let { i -> if (i == -1) Int.MAX_VALUE else i } }
     }
 
+    // Pull to refresh: reloads the YouTube account list (and re-kicks the
+    // detail prefetch for anything new) and reconciles the Downloaded
+    // playlist against the download index. Local playlists are Room flows and
+    // update themselves; this exists for the two things that need the network
+    // or the index — and as the manual retry when an offline load failed.
+    var refreshing by remember { mutableStateOf(false) }
+    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            scope.launch {
+                refreshing = true
+                AccountLibrary.load(force = true)
+                runCatching { JukeboxDownloads.reconcileDownloadedPlaylist() }
+                withTimeoutOrNull(4000) {
+                    AccountLibrary.playlists.first { it != null }
+                }
+                delay(400)
+                refreshing = false
+            }
+        },
+        state = pullState,
+        modifier = Modifier.fillMaxSize()
+    ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -244,6 +272,7 @@ fun PlaylistsScreen(
         val syncOn by AppSettings.youtubeSync.state.collectAsState()
         if (syncOn && YtCookieStore.hasSapisid()) {
             val ytPlaylists by AccountLibrary.playlists.collectAsState()
+            val loadFailed by AccountLibrary.loadFailed.collectAsState()
             val loaded = ytPlaylists
             // Dedup: filter out YouTube playlists whose name contains "liked"
             // since we already show "YouTube liked songs" as a separate entry.
@@ -274,6 +303,12 @@ fun PlaylistsScreen(
                 // from "not signed in".
                 filteredYt != null -> Text(
                     "No playlists in this account yet",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                )
+                loadFailed && loaded == null -> Text(
+                    "You're offline — your playlists will load when you're back online. Pull down to retry.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
@@ -336,6 +371,7 @@ fun PlaylistsScreen(
                 modifier = Modifier.padding(start = 4.dp)
             )
         }
+    }
     }
 
     if (showAddDialog) {

@@ -19,6 +19,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +54,8 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -62,6 +66,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -111,11 +116,13 @@ import jukebox.music.data.HomePrefs
 import jukebox.music.data.LikeStore
 import jukebox.music.data.PlayerAppearancePrefs
 import jukebox.music.data.PlayerBackgroundStyle
+import jukebox.music.data.PlayerSliderStyle
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.ui.components.AddToPlaylistDialog
 import jukebox.music.ui.components.ChunkyPlayButton
 import jukebox.music.ui.components.ImmersiveMode
 import jukebox.music.ui.components.JukeboxSeekSlider
+import jukebox.music.ui.components.LyricsGradientBackground
 import jukebox.music.ui.components.NothingCropMarks
 import jukebox.music.ui.components.PlayerBackdrop
 import jukebox.music.ui.components.isNothingTheme
@@ -267,12 +274,35 @@ fun FullSheetPlayer(
 
     MaterialTheme(colorScheme = playerScheme) {
     Box(modifier = Modifier.fillMaxSize()) {
-        PlayerBackdrop(
-            style = backdropStyle,
-            artUrl = backdropArt,
-            modifier = Modifier.fillMaxSize()
-        )
-        if (appleInspired) {
+        if (showLyrics && !nothingStyle) {
+            // The Echo lyrics screen paints its own thumbnail-colour gradient.
+            LyricsGradientBackground(
+                artUrl = backdropArt,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            PlayerBackdrop(
+                style = backdropStyle,
+                artUrl = backdropArt,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (showLyrics) {
+            EchoLyricsScreen(
+                vm = vm,
+                onCloseLyrics = { showLyrics = false },
+                onOpenQueue = onOpenQueue,
+                onShowMenu = { if (vm.currentSong() != null) showSongMenu = true },
+                onFullScreen = { showLyricsFull = true },
+                vol = vol,
+                volMax = volMax,
+                onVolChange = { v ->
+                    vol = v
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
+                },
+                hideVolume = hideVolume
+            )
+        } else if (appleInspired) {
             AppleInspiredPlayerBody(
                 vm = vm,
                 onClose = onClose,
@@ -829,6 +859,377 @@ fun FullSheetPlayer(
 
 
 
+/**
+ * Echo's full-screen lyrics view, as shown while lyrics are on: the lines own
+ * the screen (thumbnail-gradient background painted by the host, provider
+ * label, large plain fading lines), and underneath sit Echo's minimal
+ * controls — small cover + title row, slim seekbar, plain transport glyphs,
+ * volume, and the Queue · Output+Timer · Lyrics pill. Controls auto-hide
+ * after a few seconds and return on tap or list drag; pulling the grabber
+ * down closes lyrics (Back and the Lyrics button do too).
+ */
+@Composable
+private fun EchoLyricsScreen(
+    vm: PlayerViewModel,
+    onCloseLyrics: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onShowMenu: () -> Unit,
+    onFullScreen: () -> Unit,
+    vol: Int,
+    volMax: Int,
+    onVolChange: (Int) -> Unit,
+    hideVolume: Boolean
+) {
+    val context = LocalContext.current
+    val nothingOn = PlayerAppearancePrefs.nothingStyle
+    val tokens = rememberNothingTokens()
+    val ink = if (nothingOn) tokens.textPrimary else Color.White
+    val inkDim = ink.copy(alpha = 0.65f)
+    val outputName = rememberOutputDeviceName()
+    var showSleepDialog by remember { mutableStateOf(false) }
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var showPulse by remember { mutableIntStateOf(0) }
+    fun showControls() {
+        controlsVisible = true
+        showPulse++
+    }
+    LaunchedEffect(controlsVisible, showPulse) {
+        if (controlsVisible) {
+            delay(2500)
+            controlsVisible = false
+        }
+    }
+    val controlsAlpha by animateFloatAsState(
+        targetValue = if (controlsVisible) 1f else 0f,
+        animationSpec = tween(300),
+        label = "echoLyricsControlsAlpha"
+    )
+
+    var pullPx by remember { mutableFloatStateOf(0f) }
+    var pulling by remember { mutableStateOf(false) }
+    val pullOffset by animateFloatAsState(
+        targetValue = if (pulling) pullPx else 0f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 400f),
+        label = "echoLyricsPull"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .offset { IntOffset(0, pullOffset.roundToInt()) }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { controlsVisible = !controlsVisible }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+        ) {
+            // Grabber: drag down here to leave lyrics, same threshold feel as
+            // the fullscreen lyrics sheet.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { pulling = true; pullPx = 0f },
+                            onDragEnd = {
+                                pulling = false
+                                if (pullPx > 140.dp.toPx()) onCloseLyrics() else pullPx = 0f
+                            },
+                            onDragCancel = { pulling = false; pullPx = 0f },
+                            onVerticalDrag = { change, amount ->
+                                if (amount > 0f) {
+                                    change.consume()
+                                    pullPx = (pullPx + amount).coerceIn(0f, 2600f)
+                                }
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(ink.copy(alpha = 0.45f))
+                )
+            }
+
+            Box(modifier = Modifier.weight(1f)) {
+                LyricsScreen(
+                    vm = vm,
+                    expanded = true,
+                    plain = true,
+                    echoStyle = true,
+                    plainInk = ink,
+                    onInteract = { showControls() }
+                )
+            }
+
+            Column(modifier = Modifier.alpha(controlsAlpha)) {
+                // Cover + title row (Echo's compact identity block).
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                    ) {
+                        ArtImage(
+                            artUrls(vm.currentVideoId, vm.currentSong()?.thumbnailUrl),
+                            vm.currentSongTitle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            vm.currentSongTitle,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            maxLines = 1,
+                            color = ink
+                        )
+                        Text(
+                            if (vm.isLoading) "Loading..."
+                            else vm.currentArtist.ifBlank { "Unknown artist" },
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            color = inkDim
+                        )
+                    }
+                    EchoCircleButton(
+                        ink = ink,
+                        enabled = controlsVisible,
+                        onClick = onFullScreen
+                    ) {
+                        Icon(Icons.Filled.Fullscreen, "Full screen lyrics", tint = ink, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    EchoCircleButton(
+                        ink = ink,
+                        enabled = controlsVisible,
+                        onClick = onShowMenu
+                    ) {
+                        Icon(Icons.Filled.MoreVert, "More options", tint = ink, modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val duration = vm.durationMs.coerceAtLeast(1L)
+                JukeboxSeekSlider(
+                    value = vm.positionMs.toFloat().coerceIn(0f, duration.toFloat()),
+                    onValueChange = { vm.seekTo(it.toLong()) },
+                    valueRange = 0f..duration.toFloat(),
+                    style = PlayerSliderStyle.SLIM,
+                    isPlaying = vm.isPlaying,
+                    dotted = nothingOn,
+                    enabled = controlsVisible,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(fmtTime(vm.positionMs), fontSize = 12.sp, color = inkDim)
+                    Text(fmtTime(duration), fontSize = 12.sp, color = inkDim)
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Plain transport glyphs — no button chrome, like Echo.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = { vm.previous() },
+                        enabled = controlsVisible,
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Icon(Icons.Filled.SkipPrevious, "Previous", tint = ink, modifier = Modifier.size(34.dp))
+                    }
+                    Spacer(Modifier.width(18.dp))
+                    IconButton(
+                        onClick = { vm.togglePlay() },
+                        enabled = controlsVisible,
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Icon(
+                            if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (vm.isPlaying) "Pause" else "Play",
+                            tint = ink,
+                            modifier = Modifier.size(48.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(18.dp))
+                    IconButton(
+                        onClick = { vm.next() },
+                        enabled = controlsVisible,
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Icon(Icons.Filled.SkipNext, "Next", tint = ink, modifier = Modifier.size(34.dp))
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
+
+                if (!hideVolume && volMax > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.VolumeDown, null, tint = inkDim, modifier = Modifier.size(20.dp))
+                        Slider(
+                            value = vol.toFloat().coerceIn(0f, volMax.toFloat()),
+                            onValueChange = { onVolChange(it.roundToInt()) },
+                            valueRange = 0f..volMax.toFloat(),
+                            enabled = controlsVisible,
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = ink,
+                                activeTrackColor = ink,
+                                inactiveTrackColor = ink.copy(alpha = 0.3f)
+                            )
+                        )
+                        Icon(Icons.Filled.VolumeUp, null, tint = inkDim, modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Queue · Output | Timer · Lyrics — Echo's bottom pill row,
+                // flat translucent instead of chunky (lyrics screen only).
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EchoCircleButton(
+                        ink = ink,
+                        enabled = controlsVisible,
+                        onClick = onOpenQueue
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, "Queue", tint = ink, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50.dp))
+                            .background(ink.copy(alpha = 0.15f))
+                            .padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50.dp))
+                                .clickable(enabled = controlsVisible) {
+                                    val bt = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    runCatching { context.startActivity(bt) }
+                                        .onFailure {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_SOUND_SETTINGS)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.VolumeUp, "Output device", tint = ink, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = outputName ?: "Output",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = ink,
+                                maxLines = 1,
+                                modifier = Modifier.widthIn(max = 90.dp)
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .width(1.dp)
+                                .height(20.dp)
+                                .background(ink.copy(alpha = 0.3f))
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50.dp))
+                                .background(
+                                    if (vm.sleepTimerActive) MaterialTheme.colorScheme.primary
+                                    else Color.Transparent
+                                )
+                                .clickable(enabled = controlsVisible) { showSleepDialog = true }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.Timer, "Sleep timer",
+                                tint = if (vm.sleepTimerActive) MaterialTheme.colorScheme.onPrimary else ink,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (vm.sleepTimerActive) fmtTime(vm.sleepTimerRemainingMs) else "Timer",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = if (vm.sleepTimerActive) MaterialTheme.colorScheme.onPrimary else ink,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(enabled = controlsVisible, onClick = onCloseLyrics),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Lyrics, "Hide lyrics", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+    }
+
+    if (showSleepDialog) {
+        SleepTimerDialog(vm = vm, onDismiss = { showSleepDialog = false })
+    }
+}
+
+/** Translucent round icon button for the Echo lyrics screen. */
+@Composable
+private fun EchoCircleButton(
+    ink: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(ink.copy(alpha = 0.15f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
 @Composable
 private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: String? = null, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(24.dp)
@@ -1230,6 +1631,7 @@ private fun PlayerSharedDialogs(
                             vm = vm,
                             expanded = true,
                             plain = true,
+                            echoStyle = true,
                             onInteract = {
                                 fsControlsVisible = true
                                 fsShowPulse++
@@ -1752,8 +2154,14 @@ private fun AppleInspiredPlayerBody(
     }
 
     if (showSleepDialog) {
-        Dialog(onDismissRequest = { showSleepDialog = false }) {
-            Box {
+        SleepTimerDialog(vm = vm, onDismiss = { showSleepDialog = false })
+    }
+}
+
+@Composable
+private fun SleepTimerDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Box {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -1789,7 +2197,7 @@ private fun AppleInspiredPlayerBody(
                                 .fillMaxWidth()
                                 .clickable {
                                     vm.startSleepTimer(mins)
-                                    showSleepDialog = false
+                                    onDismiss()
                                 }
                                 .padding(vertical = 10.dp)
                         ) {
@@ -1807,7 +2215,7 @@ private fun AppleInspiredPlayerBody(
                                 .fillMaxWidth()
                                 .clickable {
                                     vm.cancelSleepTimer()
-                                    showSleepDialog = false
+                                    onDismiss()
                                 }
                                 .padding(vertical = 10.dp)
                         ) {
@@ -1830,7 +2238,7 @@ private fun AppleInspiredPlayerBody(
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
-                                .clickable { showSleepDialog = false }
+                                .clickable { onDismiss() }
                                 .padding(8.dp)
                         )
                     }
@@ -1838,4 +2246,3 @@ private fun AppleInspiredPlayerBody(
             }
         }
     }
-}

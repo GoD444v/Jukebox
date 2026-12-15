@@ -36,7 +36,8 @@ class LyricsDiskTest {
                 ),
                 LyricLine(timeMs = 2_500, text = "Second line")
             ),
-            plainText = "Hello world\nSecond line"
+            plainText = "Hello world\nSecond line",
+            provider = "LRCLIB"
         )
         repo().saveToDisk("Some Song", "Some Artist", original)
         assertEquals(original, repo().loadFromDisk("Some Song", "Some Artist"))

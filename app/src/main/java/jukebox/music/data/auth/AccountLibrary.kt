@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import jukebox.music.data.PlaylistDetailCache
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.YtPlaylistRow
 
@@ -32,7 +33,17 @@ object AccountLibrary {
     private val _playlists = MutableStateFlow<List<YtPlaylistRow>?>(null)
     val playlists: StateFlow<List<YtPlaylistRow>?> = _playlists.asStateFlow()
 
+    /**
+     * True when the last load finished without producing a list (offline, no
+     * cache). The tab reads this to say "offline" instead of sitting on
+     * "Loading your playlists…" forever — the exact state that made an offline
+     * cold start look like the playlists were gone.
+     */
+    private val _loadFailed = MutableStateFlow(false)
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
+
     private var loading = false
+    private var prefetching = false
 
     /** True while the published list came from disk and has not been refreshed yet. */
     private var fromCache = false
@@ -49,6 +60,14 @@ object AccountLibrary {
             _playlists.value = restored
             fromCache = true
         }
+        // Kick the refresh NOW, at app start — not when the Playlists tab first
+        // composes. Waiting for the tab meant an offline cold start that went
+        // straight to the tab found no cache snapshot (nothing had loaded this
+        // process, and a previous session's snapshot only exists if a tab visit
+        // completed one) and sat on "Loading…" with every playlist missing.
+        // Loading at startup means any online moment repopulates the cache, and
+        // the detail prefetch below fills tracklists beside it.
+        load()
     }
 
     /**
@@ -62,6 +81,7 @@ object AccountLibrary {
         if (loading && !force) return
         if (_playlists.value != null && !fromCache && !force) return
         loading = true
+        _loadFailed.value = false
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { SearchRepository().accountPlaylists() }
                 .onSuccess { rows ->
@@ -75,9 +95,38 @@ object AccountLibrary {
                         // fallback, and apply()'s async flush is exactly what a
                         // force-stop after browsing would lose.
                         prefs?.edit()?.putString(KEY_PLAYLISTS, write(rows))?.commit()
+                        prefetchDetails(rows)
                     }
                 }
+                .onFailure {
+                    if (_playlists.value == null) _loadFailed.value = true
+                }
             loading = false
+        }
+    }
+
+    /**
+     * Fills the detail snapshot for every playlist that doesn't have one yet,
+     * sequentially in the background (getDetail writes the cache itself).
+     * Echo keeps playlist songs in its database from the moment the account
+     * library loads, which is why its playlists open with songs offline even
+     * the first cold start after sign-in; fetching details lazily on open
+     * leaves a first offline open empty. Missing-only, so repeat loads cost
+     * nothing beyond the list itself.
+     */
+    private fun prefetchDetails(rows: List<YtPlaylistRow>) {
+        if (prefetching || rows.isEmpty()) return
+        prefetching = true
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val repo = SearchRepository()
+                rows.forEach { row ->
+                    if (PlaylistDetailCache.get(row.browseId) == null) {
+                        runCatching { repo.getDetail(row.browseId) }
+                    }
+                }
+            }
+            prefetching = false
         }
     }
 
@@ -88,6 +137,7 @@ object AccountLibrary {
      */
     fun clear() {
         _playlists.value = null
+        _loadFailed.value = false
         fromCache = false
         loading = false
         prefs?.edit()?.remove(KEY_PLAYLISTS)?.commit()

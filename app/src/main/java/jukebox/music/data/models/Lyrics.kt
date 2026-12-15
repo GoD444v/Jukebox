@@ -34,7 +34,10 @@ data class LyricWord(
 /** Synced lines plus a plain-text fallback when no timestamps exist. */
 data class LyricsResponse(
     val lines: List<LyricLine>,
-    val plainText: String = ""
+    val plainText: String = "",
+    /** Display name of the provider that won ("LRCLIB", "KuGou", …), for the
+     * Echo-style "Lyrics from …" label. Empty for results with no known source. */
+    val provider: String = ""
 ) {
     val isSynced: Boolean get() = lines.isNotEmpty()
 

@@ -86,7 +86,13 @@ fun LyricsScreen(
     plainControlsVisible: Boolean = true,
     // Fired when the user drags the lyric list (never on auto-scroll), so
     // hosts with auto-hiding controls can resurrect them on scroll.
-    onInteract: (() -> Unit)? = null
+    onInteract: (() -> Unit)? = null,
+    // Echo full-screen lyrics look: provider label, large bold left-aligned
+    // plain lines fading by distance, no word-by-word fill on the active line.
+    echoStyle: Boolean = false,
+    // Ink for echoStyle lines (white over the gradient; Nothing tokens when
+    // the Nothing player style is on). Null = theme onSurface.
+    plainInk: Color? = null
 ) {
     val response by vm.lyrics.collectAsState()
     val activeIndex by vm.lyricIndex.collectAsState()
@@ -102,6 +108,7 @@ fun LyricsScreen(
     val accent = LyricsStyleStore.getCustomColor(context)?.let { Color(it) }
         ?: MaterialTheme.colorScheme.primary
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+    val ink = plainInk ?: MaterialTheme.colorScheme.onSurface
 
     // The 3D extrusion. The design's black box vanishes on the AMOLED
     // palette (pure-black background), so a dark background lifts it
@@ -197,7 +204,10 @@ fun LyricsScreen(
                     dim = dim,
                     expanded = expanded,
                     onSeek = vm::seekTo,
-                    onUserDrag = onInteract
+                    onUserDrag = onInteract,
+                    provider = res.provider,
+                    echoStyle = echoStyle,
+                    ink = ink
                 )
             }
         }
@@ -274,7 +284,10 @@ private fun SyncedList(
     dim: Color,
     expanded: Boolean,
     onSeek: (Long) -> Unit,
-    onUserDrag: (() -> Unit)? = null
+    onUserDrag: (() -> Unit)? = null,
+    provider: String = "",
+    echoStyle: Boolean = false,
+    ink: Color = Color.White
 ) {
     val listState = rememberLazyListState()
     val motion = rememberMotionEnabled()
@@ -286,14 +299,30 @@ private fun SyncedList(
         }
     }
 
+    // Echo lines hug the start edge (the plain host already pads 24dp); the
+    // classic card keeps its centred 20dp gutter.
+    val linePad = if (echoStyle) 2.dp else 20.dp
+    val lineAlign = if (echoStyle) Alignment.Start else Alignment.CenterHorizontally
+    val textAlign = if (echoStyle) TextAlign.Start else TextAlign.Center
+
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxWidth()
             .then(if (expanded) Modifier.fillMaxSize() else Modifier.heightIn(max = 396.dp))
             .userDragNotifier(onUserDrag),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = lineAlign
     ) {
+        if (echoStyle && provider.isNotBlank()) {
+            item {
+                Text(
+                    text = "Lyrics from $provider",
+                    fontSize = 12.sp,
+                    color = ink.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+        }
         itemsIndexed(lines, key = { i, _ -> i }) { i, line ->
             val active = i == activeIndex
             // SLIDE is the only style with a line-level entrance. The offset is
@@ -325,7 +354,7 @@ private fun SyncedList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(slideModifier),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = lineAlign
             ) {
                 // The reading sits ABOVE the English rather than between it and the
                 // original: the ask was one sub-line sitting "just above" the line it
@@ -335,34 +364,47 @@ private fun SyncedList(
                     Text(
                         line.romanized,
                         fontWeight = FontWeight.Normal,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        textAlign = TextAlign.Center,
+                        fontSize = if (echoStyle) 15.sp else 12.sp,
+                        lineHeight = if (echoStyle) 20.sp else 16.sp,
+                        textAlign = textAlign,
                         // Dimmer than the English below it: this is a pronunciation
                         // hint, not the meaning, and the original has to stay the
                         // thing the eye lands on.
-                        color = dim.copy(alpha = if (active) 0.50f else 0.30f),
+                        color = if (echoStyle) {
+                            ink.copy(alpha = echoLineAlpha(i, activeIndex) * 0.8f)
+                        } else {
+                            dim.copy(alpha = if (active) 0.50f else 0.30f)
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSeek(line.timeMs) }
-                            .padding(horizontal = 20.dp, vertical = 1.dp)
+                            .padding(horizontal = linePad, vertical = 1.dp)
                     )
                 }
                 if (line.translation.isNotEmpty()) {
                     Text(
                         line.translation,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = if (active) 15.sp else 13.sp,
+                        fontSize = when {
+                            echoStyle && active -> 18.sp
+                            echoStyle -> 16.sp
+                            active -> 15.sp
+                            else -> 13.sp
+                        },
                         lineHeight = if (active) 20.sp else 18.sp,
-                        textAlign = TextAlign.Center,
+                        textAlign = textAlign,
                         // Smaller and dimmer than the line it explains, and dimmer
                         // still when it is not the sung one: the accent-coloured
                         // Japanese has to stay the thing the eye lands on.
-                        color = dim.copy(alpha = if (active) 0.72f else 0.42f),
+                        color = if (echoStyle) {
+                            ink.copy(alpha = echoLineAlpha(i, activeIndex) * 0.85f)
+                        } else {
+                            dim.copy(alpha = if (active) 0.72f else 0.42f)
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSeek(line.timeMs) }
-                            .padding(horizontal = 20.dp, vertical = 2.dp)
+                            .padding(horizontal = linePad, vertical = 2.dp)
                     )
                 }
                 if (!active) {
@@ -371,18 +413,22 @@ private fun SyncedList(
                     // all — a line is a single plain Text until it is the sung one.
                     Text(
                         line.text,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 16.sp,
-                        lineHeight = 26.sp,
-                        textAlign = TextAlign.Center,
-                        color = dim,
+                        fontWeight = if (echoStyle) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = if (echoStyle) 24.sp else 16.sp,
+                        lineHeight = if (echoStyle) 34.sp else 26.sp,
+                        textAlign = textAlign,
+                        color = if (echoStyle) ink.copy(alpha = echoLineAlpha(i, activeIndex)) else dim,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSeek(line.timeMs) }
-                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                            .padding(horizontal = linePad, vertical = 6.dp)
                     )
                 } else {
-                    ActiveLine(vm = vm, line = line, style = style, accent = accent, dim = dim, onSeek = { onSeek(line.timeMs) })
+                    ActiveLine(
+                        vm = vm, line = line, style = style, accent = accent, dim = dim,
+                        echoStyle = echoStyle, ink = ink,
+                        onSeek = { onSeek(line.timeMs) }
+                    )
                 }
             }
         }
@@ -408,14 +454,46 @@ private fun SyncedList(
  * their composition. Exactly one line's worth of text layout is rebuilt per frame.
  */
 @Composable
+/** Distance fade for Echo lines: bright next line, dissolving with distance. */
+private fun echoLineAlpha(index: Int, activeIndex: Int): Float {
+    if (activeIndex < 0) return 0.5f
+    if (index < activeIndex) return 0.30f
+    return when (index - activeIndex) {
+        1 -> 0.55f
+        2 -> 0.38f
+        3 -> 0.26f
+        else -> 0.16f
+    }
+}
+
+@Composable
 private fun ActiveLine(
     vm: PlayerViewModel,
     line: LyricLine,
     style: LyricHighlight,
     accent: Color,
     dim: Color,
-    onSeek: () -> Unit
+    onSeek: () -> Unit,
+    echoStyle: Boolean = false,
+    ink: Color = Color.White
 ) {
+    // Echo look: one plain, large, full-bright line. No word fill, no accent —
+    // the fade on the lines around it carries the motion.
+    if (echoStyle) {
+        Text(
+            line.text,
+            fontWeight = FontWeight.Bold,
+            fontSize = 30.sp,
+            lineHeight = 40.sp,
+            textAlign = TextAlign.Start,
+            color = ink,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onSeek() }
+                .padding(horizontal = 2.dp, vertical = 6.dp)
+        )
+        return
+    }
     // No word timings → every style degrades to the whole-line look. This early
     // return happens BEFORE the position read, so a NONE-style user pays nothing
     // for the frame-rate ticker.

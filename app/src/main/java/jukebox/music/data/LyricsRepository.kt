@@ -135,6 +135,7 @@ class LyricsRepository(
 
     private fun LyricsResponse.toJsonText(): String = buildJsonObject {
         put("plainText", plainText)
+        put("provider", provider)
         put("lines", buildJsonArray {
             lines.forEach { line ->
                 add(buildJsonObject {
@@ -177,7 +178,11 @@ class LyricsRepository(
                 romanized = s("romanized")
             )
         }
-        return LyricsResponse(lines, root["plainText"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        return LyricsResponse(
+            lines,
+            root["plainText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            root["provider"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        )
     }
 
     /** Stored lyrics for this song, or null if never fetched this session. */
@@ -258,19 +263,23 @@ class LyricsRepository(
             sane.forEachIndexed { i, r ->
                 if (r != null && r.isSynced && r.hasWordTimings) {
                     diag("${names[i]} won synced+words (${r.lines.size} lines)")
-                    return@withContext pick(title, artist, r)
+                    return@withContext pick(title, artist, r, providers[i].label)
                 }
             }
             sane.forEachIndexed { i, r ->
                 if (r != null && r.isSynced) {
                     diag("${names[i]} won synced (wordless, ${r.lines.size} lines)")
-                    return@withContext pick(title, artist, r)
+                    return@withContext pick(title, artist, r, providers[i].label)
                 }
             }
             sane.forEachIndexed { i, r ->
                 if (r != null && r.plainText.isNotBlank()) {
                     diag("${names[i]} won plain")
-                    return@withContext pick(title, artist, LyricsResponse(emptyList(), r.plainText))
+                    return@withContext pick(
+                        title, artist,
+                        LyricsResponse(emptyList(), r.plainText),
+                        providers[i].label
+                    )
                 }
             }
             diag("no lyrics for '$title'")
@@ -309,10 +318,16 @@ class LyricsRepository(
      * is what that ranking sorts on, so filling before it would make every synced
      * candidate look word-timed and hand the win to provider order instead.
      */
-    private fun pick(title: String, artist: String, lyrics: LyricsResponse): LyricsResponse {
+    private fun pick(
+        title: String,
+        artist: String,
+        lyrics: LyricsResponse,
+        providerLabel: String = ""
+    ): LyricsResponse {
         val filled = WordTiming.fill(lyrics)
-        remember(title, artist, filled)
-        return filled
+        val labelled = if (providerLabel.isNotBlank()) filled.copy(provider = providerLabel) else filled
+        remember(title, artist, labelled)
+        return labelled
     }
 
     /**

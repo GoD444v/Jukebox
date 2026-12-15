@@ -305,6 +305,30 @@ private fun accentFrom(
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
+/**
+ * Echo's lyrics background: a vertical gradient sampled from the cover's own
+ * colours (its GRADIENT player paint), darkened with a veil so white lyric
+ * text stays readable over any artwork. Used behind the full-screen Echo
+ * lyrics view regardless of the chosen player backdrop style.
+ */
+@Composable
+fun LyricsGradientBackground(artUrl: String?, modifier: Modifier = Modifier) {
+    val colors = rememberArtworkColors(artUrl)
+    Box(
+        modifier.background(
+            Brush.verticalGradient(
+                listOf(colors.a, colors.b, colors.deep)
+            )
+        )
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.38f))
+        )
+    }
+}
+
 @Composable
 private fun AppleMusicBackdrop(artUrl: String?, modifier: Modifier = Modifier) {
     val background = MaterialTheme.colorScheme.background
