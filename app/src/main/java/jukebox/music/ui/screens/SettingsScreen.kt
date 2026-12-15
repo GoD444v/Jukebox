@@ -144,20 +144,17 @@ import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.ui.components.ChunkyAction
 import jukebox.music.ui.components.ChunkyPlayButton
 import jukebox.music.ui.components.ChunkyWindow
-import jukebox.music.ui.components.JukeboxSwitch
 import jukebox.music.ui.components.MiniPlayerStylePreview
-import jukebox.music.ui.components.NothingDottedDivider
 import jukebox.music.ui.components.PlayerBackdrop
+import jukebox.music.ui.components.rememberNothingTokens
 import jukebox.music.ui.components.playerButtonColors
 import jukebox.music.ui.theme.BorderBlack
-import jukebox.music.ui.theme.DotMatrixFontFamily
 import jukebox.music.ui.theme.JukeboxTheme
 import jukebox.music.ui.theme.OnboardingStore
 import jukebox.music.ui.theme.ThemeStore
 import jukebox.music.ui.theme.VoxCustom
 import jukebox.music.ui.theme.VoxPalette
 import jukebox.music.ui.theme.VoxPalettes
-import jukebox.music.ui.theme.isNothing
 import jukebox.music.ui.theme.paletteById
 import jukebox.music.ui.theme.toPalette
 import jukebox.music.viewmodel.HomeViewModel
@@ -1330,6 +1327,15 @@ private fun PlayerStyleSection(pal: VoxPalette) {
             }
         }
         GroupDivider()
+        PlayerSwitchRow(
+            title = "Nothing style",
+            subtitle = "Monochrome hardware paint + dotted seekbar · black in dark mode, white in light · works with Apple Music Inspired",
+            checked = PlayerAppearancePrefs.nothingStyle,
+            pal = pal
+        ) {
+            PlayerAppearancePrefs.setNothingStyle(context, it)
+        }
+        GroupDivider()
         if (appleInspired) {
             PlayerSwitchRow(
                 title = "Hide volume slider",
@@ -1791,11 +1797,20 @@ private fun PlayerBackgroundPreview(pal: VoxPalette) {
                 .fillMaxSize()
                 .clip(shape)
         ) {
-            PlayerBackdrop(
-                style = style,
-                artUrl = null,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (PlayerAppearancePrefs.nothingStyle) {
+                // Nothing preview: the flat canvas the real player paints.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(rememberNothingTokens().canvas)
+                )
+            } else {
+                PlayerBackdrop(
+                    style = style,
+                    artUrl = null,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1921,9 +1936,15 @@ private fun PlayerSwitchRow(
                 color = pal.onSurface
             )
         }
-        JukeboxSwitch(
+        Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = pal.yellow,
+                checkedTrackColor = pal.yellow.copy(alpha = 0.5f),
+                uncheckedThumbColor = pal.onSurface,
+                uncheckedTrackColor = pal.onSurface.copy(alpha = 0.3f)
+            )
         )
     }
 }
@@ -3090,7 +3111,8 @@ private fun BackupUpdateSection(
                 miniPlayer = s.miniPlayerStyle,
                 hideVolume = s.hideVolumeSlider,
                 appleMusicInspired = s.appleMusicInspired,
-                swipeToChangeSong = s.swipeToChangeSong
+                swipeToChangeSong = s.swipeToChangeSong,
+                nothingStyle = s.playerNothingStyle
             )
             homeVm.loadPersonalized()
             backupScope.launch(Dispatchers.Main) {
@@ -3187,7 +3209,8 @@ private fun BackupUpdateSection(
                                         miniPlayerStyle = PlayerAppearancePrefs.miniPlayerStyle.name,
                                         hideVolumeSlider = PlayerAppearancePrefs.hideVolumeSlider,
                                         appleMusicInspired = PlayerAppearancePrefs.appleMusicInspired,
-                                        swipeToChangeSong = PlayerAppearancePrefs.swipeToChangeSong
+                                        swipeToChangeSong = PlayerAppearancePrefs.swipeToChangeSong,
+                                        playerNothingStyle = PlayerAppearancePrefs.nothingStyle
                                     )
                                 )
                                 exportLauncher.launch("jukebox-backup.json")
@@ -3220,34 +3243,13 @@ private fun launchUrl(context: Context, url: String) {
 /** Small caps label dividing Settings into groups. */
 @Composable
 private fun SettingsHeader(title: String, pal: VoxPalette) {
-    if (pal.isNothing) {
-        // Nothing section header (Echo's NothingSectionHeader): dot-matrix
-        // title with a dotted rule running to the edge, red only on the live dot.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                title.uppercase(),
-                fontFamily = DotMatrixFontFamily,
-                fontSize = 14.sp,
-                color = pal.onSurface
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            NothingDottedDivider(
-                modifier = Modifier.weight(1f),
-                color = pal.onSurface.copy(alpha = 0.35f)
-            )
-        }
-    } else {
-        Text(
-            title.uppercase(),
-            fontWeight = FontWeight.Black,
-            fontSize = 12.sp,
-            color = pal.yellow,
-            modifier = Modifier.padding(start = 4.dp)
-        )
-    }
+    Text(
+        title.uppercase(),
+        fontWeight = FontWeight.Black,
+        fontSize = 12.sp,
+        color = pal.yellow,
+        modifier = Modifier.padding(start = 4.dp)
+    )
 }
 
 /** One tappable About row: icon + title + subtitle, same card idiom as above. */
@@ -3746,10 +3748,16 @@ private fun SwitchRow(
                 color = pal.onSurface.copy(alpha = 0.7f)
             )
         }
-        JukeboxSwitch(
+        Switch(
             checked = checked,
             onCheckedChange = { if (enabled) onCheckedChange(it) },
-            enabled = enabled
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = pal.yellow,
+                checkedTrackColor = pal.yellow.copy(alpha = 0.5f),
+                uncheckedThumbColor = pal.onSurface,
+                uncheckedTrackColor = pal.onSurface.copy(alpha = 0.3f)
+            )
         )
     }
 }

@@ -197,7 +197,10 @@ class PlayerViewModel : ViewModel() {
 
     private val playerManager = PlayerManager()
     private val searchRepository = SearchRepository()
-    private val lyricsRepository = LyricsRepository()
+    // Provider, not a File: appContext is handed over after construction.
+    private val lyricsRepository = LyricsRepository(
+        cacheDirProvider = { appContext?.let { java.io.File(it.cacheDir, "lyrics") } }
+    )
     private var syncManager: SyncManager? = null
     private var lyricsJob: Job? = null
     /**

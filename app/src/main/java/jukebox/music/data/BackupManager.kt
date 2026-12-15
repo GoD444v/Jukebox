@@ -57,7 +57,8 @@ object BackupManager {
         val miniPlayerStyle: String = "DEFAULT",
         val hideVolumeSlider: Boolean = false,
         val appleMusicInspired: Boolean = true,
-        val swipeToChangeSong: Boolean = true
+        val swipeToChangeSong: Boolean = true,
+        val playerNothingStyle: Boolean = false
     )
 
     data class Backup(
@@ -107,6 +108,7 @@ object BackupManager {
                 put("hideVolumeSlider", JsonPrimitive(settings.hideVolumeSlider))
                 put("appleMusicInspired", JsonPrimitive(settings.appleMusicInspired))
                 put("swipeToChangeSong", JsonPrimitive(settings.swipeToChangeSong))
+                put("playerNothingStyle", JsonPrimitive(settings.playerNothingStyle))
             })
         }.toString()
 
@@ -154,7 +156,9 @@ object BackupManager {
                 appleMusicInspired =
                     s["appleMusicInspired"]?.jsonPrimitive?.booleanOrNull ?: true,
                 swipeToChangeSong =
-                    s["swipeToChangeSong"]?.jsonPrimitive?.booleanOrNull ?: true
+                    s["swipeToChangeSong"]?.jsonPrimitive?.booleanOrNull ?: true,
+                playerNothingStyle =
+                    s["playerNothingStyle"]?.jsonPrimitive?.booleanOrNull ?: false
             )
         )
     } catch (_: Exception) {

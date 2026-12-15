@@ -71,7 +71,10 @@ object AccountLibrary {
                     if (rows.isNotEmpty() || YtCookieStore.hasSapisid()) {
                         _playlists.value = rows
                         fromCache = false
-                        prefs?.edit()?.putString(KEY_PLAYLISTS, write(rows))?.apply()
+                        // commit(), not apply(): this snapshot is the offline
+                        // fallback, and apply()'s async flush is exactly what a
+                        // force-stop after browsing would lose.
+                        prefs?.edit()?.putString(KEY_PLAYLISTS, write(rows))?.commit()
                     }
                 }
             loading = false
@@ -87,7 +90,7 @@ object AccountLibrary {
         _playlists.value = null
         fromCache = false
         loading = false
-        prefs?.edit()?.remove(KEY_PLAYLISTS)?.apply()
+        prefs?.edit()?.remove(KEY_PLAYLISTS)?.commit()
     }
 
     // One row per line, fields joined by the unit separator: the same shape

@@ -42,7 +42,7 @@ class LocalArtExtractorTest {
 
     @Test
     fun `cache names key on track and modification time`() {
-        assertEquals("7_99.jpg", LocalArtExtractor.artFileName(7L, 99L))
-        assertEquals("7_99.none", LocalArtExtractor.noneFileName(7L, 99L))
+        assertEquals("7_99_v2.jpg", LocalArtExtractor.artFileName(7L, 99L))
+        assertEquals("7_99_v2.none", LocalArtExtractor.noneFileName(7L, 99L))
     }
 }

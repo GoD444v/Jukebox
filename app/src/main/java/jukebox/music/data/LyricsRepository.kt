@@ -8,6 +8,7 @@ import jukebox.music.data.lyrics.UnisonLyrics
 import jukebox.music.data.lyrics.WordTiming
 import jukebox.music.data.lyrics.YouTubeMusicLyrics
 import jukebox.music.data.models.LyricLine
+import jukebox.music.data.models.LyricWord
 import jukebox.music.data.models.LyricsResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -17,18 +18,29 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import java.io.File
+import java.net.URLEncoder
 import kotlin.math.abs
 
 /** Plain holder — deliberately NOT @Serializable (see search() comment). */
@@ -48,31 +60,124 @@ data class LyricsSearchHit(
  * (the player hasn't reported it yet), so it could only miss. Search with a
  * cleaned title plus fallbacks is what actually finds YouTube-sourced songs.
  */
-class LyricsRepository {
+/**
+ * @param cacheDirProvider where the on-disk lyrics cache lives. A provider
+ * rather than a File because the player ViewModel is built before its context
+ * is handed over, and the download listener works through the application
+ * context it already holds. Null (previews, unit tests without a dir) simply
+ * disables the disk tier.
+ */
+class LyricsRepository(
+    private val cacheDirProvider: () -> File? = { null }
+) {
 
     /**
-     * Lyrics already fetched this session, keyed on the provider's own lookup input.
+     * Lyrics already fetched, keyed on the provider's own lookup input.
      *
-     * All four providers are network APIs. Without a cache, a downloaded song is
+     * All providers are network APIs. Without a cache, a downloaded song is
      * unplayable *and* un-lyricable offline even when its lyrics were fetched a minute
      * ago, which reads as a bug rather than as an absent connection. The reference
      * implementation solves this at download time by writing a lyrics row while the
-     * download runs; this is the session-scoped version, which covers the common case
-     * without needing a schema change.
+     * download runs (Echo stores one beside the song); Jukebox does the same thing
+     * with files: memory first (this session), then one JSON file per song under
+     * the cache dir, written by [remember] — which the download-completion hook in
+     * JukeboxDownloads now calls, and which every successful fetch already called.
+     * A downloaded mp4a opened offline therefore finds its lyrics on disk instead of
+     * asking for a connection.
      *
      * Case- and whitespace-insensitive, because providers match on title/artist text and
      * the same song can arrive with different capitalisation from different screens.
      */
     private val cache = mutableMapOf<String, LyricsResponse>()
+    private val diskScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** The key every provider lookup agrees on. */
     private fun cacheKey(title: String, artist: String) =
         "${title.trim().lowercase()}|${artist.trim().lowercase()}"
 
-    /** Call after a successful fetch so the next play of this song needs no network. */
+    /**
+     * Call after a successful fetch so the next play of this song needs no network:
+     * memory immediately, disk on the IO scope so a process death an hour later (or
+     * the next cold start offline) still finds it.
+     */
     fun remember(title: String, artist: String, lyrics: LyricsResponse) {
         if (title.isBlank()) return
         cache[cacheKey(title, artist)] = lyrics
+        diskScope.launch { runCatching { saveToDisk(title, artist, lyrics) } }
+    }
+
+    /** One JSON file per song under the cache dir; null when no dir was supplied. */
+    private fun diskFile(title: String, artist: String): File? {
+        val dir = cacheDirProvider() ?: return null
+        val encoded = runCatching {
+            URLEncoder.encode(cacheKey(title, artist), "UTF-8")
+        }.getOrNull() ?: return null
+        val safe = if (encoded.length <= 120) encoded
+        else encoded.take(100) + "_" + cacheKey(title, artist).hashCode().toString(16)
+        return File(dir, "$safe.json")
+    }
+
+    /** Synchronous disk write. Internal so the round-trip test can pin the format. */
+    internal fun saveToDisk(title: String, artist: String, lyrics: LyricsResponse) {
+        if (lyrics.lines.isEmpty() && lyrics.plainText.isBlank()) return
+        val file = diskFile(title, artist) ?: return
+        file.parentFile?.mkdirs()
+        file.writeText(lyrics.toJsonText())
+    }
+
+    /** Synchronous disk read; null when never saved, unreadable, or empty. */
+    internal fun loadFromDisk(title: String, artist: String): LyricsResponse? {
+        val file = diskFile(title, artist) ?: return null
+        if (!file.isFile) return null
+        return runCatching { parseLyricsJson(file.readText()) }.getOrNull()
+            ?.takeIf { it.lines.isNotEmpty() || it.plainText.isNotBlank() }
+    }
+
+    private fun LyricsResponse.toJsonText(): String = buildJsonObject {
+        put("plainText", plainText)
+        put("lines", buildJsonArray {
+            lines.forEach { line ->
+                add(buildJsonObject {
+                    put("timeMs", line.timeMs)
+                    put("text", line.text)
+                    put("translation", line.translation)
+                    put("romanized", line.romanized)
+                    put("words", buildJsonArray {
+                        line.words.forEach { word ->
+                            add(buildJsonObject {
+                                put("text", word.text)
+                                put("startMs", word.startMs)
+                                put("endMs", word.endMs)
+                            })
+                        }
+                    })
+                })
+            }
+        })
+    }.toString()
+
+    private fun parseLyricsJson(text: String): LyricsResponse {
+        val root = json.parseToJsonElement(text).jsonObject
+        val lines = root["lines"]?.jsonArray.orEmpty().map { el ->
+            val o = el.jsonObject
+            fun s(k: String) = o[k]?.jsonPrimitive?.contentOrNull.orEmpty()
+            fun l(k: String) = o[k]?.jsonPrimitive?.longOrNull ?: 0L
+            LyricLine(
+                timeMs = l("timeMs"),
+                text = s("text"),
+                words = o["words"]?.jsonArray.orEmpty().map { w ->
+                    val wo = w.jsonObject
+                    LyricWord(
+                        text = wo["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        startMs = wo["startMs"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        endMs = wo["endMs"]?.jsonPrimitive?.longOrNull ?: 0L
+                    )
+                },
+                translation = s("translation"),
+                romanized = s("romanized")
+            )
+        }
+        return LyricsResponse(lines, root["plainText"]?.jsonPrimitive?.contentOrNull.orEmpty())
     }
 
     /** Stored lyrics for this song, or null if never fetched this session. */
@@ -107,6 +212,13 @@ class LyricsRepository {
         // Cache first, and never for the blank-title case below it — a cached miss must
         // not short-circuit into returning null without trying the network once.
         cached(title, artist)?.let { return it }
+        // Disk tier: lyrics saved at download time (or any earlier successful fetch)
+        // survive process death, so an offline cold start still finds them.
+        val fromDisk = withContext(Dispatchers.IO) { loadFromDisk(title, artist) }
+        if (fromDisk != null) {
+            cache[cacheKey(title, artist)] = fromDisk
+            return fromDisk
+        }
         return fetchFromProviders(title, artist, durationMs, videoId)
     }
 

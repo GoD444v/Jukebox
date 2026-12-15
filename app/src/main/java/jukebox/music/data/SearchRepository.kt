@@ -737,7 +737,7 @@ class SearchRepository {
                 val localOnly = LikeStore.likedSongs().filter { it.videoId !in pageIds }
                 tracks = localOnly + tracks
             }
-            DetailPage(
+            val detailPage = DetailPage(
                 // Blank, NOT the browseId, when there is no header: library pages
                 // (FEmusic_liked_videos) have no header renderer at all, and handing
                 // back the raw id made the Liked songs screen render "FEmusic_lik…
@@ -748,13 +748,24 @@ class SearchRepository {
                 thumbnailUrl = thumbUrlOf(header).orEmpty(),
                 tracks = tracks
             )
+            // Snapshot for offline: the next cold start with no connection lists
+            // these tracks from disk instead of an empty page (Echo caches its
+            // playlist songs the same way). Liked videos are excluded — that page
+            // is rebuilt from LikeStore every time, cache and all.
+            if (browseId != "FEmusic_liked_videos") {
+                PlaylistDetailCache.put(browseId, detailPage)
+            }
+            detailPage
         } catch (_: Exception) {
             // Offline still shows what was liked on this device, rather than an
             // empty screen that reads as "the like button does nothing".
-            DetailPage(
-                title = "",
-                tracks = if (browseId == "FEmusic_liked_videos") LikeStore.likedSongs() else emptyList()
-            )
+            if (browseId == "FEmusic_liked_videos") {
+                DetailPage(title = "", tracks = LikeStore.likedSongs())
+            } else {
+                // Last online snapshot of this playlist, or truly nothing.
+                PlaylistDetailCache.get(browseId)
+                    ?: DetailPage(title = "", tracks = emptyList())
+            }
         }
     }
 

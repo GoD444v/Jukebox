@@ -96,6 +96,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -118,10 +119,13 @@ import jukebox.music.ui.components.JukeboxSeekSlider
 import jukebox.music.ui.components.NothingCropMarks
 import jukebox.music.ui.components.PlayerBackdrop
 import jukebox.music.ui.components.isNothingTheme
+import jukebox.music.ui.components.rememberNothingTokens
 import jukebox.music.ui.components.SongMenuSheet
 import jukebox.music.ui.components.playerButtonColors
 import jukebox.music.ui.theme.BorderBlack
+import jukebox.music.ui.theme.DotMatrixFontFamily
 import jukebox.music.ui.theme.MintTeal
+import jukebox.music.ui.theme.NothingRed
 import jukebox.music.ui.theme.JukeboxTheme
 import jukebox.music.ui.theme.NeonPink
 import jukebox.music.viewmodel.PlayerViewModel
@@ -181,6 +185,35 @@ fun FullSheetPlayer(
     val appleInspired = PlayerAppearancePrefs.appleMusicInspired
     val swipeSongs = PlayerAppearancePrefs.swipeToChangeSong
     val backdropStyle = PlayerAppearancePrefs.backgroundStyle
+    // Nothing player paint: a monochrome scheme swapped in for the whole sheet
+    // (black canvas in dark mode, white in light), independent of palette and
+    // of Apple Music Inspired — both toggles can be on. Chunky anatomy stays;
+    // only the paint, the dotted seekbar and the title face change.
+    val nothingStyle = PlayerAppearancePrefs.nothingStyle
+    val nothingTokens = rememberNothingTokens()
+    val baseScheme = MaterialTheme.colorScheme
+    val playerScheme = if (nothingStyle) {
+        baseScheme.copy(
+            background = nothingTokens.canvas,
+            surface = nothingTokens.surface1,
+            surfaceVariant = nothingTokens.surface2,
+            onBackground = nothingTokens.textPrimary,
+            onSurface = nothingTokens.textPrimary,
+            onSurfaceVariant = nothingTokens.textSecondary,
+            primary = NothingRed,
+            onPrimary = Color.White,
+            secondary = nothingTokens.textPrimary,
+            onSecondary = nothingTokens.canvas,
+            tertiary = nothingTokens.surface2,
+            onTertiary = nothingTokens.textPrimary,
+            outlineVariant = nothingTokens.border,
+            surfaceContainer = nothingTokens.surface1,
+            surfaceContainerHigh = nothingTokens.surface2,
+            surfaceContainerHighest = nothingTokens.surface2
+        )
+    } else {
+        baseScheme
+    }
     // The wash is blurred, so an always-generated thumbnail beats
     // maxresdefault here: it exists for far more videos and cannot 404 into a
     // plain sheet. hqdefault (480px) over mqdefault (320x180): the mesh and
@@ -192,7 +225,11 @@ fun FullSheetPlayer(
             "https://i.ytimg.com/vi/${vm.currentVideoId}/hqdefault.jpg"
         else -> null
     }
-    val (transportFill, transportInk) = playerButtonColors()
+    val (transportFill, transportInk) = if (nothingStyle) {
+        nothingTokens.textPrimary to nothingTokens.canvas
+    } else {
+        playerButtonColors()
+    }
     // Download state is read once here so the classic column and the
     // Apple-Inspired poster layout share the same flag.
     val currentDownload by JukeboxDownloads.downloads
@@ -228,6 +265,7 @@ fun FullSheetPlayer(
         if (showLyrics) showLyrics = false else sheetClosing = true
     }
 
+    MaterialTheme(colorScheme = playerScheme) {
     Box(modifier = Modifier.fillMaxSize()) {
         PlayerBackdrop(
             style = backdropStyle,
@@ -422,7 +460,8 @@ fun FullSheetPlayer(
                 ) {
                     Text(
                         vm.currentSongTitle,
-                        fontWeight = FontWeight.Black,
+                        fontFamily = if (nothingStyle) DotMatrixFontFamily else FontFamily.Default,
+                        fontWeight = if (nothingStyle) FontWeight.Normal else FontWeight.Black,
                         fontSize = 16.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -483,6 +522,7 @@ fun FullSheetPlayer(
             valueRange = 0f..duration.toFloat(),
             style = PlayerAppearancePrefs.sliderStyle,
             isPlaying = vm.isPlaying,
+            dotted = nothingStyle,
             modifier = Modifier.fillMaxWidth()
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -777,6 +817,7 @@ fun FullSheetPlayer(
                 null
             }
         )
+    }
     }
 
     // Equalizer studio: a full-screen Dialog, kept OUT of the scrollable Column so it
@@ -1482,7 +1523,8 @@ private fun AppleInspiredPlayerBody(
                             ) {
                                 Text(
                                     text = vm.currentSongTitle,
-                                    fontWeight = FontWeight.Black,
+                                    fontFamily = if (PlayerAppearancePrefs.nothingStyle) DotMatrixFontFamily else FontFamily.Default,
+                                    fontWeight = if (PlayerAppearancePrefs.nothingStyle) FontWeight.Normal else FontWeight.Black,
                                     fontSize = 20.sp,
                                     color = MaterialTheme.colorScheme.onTertiary,
                                     maxLines = 1,
@@ -1535,6 +1577,7 @@ private fun AppleInspiredPlayerBody(
                         valueRange = 0f..duration.toFloat(),
                         style = PlayerAppearancePrefs.sliderStyle,
                         isPlaying = vm.isPlaying,
+                        dotted = PlayerAppearancePrefs.nothingStyle,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(

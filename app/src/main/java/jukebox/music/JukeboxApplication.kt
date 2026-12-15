@@ -15,6 +15,7 @@ import jukebox.music.data.AppSettings
 import jukebox.music.data.BlockedSongs
 import jukebox.music.data.HiddenLocalSongs
 import jukebox.music.data.LikeStore
+import jukebox.music.data.PlaylistDetailCache
 import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.player.JukeboxEqualizer
@@ -169,6 +170,9 @@ class JukeboxApplication : Application(), SingletonImageLoader.Factory {
         // list from disk so the account section renders with no connection instead
         // of sitting on "Loading your playlists…" forever.
         AccountLibrary.init(this)
+        // Same offline story one level down: the last fetched tracklist of each
+        // YouTube playlist/album, so its detail page lists songs with no connection.
+        PlaylistDetailCache.init(this)
         // Before PlaybackService can attach the Equalizer: the saved on/off, preset
         // and band levels must be read before the audio session id arrives.
         JukeboxEqualizer.init(this)

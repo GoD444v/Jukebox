@@ -81,6 +81,14 @@ object PlayerAppearancePrefs {
         private set
     var swipeToChangeSong by mutableStateOf(true)
         private set
+    /**
+     * Nothing player paint (Echo's Nothing style): monochrome black/white
+     * hardware look with the dotted seekbar, independent of the palette and of
+     * [appleMusicInspired] — both toggles can be on at once. Black in dark
+     * mode, white in light mode; see NothingTokens.
+     */
+    var nothingStyle by mutableStateOf(false)
+        private set
 
     private var dataStore: DataStore<Preferences>? = null
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -100,6 +108,7 @@ object PlayerAppearancePrefs {
             hideVolumeSlider = prefs[booleanPreferencesKey("hide_volume_slider")] ?: false
             appleMusicInspired = prefs[booleanPreferencesKey("apple_music_inspired")] ?: true
             swipeToChangeSong = prefs[booleanPreferencesKey("swipe_to_change_song")] ?: true
+            nothingStyle = prefs[booleanPreferencesKey("player_nothing_style")] ?: false
         }
     }
 
@@ -152,6 +161,13 @@ object PlayerAppearancePrefs {
         }
     }
 
+    fun setNothingStyle(context: Context, value: Boolean) {
+        nothingStyle = value
+        scope.launch {
+            dataStore?.edit { it[booleanPreferencesKey("player_nothing_style")] = value }
+        }
+    }
+
     /** Restore from a backup file without emitting one write per field. */
     fun restore(
         context: Context,
@@ -161,7 +177,8 @@ object PlayerAppearancePrefs {
         miniPlayer: String,
         hideVolume: Boolean,
         appleMusicInspired: Boolean,
-        swipeToChangeSong: Boolean
+        swipeToChangeSong: Boolean,
+        nothingStyle: Boolean = false
     ) {
         backgroundStyle = background.toEnum(PlayerBackgroundStyle.APPLE_MUSIC)
         buttonStyle = buttons.toEnum(PlayerButtonStyle.DEFAULT)
@@ -170,6 +187,7 @@ object PlayerAppearancePrefs {
         hideVolumeSlider = hideVolume
         this.appleMusicInspired = appleMusicInspired
         this.swipeToChangeSong = swipeToChangeSong
+        this.nothingStyle = nothingStyle
         scope.launch {
             dataStore?.edit { prefs ->
                 prefs[stringPreferencesKey("player_background")] = backgroundStyle.name
@@ -181,6 +199,8 @@ object PlayerAppearancePrefs {
                     PlayerAppearancePrefs.appleMusicInspired
                 prefs[booleanPreferencesKey("swipe_to_change_song")] =
                     PlayerAppearancePrefs.swipeToChangeSong
+                prefs[booleanPreferencesKey("player_nothing_style")] =
+                    PlayerAppearancePrefs.nothingStyle
             }
         }
     }

@@ -36,7 +36,11 @@ import java.io.File
 object LocalArtExtractor {
 
     private const val DIR = "localart"
-    private const val MAX_SIZE = 512
+    // 1280px, not 512: the full player draws this cover ~340dp wide (≈1000px at
+    // xxxhdpi), and a 512px JPEG upscaled to that reads soft — the "low quality
+    // thumbnail" report. 1280 matches the largest still YouTube serves, so the
+    // extraction never throws detail away that the file actually carried.
+    private const val MAX_SIZE = 1280
 
     fun resolve(context: android.content.Context, song: LocalSong): LocalSong {
         val mediaId = mediaIdOf(song.filePath) ?: return song
@@ -142,9 +146,12 @@ object LocalArtExtractor {
         return thumbnailUri.substringAfterLast('/').toLongOrNull()?.takeIf { it > 0L }
     }
 
+    // The _v2 suffix is load-bearing: it orphans every 512px cache file from
+    // the previous cap, so existing songs re-extract at full size on next read
+    // instead of forever serving the soft version.
     internal fun artFileName(mediaId: Long, dateModified: Long): String =
-        "${mediaId}_$dateModified.jpg"
+        "${mediaId}_${dateModified}_v2.jpg"
 
     internal fun noneFileName(mediaId: Long, dateModified: Long): String =
-        "${mediaId}_$dateModified.none"
+        "${mediaId}_${dateModified}_v2.none"
 }

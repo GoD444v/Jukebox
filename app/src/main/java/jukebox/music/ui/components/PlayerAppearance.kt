@@ -581,9 +581,12 @@ fun JukeboxSeekSlider(
     isPlaying: Boolean = false,
     accent: Color = MaterialTheme.colorScheme.primary,
     enabled: Boolean = true,
+    // Nothing player style: solid elapsed line, dotted remainder, filled
+    // accent thumb — Echo's NothingDottedSeekbar paint on this same drag logic.
+    dotted: Boolean = false,
     onValueChangeFinished: () -> Unit = {}
 ) {
-    if (style == PlayerSliderStyle.DEFAULT) {
+    if (style == PlayerSliderStyle.DEFAULT && !dotted) {
         Slider(
             value = value,
             onValueChange = onValueChange,
@@ -628,6 +631,8 @@ fun JukeboxSeekSlider(
     val thumbRadius = if (style == PlayerSliderStyle.SLIM) 5.5.dp else 7.dp
     val trackHeight = if (style == PlayerSliderStyle.SLIM) 38.dp else 44.dp
     val inactive = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+    val dottedInk = MaterialTheme.colorScheme.onSurface
+    val dottedRest = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     val thumbFill = MaterialTheme.colorScheme.surface
 
     Canvas(
@@ -681,7 +686,27 @@ fun JukeboxSeekSlider(
         val centerY = size.height / 2f
         val endX = left + (right - left) * fraction
 
-        if (wavy) {
+        if (dotted) {
+            // Solid elapsed line in ink; discrete dots for the remainder, kept
+            // clear of the thumb so the playhead reads as one red dot on a line.
+            if (endX > left) {
+                drawLine(
+                    color = dottedInk,
+                    start = Offset(left, centerY),
+                    end = Offset(endX, centerY),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round
+                )
+            }
+            val dotR = 1.4.dp.toPx()
+            val spacing = 7.dp.toPx()
+            var x = endX + thumbPx + dotR * 2f
+            while (x <= right) {
+                drawCircle(color = dottedRest, radius = dotR, center = Offset(x, centerY))
+                x += spacing
+            }
+            drawCircle(color = accent, radius = thumbPx, center = Offset(endX, centerY))
+        } else if (wavy) {
             val wavelength = (if (squiggly) 17.dp else 34.dp).toPx()
             val amplitudePx = amplitude.dp.toPx()
             val step = 2.dp.toPx().coerceAtLeast(1f)
@@ -715,17 +740,20 @@ fun JukeboxSeekSlider(
             )
         }
 
-        drawCircle(
-            color = thumbFill,
-            radius = thumbPx,
-            center = Offset(endX, centerY)
-        )
-        drawCircle(
-            color = accent,
-            radius = thumbPx,
-            center = Offset(endX, centerY),
-            style = Stroke(if (style == PlayerSliderStyle.SLIM) 2.dp.toPx() else 3.dp.toPx())
-        )
+        // The dotted branch already drew its filled thumb above.
+        if (!dotted) {
+            drawCircle(
+                color = thumbFill,
+                radius = thumbPx,
+                center = Offset(endX, centerY)
+            )
+            drawCircle(
+                color = accent,
+                radius = thumbPx,
+                center = Offset(endX, centerY),
+                style = Stroke(if (style == PlayerSliderStyle.SLIM) 2.dp.toPx() else 3.dp.toPx())
+            )
+        }
     }
 }
 

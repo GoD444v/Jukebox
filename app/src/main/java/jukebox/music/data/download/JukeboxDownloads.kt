@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Requirements
 import jukebox.music.JukeboxApplication
 import jukebox.music.data.AppSettings
+import jukebox.music.data.LyricsRepository
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.StreamQuality
 import jukebox.music.data.db.JukeboxDatabase
@@ -242,7 +243,29 @@ object JukeboxDownloads {
                 // playlist cares about.
                 if (download.state == Download.STATE_COMPLETED) {
                     val song = songOf(download)
-                    if (song != null) syncScope.launch { sync.onCompleted(song) }
+                    if (song != null) {
+                        syncScope.launch { sync.onCompleted(song) }
+                        // Lyrics ride along with the download (Echo stores a lyrics
+                        // row beside the song the same way): fetch now, while the
+                        // network that just delivered the audio is still there, and
+                        // persist to the lyrics disk cache. Opening the song offline
+                        // later then finds its lyrics on disk instead of asking for
+                        // a connection. Best-effort — a lyrics miss must never fail
+                        // or delay the download itself.
+                        appContext?.let { ctx ->
+                            syncScope.launch {
+                                runCatching {
+                                    LyricsRepository(
+                                        cacheDirProvider = {
+                                            java.io.File(ctx.cacheDir, "lyrics")
+                                        }
+                                    ).getSyncedLyrics(
+                                        song.title, song.artist, 0L, song.videoId
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
