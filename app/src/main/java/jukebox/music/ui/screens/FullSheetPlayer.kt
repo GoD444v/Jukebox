@@ -238,9 +238,15 @@ fun FullSheetPlayer(
             lyricsControlsVisible = false
         }
     }
-    // Hidden controls leave the tree via AnimatedVisibility below, so they
-    // cannot catch taps meant for the empty lyrics area.
+    // Hidden controls leave composition below once faded (alpha-gated if),
+    // so they cannot catch taps meant for the empty lyrics area — and no
+    // AnimatedVisibility size animation compresses the title block mid-fade.
     val controlsShown = !showLyrics || !autoHideLyrics || lyricsControlsVisible
+    val controlsAlpha by animateFloatAsState(
+        targetValue = if (controlsShown) 1f else 0f,
+        animationSpec = tween(250),
+        label = "classicLyricsControlsAlpha"
+    )
     // The wash is blurred, so an always-generated thumbnail beats
     // maxresdefault here: it exists for far more videos and cannot 404 into a
     // plain sheet. hqdefault (480px) over mqdefault (320x180): the mesh and
@@ -353,13 +359,9 @@ fun FullSheetPlayer(
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-        androidx.compose.animation.AnimatedVisibility(
-            visible = controlsShown,
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut()
-        ) {
+        if (controlsShown || controlsAlpha > 0.05f) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().alpha(controlsAlpha),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -369,6 +371,7 @@ fun FullSheetPlayer(
                 ChunkyBtn(Icons.Filled.KeyboardArrowDown, "Close", MaterialTheme.colorScheme.surface, 48.dp, onClick = onClose)
             }
 
+            if (modernLyrics) Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (HomePrefs.equalizerEnabled) {
                     ChunkyBtn(Icons.Filled.Equalizer, "Equalizer", MaterialTheme.colorScheme.surface, 48.dp, onClick = { eqOpen = true })
@@ -472,11 +475,8 @@ fun FullSheetPlayer(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        androidx.compose.animation.AnimatedVisibility(
-            visible = controlsShown,
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut()
-        ) {
+        if (controlsShown || controlsAlpha > 0.05f) {
+        Box(modifier = Modifier.alpha(controlsAlpha)) {
         if (appleInspired) {
             // Echo's hierarchy: the title and artist sit together, left-aligned,
             // directly under the cover. Jukebox keeps its chunky yellow plate
@@ -584,16 +584,13 @@ fun FullSheetPlayer(
             }
         }
         }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
         val duration = vm.durationMs.coerceAtLeast(1L)
-        androidx.compose.animation.AnimatedVisibility(
-            visible = controlsShown,
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut()
-        ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        if (controlsShown || controlsAlpha > 0.05f) {
+        Box(modifier = Modifier.fillMaxWidth().alpha(controlsAlpha)) {
             Column {
                 JukeboxSeekSlider(
                     value = vm.positionMs.toFloat().coerceIn(0f, duration.toFloat()),
@@ -615,13 +612,9 @@ fun FullSheetPlayer(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        androidx.compose.animation.AnimatedVisibility(
-            visible = controlsShown,
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut()
-        ) {
+        if (controlsShown || controlsAlpha > 0.05f) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().alpha(controlsAlpha),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1255,11 +1248,34 @@ private fun PlayerSharedDialogs(
             // into the cutout runs the background edge-to-edge; the 40dp
             // top padding below keeps the button clear of the camera hole.
             val view = LocalView.current
+            val hideStatusBar = LyricsStyleStore.getHideStatusBar(context)
             SideEffect {
                 val dialogWindow = (view as? DialogWindowProvider)?.window
                 dialogWindow?.attributes = dialogWindow.attributes.apply {
                     layoutInDisplayCutoutMode =
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                // The dialog owns its window: hide the status bar on IT (the
+                // activity-level ImmersiveMode cannot reach this window).
+                // Swipe-down transiently reveals it, like Echo.
+                dialogWindow?.let { window ->
+                    val controller = androidx.core.view.WindowCompat.getInsetsController(
+                        window, window.decorView
+                    )
+                    controller.systemBarsBehavior =
+                        androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    if (hideStatusBar) {
+                        controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                    }
+                }
+            }
+            DisposableEffect(showLyricsFull) {
+                onDispose {
+                    val dialogWindow = (view as? DialogWindowProvider)?.window
+                    dialogWindow?.let { window ->
+                        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                            .show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                    }
                 }
             }
             Box(
@@ -1317,13 +1333,8 @@ private fun PlayerSharedDialogs(
                         .padding(start = 16.dp, top = 40.dp, end = 16.dp, bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                        if (fsControlsAlpha > 0.05f) {
-                            Box(modifier = Modifier.alpha(fsControlsAlpha)) {
-                                ChunkyBtn(Icons.Filled.KeyboardArrowDown, "Close", MaterialTheme.colorScheme.surface, 48.dp, onClick = onDismissLyricsFull)
-                            }
-                        }
-                    }
+                    // No close button in fullscreen lyrics: pull down, system
+                    // back, or the dialog's own scrim dismiss all still exit.
                     Spacer(modifier = Modifier.height(12.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         LyricsScreen(
@@ -1547,6 +1558,11 @@ private fun AppleInspiredPlayerBody(
         // alpha) so hidden controls leave the tree and cannot catch taps
         // meant for the lyrics area — taps then land on the hero below.
         val playerControlsShown = !showLyrics || !autoHideLyrics || lyricsControlsVisible
+        val playerControlsAlpha by animateFloatAsState(
+            targetValue = if (playerControlsShown) 1f else 0f,
+            animationSpec = tween(250),
+            label = "applePlayerControlsAlpha"
+        )
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -1588,12 +1604,12 @@ private fun AppleInspiredPlayerBody(
         // mesh backdrop shows through (hero art skipped above) and the
         // controls sit on a frosted glass plate: blurred saturated cover
         // under a theme tint, fading with the artwork when lyrics open.
-        androidx.compose.animation.AnimatedVisibility(
-            visible = playerControlsShown,
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut()
+        if (playerControlsShown || playerControlsAlpha > 0.05f) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(playerControlsAlpha)
         ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
             if (backdropStyle == PlayerBackgroundStyle.LIQUID_GLASS) {
                 Box(
                     modifier = Modifier

@@ -50,6 +50,7 @@ object LyricsStyleStore {
     private const val KEY_APPLE_BLUR = "lyrics_apple_blur"
     private const val KEY_STANDARD_BLUR = "lyrics_standard_blur"
     private const val KEY_AUTOSCROLL = "lyrics_auto_scroll"
+    private const val KEY_HIDE_STATUS = "lyrics_hide_status_bar"
 
     fun getMode(context: Context): LyricHighlight = try {
         val stored = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -200,5 +201,19 @@ object LyricsStyleStore {
     fun setAutoScroll(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_AUTOSCROLL, on).apply()
+    }
+
+    /**
+     * Hide the status bar in fullscreen lyrics (Echo's hideStatusBar pref;
+     * Echo defaults it off, Jukebox defaults it on per explicit request).
+     * Swipe-down transiently reveals it (system behaviour flag).
+     */
+    fun getHideStatusBar(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_HIDE_STATUS, true)
+
+    fun setHideStatusBar(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_HIDE_STATUS, on).apply()
     }
 }

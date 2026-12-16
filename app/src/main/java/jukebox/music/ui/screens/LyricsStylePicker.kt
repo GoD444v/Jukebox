@@ -111,6 +111,7 @@ fun LyricsStyleSection() {
     var appleBlur by remember { mutableStateOf(LyricsStyleStore.getAppleBlur(context)) }
     var standardBlur by remember { mutableStateOf(LyricsStyleStore.getStandardBlur(context)) }
     var autoScroll by remember { mutableStateOf(LyricsStyleStore.getAutoScroll(context)) }
+    var hideStatusBar by remember { mutableStateOf(LyricsStyleStore.getHideStatusBar(context)) }
     var highlightOpen by remember { mutableStateOf(false) }
     val cardShape = RoundedCornerShape(16.dp)
     val rowShape = RoundedCornerShape(12.dp)
@@ -377,6 +378,29 @@ fun LyricsStyleSection() {
                     }
                 }
                 Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(BorderBlack))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Hide status bar in fullscreen", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Fullscreen lyrics only · swipe down reveals it", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = hideStatusBar,
+                        onCheckedChange = { on ->
+                            LyricsStyleStore.setHideStatusBar(context, on)
+                            hideStatusBar = on
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        )
+                    )
+                }
                 // Auto-hide applies while lyrics are on, in both page modes:
                 // controls fade out after a few seconds, tap/drag brings them back.
                 Row(

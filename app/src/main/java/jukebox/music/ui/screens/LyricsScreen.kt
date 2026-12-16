@@ -322,7 +322,9 @@ private fun SyncedList(
     // Dragging the list pauses the follow (Echo behaviour); the resume pill
     // below re-enables it. The setting only gates whether following exists.
     var autoScrollPaused by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(activeIndex) {
+    // Keyed on the pause flag too: tapping Re-sync re-runs this and scrolls
+    // to the current line immediately, instead of waiting for the next line.
+    LaunchedEffect(activeIndex, autoScrollPaused, autoScrollPref) {
         if (activeIndex >= 0 && autoScrollPref && !autoScrollPaused) {
             listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
         }
