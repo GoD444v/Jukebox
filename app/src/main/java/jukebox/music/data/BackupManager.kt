@@ -59,7 +59,7 @@ object BackupManager {
         val appleMusicInspired: Boolean = true,
         val swipeToChangeSong: Boolean = true,
         val playerNothingStyle: Boolean = false,
-        val lyricsPageStyle: String = "ECHO",
+        val lyricsPageStyle: String = "MODERN",
         val lyricsAutoHide: Boolean = true
     )
 
@@ -163,7 +163,7 @@ object BackupManager {
                     s["swipeToChangeSong"]?.jsonPrimitive?.booleanOrNull ?: true,
                 playerNothingStyle =
                     s["playerNothingStyle"]?.jsonPrimitive?.booleanOrNull ?: false,
-                lyricsPageStyle = str("lyricsPageStyle").ifBlank { "ECHO" },
+                lyricsPageStyle = str("lyricsPageStyle").ifBlank { "MODERN" },
                 lyricsAutoHide =
                     s["lyricsAutoHide"]?.jsonPrimitive?.booleanOrNull ?: true
             )

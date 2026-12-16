@@ -226,7 +226,7 @@ fun FullSheetPlayer(
     // Lyrics page: Echo paints the thumbnail gradient behind the whole player
     // and enlarges/fades the lines; Jukebox keeps the previous backdrop and
     // card. The player layout and controls are identical either way.
-    val echoLyrics = LyricsStyleStore.getPageStyle(context) == LyricsPageStyle.ECHO
+    val modernLyrics = LyricsStyleStore.getPageStyle(context) == LyricsPageStyle.MODERN
     val autoHideLyrics = LyricsStyleStore.getAutoHide(context)
     val lyricsInk = if (nothingStyle) nothingTokens.textPrimary else Color.White
     // Classic-layout control auto-hide while lyrics are on (tap/drag revives).
@@ -309,7 +309,7 @@ fun FullSheetPlayer(
 
     MaterialTheme(colorScheme = playerScheme) {
     Box(modifier = Modifier.fillMaxSize()) {
-        if (showLyrics && echoLyrics && !nothingStyle) {
+        if (showLyrics && modernLyrics && !nothingStyle) {
             // Echo page: thumbnail-colour gradient behind the whole player.
             // Buttons and layout below are untouched Jukebox.
             LyricsGradientBackground(
@@ -367,7 +367,11 @@ fun FullSheetPlayer(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ChunkyBtn(Icons.Filled.KeyboardArrowDown, "Close", MaterialTheme.colorScheme.surface, 48.dp, onClick = onClose)
+            // Modern page: no down/back button on the player (pull-down and
+            // system back still close it), in either layout state.
+            if (!modernLyrics) {
+                ChunkyBtn(Icons.Filled.KeyboardArrowDown, "Close", MaterialTheme.colorScheme.surface, 48.dp, onClick = onClose)
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (HomePrefs.equalizerEnabled) {
@@ -457,9 +461,9 @@ fun FullSheetPlayer(
                     // hide instead of hanging 80dp past the container and over the title.
                     height = boxHeight,
                     // Echo page: plain (no card) over the gradient, Echo lines.
-                    plain = echoLyrics,
-                    echoStyle = echoLyrics,
-                    plainInk = if (echoLyrics) lyricsInk else null,
+                    plain = modernLyrics,
+                    modernStyle = modernLyrics,
+                    plainInk = if (modernLyrics) lyricsInk else null,
                     onInteract = {
                         lyricsControlsVisible = true
                         lyricsShowPulse++
@@ -1197,6 +1201,7 @@ private fun PlayerSharedDialogs(
     // Back closes the dialog first.
     if (showLyricsFull) {
         BackHandler { onDismissLyricsFull() }
+        val modernFs = LyricsStyleStore.getPageStyle(context) == LyricsPageStyle.MODERN
         var fsControlsVisible by remember { mutableStateOf(true) }
         var fsShowPulse by remember { mutableIntStateOf(0) }
         LaunchedEffect(showLyricsFull, fsControlsVisible, fsShowPulse) {
@@ -1251,7 +1256,10 @@ private fun PlayerSharedDialogs(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
+                    .background(
+                        if (modernFs && !PlayerAppearancePrefs.nothingStyle) Color.Transparent
+                        else MaterialTheme.colorScheme.background
+                    )
                     .offset { IntOffset(0, fsPullAnimated.roundToInt()) }
                     .pointerInput(Unit) {
                         detectTapGestures {
@@ -1259,6 +1267,12 @@ private fun PlayerSharedDialogs(
                         }
                     }
             ) {
+                if (modernFs && !PlayerAppearancePrefs.nothingStyle) {
+                    LyricsGradientBackground(
+                        artUrl = vm.currentSong()?.thumbnailUrl,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 // Pull strip behind everything: only empty top-edge drags land
                 // here (the list and the close button consume their own), so
                 // lyric scrolling is never stolen.
@@ -1307,7 +1321,8 @@ private fun PlayerSharedDialogs(
                             vm = vm,
                             expanded = true,
                             plain = true,
-                            echoStyle = LyricsStyleStore.getPageStyle(context) == LyricsPageStyle.ECHO,
+                            modernStyle = modernFs,
+                            plainInk = if (modernFs && !PlayerAppearancePrefs.nothingStyle) Color.White else null,
                             onInteract = {
                                 fsControlsVisible = true
                                 fsShowPulse++
@@ -1353,7 +1368,7 @@ private fun AppleInspiredPlayerBody(
     val context = LocalContext.current
     var showSleepDialog by remember { mutableStateOf(false) }
     val outputName = rememberOutputDeviceName()
-    val echoLyrics = LyricsStyleStore.getPageStyle(context) == LyricsPageStyle.ECHO
+    val modernLyrics = LyricsStyleStore.getPageStyle(context) == LyricsPageStyle.MODERN
     val autoHideLyrics = LyricsStyleStore.getAutoHide(context)
     val appleNothingTokens = rememberNothingTokens()
     val lyricsInk = if (PlayerAppearancePrefs.nothingStyle) appleNothingTokens.textPrimary else Color.White
@@ -1430,7 +1445,7 @@ private fun AppleInspiredPlayerBody(
                 .fillMaxSize()
                 .alpha(1f - artAlpha)
                 .background(
-                    if (echoLyrics && !PlayerAppearancePrefs.nothingStyle) Color.Transparent else bg
+                    if (modernLyrics && !PlayerAppearancePrefs.nothingStyle) Color.Transparent else bg
                 )
         )
         // Bottom scrim so the solid chunky controls stay legible over bright
@@ -1442,9 +1457,9 @@ private fun AppleInspiredPlayerBody(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.35f to Color.Transparent,
-                            0.55f to (if (echoLyrics && !PlayerAppearancePrefs.nothingStyle) Color.Black else bg).copy(alpha = 0.25f),
-                            0.75f to (if (echoLyrics && !PlayerAppearancePrefs.nothingStyle) Color.Black else bg).copy(alpha = 0.65f),
-                            1.00f to (if (echoLyrics && !PlayerAppearancePrefs.nothingStyle) Color.Black else bg).copy(alpha = 0.94f)
+                            0.55f to (if (modernLyrics && !PlayerAppearancePrefs.nothingStyle) Color.Black else bg).copy(alpha = 0.25f),
+                            0.75f to (if (modernLyrics && !PlayerAppearancePrefs.nothingStyle) Color.Black else bg).copy(alpha = 0.65f),
+                            1.00f to (if (modernLyrics && !PlayerAppearancePrefs.nothingStyle) Color.Black else bg).copy(alpha = 0.94f)
                         )
                     )
                 )
@@ -1549,8 +1564,8 @@ private fun AppleInspiredPlayerBody(
                     vm = vm,
                     expanded = true,
                     plain = true,
-                    echoStyle = echoLyrics,
-                    plainInk = if (echoLyrics) lyricsInk else null,
+                    modernStyle = modernLyrics,
+                    plainInk = if (modernLyrics) lyricsInk else null,
                     plainControlsVisible = lyricsControlsVisible,
                     onInteract = {
                         lyricsControlsVisible = true

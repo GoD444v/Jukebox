@@ -95,6 +95,9 @@ object UnisonLyrics {
         val lineText = StringBuilder()
         val spanText = StringBuilder()
         var words = ArrayList<LyricWord>(8)
+        // Untrimmed span texts, parallel to [words]: the only place the
+        // syllable-vs-word boundary survives (see the </p> handling below).
+        val rawSpans = ArrayList<String>(8)
         var inP = false
         var inSpan = false
         var lineBegin = -1L
@@ -109,6 +112,7 @@ object UnisonLyrics {
                         lineBegin = ttmlTime(parser.getAttributeValue(null, "begin")) ?: -1L
                         lineText.clear()
                         words = ArrayList(8)
+                        rawSpans.clear()
                     }
                     "span" -> if (inP) {
                         inSpan = true
@@ -124,13 +128,24 @@ object UnisonLyrics {
                         val w = spanText.toString().trim()
                         if (inP && w.isNotEmpty() && spanStart >= 0) {
                             words.add(LyricWord(w, spanStart, if (spanEnd >= 0) spanEnd else spanStart))
+                            rawSpans.add(spanText.toString())
                         }
                         if (inP) lineText.append(spanText)
                     }
                     "p" -> {
                         inP = false
                         val text = lineText.toString().trim().replace(Regex("\\s+"), " ")
-                        if (lineBegin >= 0 && text.isNotEmpty()) out.add(LyricLine(lineBegin, text, words.toList()))
+                        // Syllable spans of one word have no whitespace between
+                        // them ("Nev"+"er"); word spans do. Mark fragments so
+                        // the renderer joins them instead of splitting words.
+                        val spaced = words.mapIndexed { i, word ->
+                            val raw = rawSpans.getOrNull(i).orEmpty()
+                            val nextRaw = rawSpans.getOrNull(i + 1)
+                            val joinsNext = nextRaw != null && raw.isNotEmpty() &&
+                                !raw.last().isWhitespace() && !nextRaw.first().isWhitespace()
+                            if (joinsNext) word.copy(spaceAfter = false) else word
+                        }
+                        if (lineBegin >= 0 && text.isNotEmpty()) out.add(LyricLine(lineBegin, text, spaced))
                     }
                 }
             }

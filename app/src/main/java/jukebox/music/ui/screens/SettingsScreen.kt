@@ -3118,7 +3118,7 @@ private fun BackupUpdateSection(
                 context,
                 runCatching {
                     jukebox.music.data.models.LyricsPageStyle.valueOf(s.lyricsPageStyle)
-                }.getOrDefault(jukebox.music.data.models.LyricsPageStyle.ECHO)
+                }.getOrDefault(jukebox.music.data.models.LyricsPageStyle.MODERN)
             )
             jukebox.music.data.models.LyricsStyleStore.setAutoHide(context, s.lyricsAutoHide)
             homeVm.loadPersonalized()

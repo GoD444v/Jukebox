@@ -58,9 +58,18 @@ object WordTiming {
      * written without it (kana, Han), where one character is one unit. Otherwise a
      * Japanese line arrives as a single span and every style lights it whole.
      */
-    private fun unitsOf(text: String): List<String> =
+    /**
+     * (unit, endsToken): a character unit inside an unspaced-script token does
+     * NOT end the token, so it must not gain a space after it when the line is
+     * rebuilt word by word — every kana would otherwise render spaced apart.
+     */
+    private fun unitsOf(text: String): List<Pair<String, Boolean>> =
         text.trim().split(WHITESPACE).filter { it.isNotEmpty() }.flatMap { token ->
-            if (token.any(::isUnspaced)) token.map(Char::toString) else listOf(token)
+            if (token.any(::isUnspaced)) {
+                token.mapIndexed { i, ch -> ch.toString() to (i == token.lastIndex) }
+            } else {
+                listOf(token to true)
+            }
         }
 
     private fun isUnspaced(c: Char): Boolean {
@@ -71,15 +80,15 @@ object WordTiming {
     }
 
     /** Units laid end to end across the span, each as long as it is wide. */
-    private fun spread(units: List<String>, startMs: Long, spanMs: Long): List<LyricWord> {
-        val total = units.sumOf { it.length }
+    private fun spread(units: List<Pair<String, Boolean>>, startMs: Long, spanMs: Long): List<LyricWord> {
+        val total = units.sumOf { it.first.length }
         val words = ArrayList<LyricWord>(units.size)
         var cursor = startMs
-        units.forEachIndexed { i, unit ->
+        units.forEachIndexed { i, (unit, endsToken) ->
             // The last unit takes the remainder, so rounding cannot drift the end.
             val end = if (i == units.lastIndex) startMs + spanMs
             else cursor + spanMs * unit.length / total
-            words.add(LyricWord(unit, cursor, end))
+            words.add(LyricWord(unit, cursor, end, spaceAfter = endsToken))
             cursor = end
         }
         return words

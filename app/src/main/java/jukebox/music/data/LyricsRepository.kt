@@ -32,6 +32,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
@@ -114,7 +115,9 @@ class LyricsRepository(
         }.getOrNull() ?: return null
         val safe = if (encoded.length <= 120) encoded
         else encoded.take(100) + "_" + cacheKey(title, artist).hashCode().toString(16)
-        return File(dir, "$safe.json")
+        // _v2 orphans caches written before syllable joining (spaceAfter):
+        // those files render "gold en brown" forever if kept.
+        return File(dir, "$safe.v2.json")
     }
 
     /** Synchronous disk write. Internal so the round-trip test can pin the format. */
@@ -149,6 +152,7 @@ class LyricsRepository(
                                 put("text", word.text)
                                 put("startMs", word.startMs)
                                 put("endMs", word.endMs)
+                                put("spaceAfter", word.spaceAfter)
                             })
                         }
                     })
@@ -171,7 +175,8 @@ class LyricsRepository(
                     LyricWord(
                         text = wo["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         startMs = wo["startMs"]?.jsonPrimitive?.longOrNull ?: 0L,
-                        endMs = wo["endMs"]?.jsonPrimitive?.longOrNull ?: 0L
+                        endMs = wo["endMs"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        spaceAfter = wo["spaceAfter"]?.jsonPrimitive?.booleanOrNull ?: true
                     )
                 },
                 translation = s("translation"),

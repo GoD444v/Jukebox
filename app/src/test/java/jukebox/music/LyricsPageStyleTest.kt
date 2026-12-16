@@ -13,9 +13,9 @@ import org.junit.Test
 class LyricsPageStyleTest {
 
     @Test
-    fun `modern player defaults to the echo page`() {
+    fun `modern player defaults to the modern page`() {
         assertEquals(
-            LyricsPageStyle.ECHO,
+            LyricsPageStyle.MODERN,
             LyricsStyleStore.defaultPageStyle(appleInspired = true)
         )
     }

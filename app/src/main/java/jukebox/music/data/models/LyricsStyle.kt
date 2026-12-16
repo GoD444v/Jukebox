@@ -7,12 +7,20 @@ import android.content.Context
  *
  * JUKEBOX is the original page: lyrics take the artwork slot (chunky card in
  * the classic layout, plain in Apple-Inspired) over the chosen backdrop.
- * ECHO is Echo's page: thumbnail-colour gradient behind the whole player,
- * large bold fading lines — with every player control unchanged.
+ * MODERN is the Echo-style page: thumbnail-colour gradient behind the whole
+ * player, large bold fading lines — with every player control unchanged.
+ * (Stored as "ECHO" before the rename; the getter still reads that.)
  */
 enum class LyricsPageStyle {
     JUKEBOX,
-    ECHO
+    MODERN
+}
+
+/** Horizontal placement of lyric lines, both page modes. Default LEFT. */
+enum class LyricsPosition {
+    LEFT,
+    CENTER,
+    RIGHT
 }
 
 /** Word-highlight renderer for synced lyrics. */
@@ -38,6 +46,10 @@ object LyricsStyleStore {
     private const val KEY_ROMANIZE = "lyrics_romanize"
     private const val KEY_PAGE = "lyrics_page_style"
     private const val KEY_AUTOHIDE = "lyrics_auto_hide_controls"
+    private const val KEY_POSITION = "lyrics_position"
+    private const val KEY_APPLE_BLUR = "lyrics_apple_blur"
+    private const val KEY_STANDARD_BLUR = "lyrics_standard_blur"
+    private const val KEY_AUTOSCROLL = "lyrics_auto_scroll"
 
     fun getMode(context: Context): LyricHighlight = try {
         val stored = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -105,7 +117,7 @@ object LyricsStyleStore {
      * without a Context.
      */
     internal fun defaultPageStyle(appleInspired: Boolean): LyricsPageStyle =
-        if (appleInspired) LyricsPageStyle.ECHO else LyricsPageStyle.JUKEBOX
+        if (appleInspired) LyricsPageStyle.MODERN else LyricsPageStyle.JUKEBOX
 
     /**
      * Explicit page pick, or the onboarding-derived default. An explicit pick
@@ -116,8 +128,10 @@ object LyricsStyleStore {
         val stored = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .getString(KEY_PAGE, null)
         if (stored != null) {
+            // "ECHO" was this value's name before the rename to Modern.
+            if (stored == "ECHO") return LyricsPageStyle.MODERN
             return runCatching { LyricsPageStyle.valueOf(stored) }
-                .getOrDefault(LyricsPageStyle.ECHO)
+                .getOrDefault(LyricsPageStyle.MODERN)
         }
         return defaultPageStyle(
             jukebox.music.data.PlayerAppearancePrefs.appleMusicInspired
@@ -140,5 +154,51 @@ object LyricsStyleStore {
     fun setAutoHide(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_AUTOHIDE, on).apply()
+    }
+
+    /** Line placement, both page modes. LEFT by default (Echo's default). */
+    fun getPosition(context: Context): LyricsPosition {
+        val stored = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_POSITION, null)
+        return runCatching { LyricsPosition.valueOf(stored ?: "") }
+            .getOrDefault(LyricsPosition.LEFT)
+    }
+
+    fun setPosition(context: Context, position: LyricsPosition) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_POSITION, position.name).apply()
+    }
+
+    /** Blur inactive lines under the Apple/Apple V2 highlight styles. Off by default. */
+    fun getAppleBlur(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_APPLE_BLUR, false)
+
+    fun setAppleBlur(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_APPLE_BLUR, on).apply()
+    }
+
+    /** Blur inactive lines under every non-Apple highlight style. Off by default. */
+    fun getStandardBlur(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_STANDARD_BLUR, false)
+
+    fun setStandardBlur(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_STANDARD_BLUR, on).apply()
+    }
+
+    /**
+     * Follow the sung line automatically. On by default; dragging the list
+     * pauses the follow (with a resume affordance) without changing this.
+     */
+    fun getAutoScroll(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTOSCROLL, true)
+
+    fun setAutoScroll(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUTOSCROLL, on).apply()
     }
 }

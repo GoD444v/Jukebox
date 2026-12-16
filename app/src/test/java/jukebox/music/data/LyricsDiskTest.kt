@@ -28,7 +28,9 @@ class LyricsDiskTest {
                     timeMs = 1_000,
                     text = "Hello world",
                     words = listOf(
-                        LyricWord("Hello", 1_000, 1_400),
+                        // spaceAfter=false: a syllable fragment that must join
+                        // the next word ("gold"+"en"), not split it.
+                        LyricWord("Hello", 1_000, 1_400, spaceAfter = false),
                         LyricWord("world", 1_450, 1_900)
                     ),
                     translation = "Bonjour le monde",

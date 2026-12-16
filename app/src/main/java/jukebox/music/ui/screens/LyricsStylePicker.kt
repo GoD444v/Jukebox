@@ -45,9 +45,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import jukebox.music.data.models.LyricHighlight
 import jukebox.music.data.models.LyricsPageStyle
+import jukebox.music.data.models.LyricsPosition
 import jukebox.music.data.models.LyricsStyleStore
+import jukebox.music.ui.components.ChunkyWindow
 import jukebox.music.data.lyrics.LyricsProviderRegistry
 import jukebox.music.ui.theme.BorderBlack
 
@@ -104,6 +107,11 @@ fun LyricsStyleSection() {
     var customColor by remember { mutableStateOf(LyricsStyleStore.getCustomColor(context)) }
     var pageStyle by remember { mutableStateOf(LyricsStyleStore.getPageStyle(context)) }
     var autoHide by remember { mutableStateOf(LyricsStyleStore.getAutoHide(context)) }
+    var position by remember { mutableStateOf(LyricsStyleStore.getPosition(context)) }
+    var appleBlur by remember { mutableStateOf(LyricsStyleStore.getAppleBlur(context)) }
+    var standardBlur by remember { mutableStateOf(LyricsStyleStore.getStandardBlur(context)) }
+    var autoScroll by remember { mutableStateOf(LyricsStyleStore.getAutoScroll(context)) }
+    var highlightOpen by remember { mutableStateOf(false) }
     val cardShape = RoundedCornerShape(16.dp)
     val rowShape = RoundedCornerShape(12.dp)
     val wordColor = customColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
@@ -167,7 +175,7 @@ fun LyricsStyleSection() {
                 Text("Lyrics page", fontWeight = FontWeight.Black, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                 listOf(
                     LyricsPageStyle.JUKEBOX to "Jukebox",
-                    LyricsPageStyle.ECHO to "Echo"
+                    LyricsPageStyle.MODERN to "Modern"
                 ).forEach { (value, label) ->
                     val selected = pageStyle == value
                     Row(
@@ -197,7 +205,7 @@ fun LyricsStyleSection() {
                             Text(label, fontWeight = FontWeight.Black, fontSize = 14.sp,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
                             Text(
-                                if (value == LyricsPageStyle.ECHO) "Thumbnail gradient · large fading lines"
+                                if (value == LyricsPageStyle.MODERN) "Thumbnail gradient · large fading lines"
                                 else "Chunky card · centred lines",
                                 fontSize = 11.sp,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
@@ -206,9 +214,13 @@ fun LyricsStyleSection() {
                         }
                     }
                 }
-                Text("Highlight style", fontWeight = FontWeight.Black, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                ModeLabels.forEach { (value, label) ->
-                    val selected = mode == value
+                Text("Lyrics position", fontWeight = FontWeight.Black, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                listOf(
+                    LyricsPosition.LEFT to "Left",
+                    LyricsPosition.CENTER to "Center",
+                    LyricsPosition.RIGHT to "Right"
+                ).forEach { (value, label) ->
+                    val selected = position == value
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -220,8 +232,8 @@ fun LyricsStyleSection() {
                                 selected = selected,
                                 role = Role.RadioButton,
                                 onClick = {
-                                    LyricsStyleStore.setMode(context, value)
-                                    mode = value
+                                    LyricsStyleStore.setPosition(context, value)
+                                    position = value
                                 }
                             )
                             .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -234,6 +246,76 @@ fun LyricsStyleSection() {
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(label, fontWeight = FontWeight.Black, fontSize = 14.sp,
                             color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                // Highlight opens in its own window (like the player-style
+                // pickers); this page stays a settings list.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rowShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(3.dp, BorderBlack, rowShape)
+                        .clickable { highlightOpen = true }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Lyrics highlight", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            ModeLabels.firstOrNull { it.first == mode }?.second ?: mode.name,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (highlightOpen) {
+                    ChunkyWindow(
+                        title = "Lyrics highlight",
+                        onDismissRequest = { highlightOpen = false },
+                        scrollContent = true
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ModeLabels.forEach { (value, label) ->
+                                val selected = mode == value
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(rowShape)
+                                        .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                        .border(3.dp, BorderBlack, rowShape)
+                                        .selectable(
+                                            selected = selected,
+                                            role = Role.RadioButton,
+                                            onClick = {
+                                                LyricsStyleStore.setMode(context, value)
+                                                mode = value
+                                                highlightOpen = false
+                                            }
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(18.dp).clip(CircleShape)
+                                            .background(if (selected) MaterialTheme.colorScheme.onPrimary else Color.Transparent)
+                                            .border(3.dp, if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, CircleShape)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(label, fontWeight = FontWeight.Black, fontSize = 14.sp,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
                     }
                 }
                 Text("Word color", fontWeight = FontWeight.Black, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
@@ -311,6 +393,75 @@ fun LyricsStyleSection() {
                         onCheckedChange = { on ->
                             LyricsStyleStore.setAutoHide(context, on)
                             autoHide = on
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        )
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-scroll lyrics", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Follow the sung line · dragging pauses it", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = autoScroll,
+                        onCheckedChange = { on ->
+                            LyricsStyleStore.setAutoScroll(context, on)
+                            autoScroll = on
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        )
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Apple Music lyrics blur", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Blur inactive lines in Apple styles", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = appleBlur,
+                        onCheckedChange = { on ->
+                            LyricsStyleStore.setAppleBlur(context, on)
+                            appleBlur = on
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        )
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Standard lyrics blur", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Blur inactive lines in other styles", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = standardBlur,
+                        onCheckedChange = { on ->
+                            LyricsStyleStore.setStandardBlur(context, on)
+                            standardBlur = on
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = MaterialTheme.colorScheme.primary,

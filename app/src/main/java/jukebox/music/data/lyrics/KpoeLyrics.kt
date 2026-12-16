@@ -97,7 +97,13 @@ object KpoeLyrics {
                         ?: w["duration"]?.jsonPrimitive?.intOrNull?.toLong()
                         ?: w["duration"]?.jsonPrimitive?.doubleOrNull?.let { (it * 1000).toLong() }
                         ?: 0L
-                    LyricWord(wt, start, (start + dur).coerceAtLeast(start))
+                    // Syllabus entries are syllables: only a word-final one
+                    // carries the trailing space ("Gold" + "en "). Marking the
+                    // fragments spaceAfter=false keeps "golden" in one piece.
+                    LyricWord(
+                        wt, start, (start + dur).coerceAtLeast(start),
+                        spaceAfter = wt.lastOrNull()?.isWhitespace() == true
+                    )
                 }.orEmpty()
                 // Line time missing but words timed (absolute ms): inherit first word.
                 if ((timeMs == null || timeMs <= 0) && words.isNotEmpty()) timeMs = words.first().startMs

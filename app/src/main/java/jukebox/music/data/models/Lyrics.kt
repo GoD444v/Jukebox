@@ -28,7 +28,15 @@ data class LyricLine(
 data class LyricWord(
     val text: String,
     val startMs: Long,
-    val endMs: Long
+    val endMs: Long,
+    /**
+     * Whether a space follows this unit when the active line is rebuilt word
+     * by word. False for syllable fragments inside one word ("Gold"+"en "),
+     * so the renderer joins them instead of splitting the word ("gold en").
+     * Providers that carry the trailing space inside [text] itself (Kugou,
+     * KPoE word-final syllables) are unaffected either way.
+     */
+    val spaceAfter: Boolean = true
 )
 
 /** Synced lines plus a plain-text fallback when no timestamps exist. */
