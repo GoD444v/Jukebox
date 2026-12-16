@@ -1,65 +1,35 @@
-HEAD
-*.iml
-.gradle
-.kotlin
-/local.properties
-/.superpowers/
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/vcs.xml
-/.idea/navEditor.xml
-/.idea/deploymentTargetSelector.xml
-/.idea/misc.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
-=======
-# Gradle files
+# Android / Gradle
 .gradle/
+.kotlin/
 build/
-
-# Local configuration file (sdk path, etc)
 local.properties
-
-# Log/OS Files
-*.log
-
-# Android Studio generated files and folders
+*.iml
+.idea/
 captures/
 .externalNativeBuild/
 .cxx/
-*.aab
-*.apk
-output-metadata.json
 
-# IntelliJ
-*.iml
-.idea/
-misc.xml
-deploymentTargetDropDown.xml
-render.experimental.xml
-
-# Keystore files
+# Signing material — never commit release keys or credentials
+keystore.properties
 *.jks
 *.keystore
 
-# Release signing credentials (passwords - never commit)
-keystore.properties
-signing.properties
+# The debug key is public by design and committed so debug builds are
+# reproducible. It can sign debug builds only; never use it for a release.
+!keystore/debug.keystore
 
-# Google Services (e.g. APIs or Firebase)
-google-services.json
+# Release artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
 
-# Android Profiling
-*.hprof
- 27110a5a8f6df538d8e5f6c8e2fa5b4c44fa1d79
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
 
-# graphify generated output
-graphify-out/
-
+# Local tooling graphs
+.planning/

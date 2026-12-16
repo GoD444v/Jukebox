@@ -18,9 +18,13 @@ plugins {
  * When the file is missing the RELEASE BUILD HARD FAILS. That is deliberate:
  * Gradle's default is to emit `app-release-unsigned.apk`, which looks exactly
  * like a release artifact but cannot be installed and is not what was asked
- * for. Failing loudly is the only safe outcome. Debug builds are untouched and
- * keep working with no keystore at all.
+ * for. Failing loudly is the only safe outcome.
+ *
+ * Debug builds use the committed, public debug key in `keystore/`, so every
+ * build has the same signing identity and never depends on a developer's home
+ * folder.
  */
+val debugKeystoreFile = rootProject.file("keystore/debug.keystore")
 val releaseSigningFile = rootProject.file("keystore.properties")
 val releaseSigning = Properties().apply {
     if (releaseSigningFile.exists()) {
@@ -31,20 +35,31 @@ val hasReleaseSigning = releaseSigning.getProperty("storeFile") != null &&
         releaseSigning.getProperty("keyAlias") != null
 
 android {
-    namespace = "nebula.music"
+    namespace = "jukebox.music"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "nebula.music"
+        applicationId = "jukebox.music"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 3
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
+        // Committed debug key. The password is the Android convention and is
+        // intentionally public; this key must never sign a release build.
+        create("debugRepo") {
+            storeFile = debugKeystoreFile
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
         if (hasReleaseSigning) {
             create("release") {
                 // storeFile is resolved against the repo root, so the property may
@@ -62,6 +77,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debugRepo")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -143,6 +161,11 @@ dependencies {
     implementation("com.google.mlkit:translate:17.0.3")
     // ponytail: pinned to media3 catalog version 1.6.1; skipped media3-ui (no video widgets)
     implementation("androidx.media3:media3-session:1.6.1")
+    // Export audio: remuxes a downloaded song to AAC in an .m4a container.
+    implementation("androidx.media3:media3-transformer:1.6.1")
+    // Real MP3 encoding: Android has decoders only, so LAME is the encoder.
+    // jump3r is the pure-Java LAME port (LGPL, compatible with this GPL app).
+    implementation("de.sciss:jump3r:1.0.5")
     // ponytail: pinned to innertubex's own stack (ktor 3.5.2 / serialization 1.11.0)
     implementation("com.github.MetrolistGroup.innertubex:innertubex:0.7.1")
     implementation("io.ktor:ktor-client-core:3.5.2")
@@ -152,6 +175,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
+    // Album-art palette extraction for the artwork-driven player backdrops.
+    implementation("androidx.palette:palette-ktx:1.0.0")
+    // True liquid glass: backdrop sampling + RenderEffect blur/saturation/lens
+    // for the mini-player bar (the same library Echo builds its glass on).
+    implementation("io.github.kyant0:backdrop-android:2.0.0")
     // The reorderable library is GONE, not merely unused. Reorder is up/down arrows: the
     // drag gesture was tried twice, could not be verified off-device, and a gesture that
     // silently does nothing is worse than a visible button. Drag is coming back only as

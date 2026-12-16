@@ -1,0 +1,23 @@
+# Normalise text in the repository; let each platform check out its own endings.
+* text=auto
+
+# Windows launchers must keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets: never apply text filters or show textual diffs.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.jar binary
+*.zip binary
+*.apk binary
+*.keystore binary
+*.jks binary

@@ -1,0 +1,19 @@
+# ads.txt — copy this file to ads.txt and replace the placeholder IDs.
+#
+# For Google AdSense, the line is:
+# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
+#
+# Replace pub-0000000000000000 with your own publisher ID (the same one used in
+# js/config.js, without the "ca-" prefix). Keep the f08c47fec0942fa0 tag.
+#
+# If you use another ad network, paste the exact line it gives you. One line
+# per authorised seller. Never invent lines for networks you do not use.
+#
+# Deploy this file at the root of the domain, then load:
+#   https://<your-domain>/ads.txt
+#
+# AdSense never looks in a subfolder. A GitHub Pages project site such as
+# https://god444v.github.io/Jukebox/ cannot serve the root of the domain;
+# use a custom domain or another host that controls the domain root.
+#
+# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0

@@ -1,26 +1,38 @@
-HEAD
 <div align="center">
-  <img src="assets/app-icons/icon1.jpg" alt="Nebula Logo" width="120"/>
+  <img src="assets/app-icons/icon1.jpg" alt="Jukebox Logo" width="120"/>
 
-  <h1>Nebula</h1>
+  <h1>Jukebox</h1>
 
   <p><b>Ad-free YouTube Music streaming with synced lyrics, offline downloads, local playlists, and a hand-built VoxMusic-inspired design.</b></p>
 </div>
 
-# Nebula
+# Jukebox
+
 
 ## Overview
 
-Nebula is an open-source YouTube Music streaming app for Android. It pairs
+Jukebox is an open-source YouTube Music streaming app for Android. It pairs
 YouTube Music's vast catalog with a hand-built VoxMusic-inspired design —
 chunky borders, offset shadows, and theme palettes — plus offline downloads,
 synced lyrics, and local playlists.
 
+The repository has two separate parts:
+
+- `app/` — the Android client, **100% Kotlin + Jetpack Compose**.
+- `website/` — the static promo and update site, written in plain **HTML, CSS,
+  and JavaScript**. It is not bundled into the APK and does not use Kotlin.
+
+Keeping the site static is deliberate: it gives GitHub Pages hosting, real HTML
+for search engines and social previews, a no-JavaScript fallback, and fast
+mobile loads without a build step.
+
 > [!IMPORTANT]
-> Nebula is in **early development**. Expect rough edges and missing features.
-> See [CHANGE.md](CHANGE.md) for what's landed and what's next. Updates are
-> manual — grab the latest APK from the
-> [Releases page](https://github.com/GoD444v/Nebula/releases).
+> Jukebox is in **early development**. Expect rough edges and missing features.
+> The source tree is version **2.1.0**. The newest published APK is still
+> **v2.0.0**, which was built before the rename; see
+> [Installation & Setup](#installation--setup) before upgrading. Updates are
+> checked in the app against GitHub Releases, and every download goes through
+> the official website.
 
 ## Table of Contents
 
@@ -29,6 +41,7 @@ synced lyrics, and local playlists.
 - [Technical Architecture & Stack](#technical-architecture--stack)
 - [Features](#features)
 - [Installation & Setup](#installation--setup)
+- [Updates & Releases](#updates--releases)
 - [Support the Project](#support-the-project)
 - [Contributors](#contributors)
 - [Special Thanks](#special-thanks)
@@ -37,17 +50,20 @@ synced lyrics, and local playlists.
 
 ## Screenshots
 
+Screenshots of the current UI are on the project site:
+[god444v.github.io/Jukebox/#screens](https://god444v.github.io/Jukebox/#screens).
 
 
 ## Technical Architecture & Stack
 
-Nebula is built on modern Android development practices, emphasizing clean
+Jukebox is built on modern Android development practices, emphasizing clean
 architecture, modularity, and high performance.
 
 **Core Stack**
 
-- **Kotlin:** 100% written in Kotlin, utilizing Coroutines and Flow for
-  asynchronous data streams and state management.
+- **Kotlin (Android app):** 100% Kotlin, utilizing Coroutines and Flow for
+  asynchronous data streams and state management. The `website/` folder is
+  plain HTML/CSS/JS and is shipped separately.
 - **UI Framework:** Jetpack Compose (Material 3) with a custom VoxMusic-inspired
   design system — 6 palettes + custom palette builder, 3px borders, offset-shadow
   "chunky" components.
@@ -70,7 +86,16 @@ architecture, modularity, and high performance.
 - **Room Database:** SQLite abstraction for caching local songs, custom
   playlists, and downloaded playlist metadata locally.
 - **DataStore:** Type-safe preference storage using Jetpack DataStore
-  (Preferences) to handle theme, tab order, and download settings.
+  (Preferences) to handle theme, tab order, download settings, and updater
+  state.
+
+**Updates**
+
+- **GitHub Releases:** `UpdateChecker` reads the public release API, compares
+  versions (including beta tags), and pulls `changelog.json` for What's New.
+- **Official funnel:** Update prompts open the project website with the release
+  tag pinned. The site holds a 30-second ad gate, then links to the APK on
+  GitHub Releases. The app never downloads or installs an APK silently.
 
 **Lyrics Under the Hood**
 
@@ -80,11 +105,8 @@ architecture, modularity, and high performance.
 
 ## Features
 
-**Upcoming Features**
-
-> - YouTube Music account sync (library, liked songs, playlists)
-> - Podcast support
-> - Crossfade between tracks
+Release notes and the current roadmap live in
+[CHANGE.md](CHANGE.md) and [release/changelog.json](release/changelog.json).
 
 <details>
 <summary><b>Streaming & Playback</b></summary>
@@ -95,6 +117,10 @@ architecture, modularity, and high performance.
   progress notification and cancel action.
 - **WiFi-Only Downloads** — Reduce data consumption when on cellular networks.
 - **Seamless Playback** — Mini player + full-sheet now-playing screen.
+- **Apple Music Inspo Player** — A softened artwork wash behind Jukebox's
+  chunky controls, with a wavy seek bar and a wavy play/pause stamp.
+- **Player Appearance** — Background style, button colors, slider style, and
+  a hide-volume-slider switch in Settings.
 - **Queue Persistence** — Queue and position survive restarts (resumes paused,
   never auto-plays).
 - **Repeat / Shuffle** — Full playback mode support.
@@ -110,7 +136,6 @@ architecture, modularity, and high performance.
 - **Manual Reorder & Sorting** — Drag or arrow-reorder; sort by custom, name,
   or date.
 - **Downloaded Playlist** — All offline tracks in one place with play/shuffle.
- HEAD
 - **YouTube Import** — Paste a public playlist link, no sign-in.
 - **Song-List Import** — Paste `Artist - Title` lines (Spotify copy-paste shape),
   first search hit wins each line.
@@ -123,7 +148,6 @@ architecture, modularity, and high performance.
 </details>
 
 <details>
- HEAD
 <summary><b>Personalized Home</b></summary>
 
 - **Genre Sections** — Picked at onboarding (or changed later in Settings),
@@ -145,11 +169,15 @@ architecture, modularity, and high performance.
 </details>
 
 <details>
-
+
+
 <summary><b>Lyrics</b></summary>
 
 - **Synced Lyrics** — Real-time synchronized lyrics from multiple providers.
 - **Word-by-Word Timings** — Precise per-word synchronization where available.
+- **Ten Animation Styles** — None, Fade, Glow, Slide, Karaoke, Apple Music,
+  Apple Music V2 (letter by letter), Vivi Music (fluid), Lyrics V2 (fluid),
+  and MetroLyrics.
 - **Style Customization** — Font size, highlight, alignment, and word-timings
   toggle.
 - **Multi-Provider** — Kpoe/LyricsPlus, Kugou, Unison, and LRCLIB with
@@ -171,8 +199,20 @@ architecture, modularity, and high performance.
 
 **Android Installation**
 
-Download the latest pre-compiled APK from the
-[Releases page](https://github.com/GoD444v/Nebula/releases).
+Download from the official site:
+[god444v.github.io/Jukebox](https://god444v.github.io/Jukebox/?download=1).
+The site links to the APK on
+[GitHub Releases](https://github.com/GoD444v/Jukebox/releases), which is the
+source of truth for every build.
+
+> [!WARNING]
+> **Upgrading from v2.0.0.** The published `Nebula-v2.0.0.apk` predates the
+> rename, was debug-signed, and uses the old `nebula.music` package. The 2.1.0
+> build uses `jukebox.music` and a new release key, so Android installs it
+> alongside the old app instead of updating it. Back up your playlists and
+> settings, uninstall the old app, then install the new build. The
+> [trust center](https://god444v.github.io/Jukebox/security.html) lists the
+> v2.0.0 hashes and explains the signing change.
 
 <details>
 <summary><b>Building from Source</b></summary>
@@ -180,16 +220,22 @@ Download the latest pre-compiled APK from the
 Clone the repository:
 
 ```bash
-git clone https://github.com/GoD444v/Nebula.git
-cd Nebula
+git clone https://github.com/GoD444v/Jukebox.git
+cd Jukebox
 ```
 
 Open in Android Studio and press Run — `local.properties` (SDK path) is
-generated by the IDE on first open. Or via CLI:
+generated by the IDE on first open. The project needs JDK 21 and Android SDK
+platform 37. Or via CLI:
 
 ```bash
 ./gradlew assembleDebug
 ```
+
+Debug builds are signed with the public debug key committed in
+[`keystore/`](keystore/README.md), so no local keystore setup is needed. Release
+builds use credentials from `keystore.properties` at the repo root; that file
+and the release key are never committed.
 
 Run tests:
 
@@ -200,21 +246,38 @@ Run tests:
 
 </details>
 
+## Updates & Releases
+
+GitHub Releases is the source of truth. The app checks the public release API
+on startup (and on demand in Settings) and compares the installed version with
+the newest stable release, or with pre-releases when the beta channel is on.
+When an update exists, the prompt opens the official website with that exact
+release tag pinned, so a beta build never falls through to `releases/latest`.
+
+The website holds a 30-second ad gate before linking to the APK on GitHub, and
+there is no skip link. The gate keeps hosting and build costs covered without
+putting ads inside the app. Release notes come from
+[release/changelog.json](release/changelog.json), which the app also uses for
+the What's New screen.
+
+Release steps, signing requirements, and the v2.0.0 history are in
+[release/README.md](release/README.md).
+
 ## Support the Project
 
-If Nebula has been useful to you, consider supporting its development. The
+If Jukebox has been useful to you, consider supporting its development. The
 best support is a star, a bug report with logs, or a pull request.
 
 ## Contributors
 
 Without the support of this incredible open-source community, none of this
-would be possible. Thank you to everyone who has contributed to Nebula!
+would be possible. Thank you to everyone who has contributed to Jukebox!
 
 <!-- Add contributor avatars here as they join -->
 
 ## Special Thanks
 
-Nebula stands on the shoulders of several excellent open-source projects.
+Jukebox stands on the shoulders of several excellent open-source projects.
 Sincere thanks to:
 
 | Project | Description |
@@ -232,13 +295,13 @@ Full attributions: [NOTICE](NOTICE).
 ## Legal Disclaimer
 
 1. **100% Free, Open-Source & Strictly Non-Commercial**
-   Nebula is a fully open-source project (FOSS) created purely for educational
+   Jukebox is a fully open-source project (FOSS) created purely for educational
    purposes and personal use. We do not sell this application, nor do we
    monetize it in any way. There are no advertisements, no premium features, no
    subscriptions, and no hidden fees within the app.
 
 2. **A Custom Client with Content Filtering**
-   Nebula acts strictly as a specialized, third-party web browser and client.
+   Jukebox acts strictly as a specialized, third-party web browser and client.
    It simply parses the publicly available website content and APIs of YouTube
    and YouTube Music, rendering them in a custom user interface. The ad-free
    experience it provides is fundamentally no different from using a standard web
@@ -260,11 +323,11 @@ Full attributions: [NOTICE](NOTICE).
 
 5. **User Responsibility & Legal Contact**
    The software is provided "AS IS", without warranty of any kind. The developers
-   of Nebula do not encourage or condone piracy. Users are solely responsible
+   of Jukebox do not encourage or condone piracy. Users are solely responsible
    for ensuring their usage of this app complies with their local copyright laws
    and the Terms of Service of the platforms they access.
 
 ## License
 
-Nebula is licensed under the **GNU General Public License v3 or later
+Jukebox is licensed under the **GNU General Public License v3 or later
 (GPL-3.0-or-later)**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

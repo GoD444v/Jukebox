@@ -23,6 +23,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Nebula"
+rootProject.name = "Jukebox"
 include(":app")
- 
