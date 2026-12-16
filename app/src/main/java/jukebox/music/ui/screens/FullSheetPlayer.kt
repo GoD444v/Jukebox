@@ -359,20 +359,23 @@ fun FullSheetPlayer(
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-        if (controlsShown || controlsAlpha > 0.05f) {
+        // Classic layout always keeps its close button: this layout has no
+        // pull-down-to-close, so hiding it (Modern rule or auto-hide) would
+        // strand the user with only the system back gesture. Only the
+        // right-side EQ/menu group fades with auto-hide.
         Row(
-            modifier = Modifier.fillMaxWidth().alpha(controlsAlpha),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Modern page: no down/back button on the player (pull-down and
-            // system back still close it), in either layout state.
-            if (!modernLyrics) {
-                ChunkyBtn(Icons.Filled.KeyboardArrowDown, "Close", MaterialTheme.colorScheme.surface, 48.dp, onClick = onClose)
-            }
+            ChunkyBtn(Icons.Filled.KeyboardArrowDown, "Close", MaterialTheme.colorScheme.surface, 48.dp, onClick = onClose)
 
-            if (modernLyrics) Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.weight(1f))
+            if (controlsShown || controlsAlpha > 0.05f) {
+            Row(
+                modifier = Modifier.alpha(controlsAlpha),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (HomePrefs.equalizerEnabled) {
                     ChunkyBtn(Icons.Filled.Equalizer, "Equalizer", MaterialTheme.colorScheme.surface, 48.dp, onClick = { eqOpen = true })
                 }
@@ -1261,6 +1264,13 @@ private fun PlayerSharedDialogs(
                 // activity-level ImmersiveMode cannot reach this window).
                 // Swipe-down transiently reveals it, like Echo.
                 dialogWindow?.let { window ->
+                    // Fill the screen edge to edge: without this the dialog
+                    // window wraps below the status bar and a strip of the
+                    // player shows above the lyrics background (the top gap).
+                    window.setLayout(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.MATCH_PARENT
+                    )
                     val controller = androidx.core.view.WindowCompat.getInsetsController(
                         window, window.decorView
                     )
