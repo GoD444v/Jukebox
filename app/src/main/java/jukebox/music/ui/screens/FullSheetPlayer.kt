@@ -1302,7 +1302,7 @@ private fun PlayerSharedDialogs(
                 ) {
                     // Transient close button: visible on entry and on tap;
                     // auto-hides only when the auto-hide setting is on.
-                    if (fsControlsAlpha > 0.05f) {
+                    if (fsControlsAlpha > 0.05f && !PlayerAppearancePrefs.appleMusicInspired) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                             Box(modifier = Modifier.alpha(fsControlsAlpha)) {
                                 ChunkyBtn(Icons.Filled.KeyboardArrowDown, "Close", MaterialTheme.colorScheme.surface, 48.dp, onClick = onDismissLyricsFull)

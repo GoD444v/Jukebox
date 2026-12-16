@@ -118,11 +118,42 @@ object Romanizer {
         if (lines.isEmpty()) return response
         var changed = false
         val out = lines.map { line ->
-            if (!hasHangul(line.text)) return@map line
+            val reading = when {
+                hasHangul(line.text) -> romanize(line.text)
+                hasCyrillic(line.text) -> transliterateCyrillic(line.text)
+                else -> return@map line
+            }
             changed = true
-            line.copy(romanized = romanize(line.text))
+            line.copy(romanized = reading)
         }
         return if (changed) response.copy(lines = out) else response
+    }
+
+    private fun hasCyrillic(text: String): Boolean =
+        text.any { it.code in 0x0400..0x04FF }
+
+    /** Latin letters for the Russian alphabet, Echo's scheme (ь -> ', ё -> yo). */
+    private val CYRILLIC = mapOf(
+        'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d",
+        'е' to "e", 'ё' to "yo", 'ж' to "zh", 'з' to "z", 'и' to "i",
+        'й' to "y", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n",
+        'о' to "o", 'п' to "p", 'р' to "r", 'с' to "s", 'т' to "t",
+        'у' to "u", 'ф' to "f", 'х' to "kh", 'ц' to "ts", 'ч' to "ch",
+        'ш' to "sh", 'щ' to "shch", 'ъ' to "", 'ы' to "y", 'ь' to "'",
+        'э' to "e", 'ю' to "yu", 'я' to "ya"
+    )
+
+    internal fun transliterateCyrillic(text: String): String = buildString {
+        for (ch in text) {
+            val mapped = CYRILLIC[ch.lowercaseChar()]
+            if (mapped == null) {
+                append(ch)
+            } else if (ch.isUpperCase() && mapped.isNotEmpty()) {
+                append(mapped.replaceFirstChar { it.uppercase() })
+            } else {
+                append(mapped)
+            }
+        }
     }
 
     /**

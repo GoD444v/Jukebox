@@ -484,7 +484,7 @@ private fun SyncedList(
                 // original: the ask was one sub-line sitting "just above" the line it
                 // explains, so anything added later stacks on top of that instead of
                 // pushing it away. Only Korean lines have one.
-                if (line.romanized.isNotEmpty()) {
+                if (!modernStyle && line.romanized.isNotEmpty()) {
                     Text(
                         line.romanized,
                         fontWeight = FontWeight.Normal,
@@ -505,7 +505,7 @@ private fun SyncedList(
                             .padding(horizontal = linePad, vertical = 1.dp)
                     )
                 }
-                if (line.translation.isNotEmpty()) {
+                if (!modernStyle && line.translation.isNotEmpty()) {
                     Text(
                         line.translation,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
@@ -538,8 +538,8 @@ private fun SyncedList(
                     Text(
                         line.text,
                         fontWeight = if (modernStyle) FontWeight.Bold else FontWeight.Normal,
-                        fontSize = if (modernStyle) 24.sp else 16.sp,
-                        lineHeight = if (modernStyle) 34.sp else 26.sp,
+                        fontSize = if (modernStyle) 26.sp else 16.sp,
+                        lineHeight = if (modernStyle) 36.sp else 26.sp,
                         textAlign = textAlign,
                         color = if (modernStyle) ink.copy(alpha = modernLineAlpha(i, activeIndex)) else dim,
                         modifier = Modifier
@@ -552,6 +552,36 @@ private fun SyncedList(
                         vm = vm, line = line, style = style, accent = accent, dim = dim,
                         modernStyle = modernStyle, ink = ink, textAlign = textAlign,
                         onSeek = { onSeek(line.timeMs) }
+                    )
+                }
+                // Modern page: pronunciation/translation sit BELOW the line
+                // (Echo's placement), Jukebox page keeps them above.
+                if (modernStyle && line.romanized.isNotEmpty()) {
+                    Text(
+                        line.romanized,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        textAlign = textAlign,
+                        color = ink.copy(alpha = modernLineAlpha(i, activeIndex) * 0.8f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSeek(line.timeMs) }
+                            .padding(horizontal = linePad, vertical = 1.dp)
+                    )
+                }
+                if (modernStyle && line.translation.isNotEmpty()) {
+                    Text(
+                        line.translation,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = if (active) 18.sp else 16.sp,
+                        lineHeight = if (active) 20.sp else 18.sp,
+                        textAlign = textAlign,
+                        color = ink.copy(alpha = modernLineAlpha(i, activeIndex) * 0.85f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSeek(line.timeMs) }
+                            .padding(horizontal = linePad, vertical = 2.dp)
                     )
                 }
             }
@@ -639,8 +669,8 @@ private fun ActiveLine(
             Text(
                 line.text,
                 fontWeight = FontWeight.Bold,
-                fontSize = 30.sp,
-                lineHeight = 40.sp,
+                fontSize = 32.sp,
+                lineHeight = 42.sp,
                 textAlign = textAlign,
                 color = ink,
                 modifier = Modifier
@@ -666,8 +696,8 @@ private fun ActiveLine(
         Text(
             text = echoText,
             fontWeight = FontWeight.Bold,
-            fontSize = 28.sp,
-            lineHeight = 38.sp,
+            fontSize = 30.sp,
+            lineHeight = 40.sp,
             textAlign = textAlign,
             color = ink,
             modifier = Modifier

@@ -676,7 +676,9 @@ private val settingDestinations = listOf(
     SettingDestination("Hidden playlists", "Restore playlists you hid", "library", Icons.Filled.VisibilityOff, "hidden hide playlist restore show"),
     SettingDestination("Hidden local songs", "Restore songs you excluded", "library", Icons.Filled.MusicNote, "hidden hide local song restore show exclude"),
     SettingDestination("Lyrics providers", "Sources and translation", "lyrics", Icons.Filled.Lyrics, "lyrics provider translation romanize"),
-    SettingDestination("Lyrics style", "Text size and alignment", "lyrics_style", Icons.Filled.Lyrics, "lyrics style font size align")
+    SettingDestination("Lyrics style", "Highlight, position, blur, auto-hide", "lyrics_style", Icons.Filled.Lyrics, "lyrics style font size align highlight glow apple vivi metro lyrics position left center right blur auto scroll auto hide controls hide buttons status bar fullscreen ai translation translate modern page"),
+    SettingDestination("Auto-hide controls", "While lyrics are on", "lyrics_style", Icons.Filled.Lyrics, "auto hide controls hide buttons lyrics controls fade"),
+    SettingDestination("Hide status bar", "Fullscreen lyrics", "lyrics_style", Icons.Filled.Lyrics, "hide status bar fullscreen status clock")
 )
 
 /**

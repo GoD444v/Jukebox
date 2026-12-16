@@ -306,6 +306,63 @@ private fun accentFrom(
 }
 
 /**
+ * Raw swatch colours ranked by population × saturation, de-duplicated, then
+ * sorted light → dark. Echo's gradient stays inside the artwork's own colour
+ * family; the accent-adjusted colours from [rememberArtworkColors] drift
+ * hues (purple art turning teal) because they are saturation-boosted and
+ * hue-separated on purpose for backdrops. Null until the cover loads.
+ */
+@Composable
+private fun rememberGradientColors(artUrl: String?): List<Color>? {
+    val context = LocalPlatformContext.current
+    var colors by remember(artUrl) { mutableStateOf<List<Color>?>(null) }
+    LaunchedEffect(artUrl) {
+        colors = null
+        if (artUrl.isNullOrBlank()) return@LaunchedEffect
+        val image = runCatching {
+            val result = SingletonImageLoader.get(context).execute(
+                ImageRequest.Builder(context).data(artUrl).size(160).build()
+            )
+            (result as? SuccessResult)?.image as? BitmapImage
+        }.getOrNull() ?: return@LaunchedEffect
+        val bitmap = if (image.bitmap.config == Bitmap.Config.HARDWARE) {
+            runCatching { image.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+        } else {
+            image.bitmap
+        } ?: return@LaunchedEffect
+        val palette = withContext(Dispatchers.Default) {
+            suspendCancellableCoroutine<Palette?> { cont ->
+                Palette.from(bitmap).clearFilters().generate { p ->
+                    if (cont.isActive) cont.resume(p)
+                }
+            }
+        } ?: return@LaunchedEffect
+        val swatches = palette.swatches
+        if (swatches.isEmpty()) return@LaunchedEffect
+        val ranked = swatches.sortedByDescending { sw ->
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(sw.rgb, hsv)
+            sw.population * (0.35f + hsv[1])
+        }
+        val picked = mutableListOf<Int>()
+        for (sw in ranked) {
+            val rgb = sw.rgb
+            val duplicate = picked.any { existing ->
+                val dr = ((rgb shr 16) and 0xFF) - ((existing shr 16) and 0xFF)
+                val dg = ((rgb shr 8) and 0xFF) - ((existing shr 8) and 0xFF)
+                val db = (rgb and 0xFF) - (existing and 0xFF)
+                dr * dr + dg * dg + db * db < 40 * 40
+            }
+            if (!duplicate) picked.add(rgb)
+            if (picked.size >= 3) break
+        }
+        if (picked.size < 2) return@LaunchedEffect
+        colors = picked.map { Color(it) }.sortedByDescending { it.luminance() }
+    }
+    return colors
+}
+
+/**
  * Echo's lyrics background: a vertical gradient sampled from the cover's own
  * colours (its GRADIENT player paint), darkened with a veil so white lyric
  * text stays readable over any artwork. Used behind the full-screen Echo
@@ -313,18 +370,16 @@ private fun accentFrom(
  */
 @Composable
 fun LyricsGradientBackground(artUrl: String?, modifier: Modifier = Modifier) {
-    val colors = rememberArtworkColors(artUrl)
+    val accent = rememberArtworkColors(artUrl)
+    val raw = rememberGradientColors(artUrl)
+    val stops = raw ?: listOf(accent.a, accent.b, accent.deep)
     Box(
-        modifier.background(
-            Brush.verticalGradient(
-                listOf(colors.a, colors.b, colors.deep)
-            )
-        )
+        modifier.background(Brush.verticalGradient(stops))
     ) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.38f))
+                .background(Color.Black.copy(alpha = 0.22f))
         )
     }
 }
