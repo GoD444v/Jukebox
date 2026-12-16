@@ -51,6 +51,11 @@ import jukebox.music.data.models.LyricsPageStyle
 import jukebox.music.data.models.LyricsPosition
 import jukebox.music.data.models.LyricsStyleStore
 import jukebox.music.ui.components.ChunkyWindow
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import jukebox.music.data.lyrics.AiLyricsTranslator
 import jukebox.music.data.lyrics.LyricsProviderRegistry
 import jukebox.music.ui.theme.BorderBlack
 
@@ -507,7 +512,12 @@ fun LyricsStyleSection() {
 @Composable
 fun LyricsProvidersSection() {
     val context = LocalContext.current
-    var translation by remember { mutableStateOf(LyricsStyleStore.getTranslation(context)) }
+    var aiProvider by remember { mutableStateOf(LyricsStyleStore.getAiProvider(context)) }
+    var aiKey by remember { mutableStateOf(LyricsStyleStore.getAiKey(context)) }
+    var aiModel by remember { mutableStateOf(LyricsStyleStore.getAiModel(context)) }
+    var aiLang by remember { mutableStateOf(LyricsStyleStore.getAiLang(context)) }
+    var aiMode by remember { mutableStateOf(LyricsStyleStore.getAiMode(context)) }
+    var aiAuto by remember { mutableStateOf(LyricsStyleStore.getAiAuto(context)) }
     var romanize by remember { mutableStateOf(LyricsStyleStore.getRomanize(context)) }
     var providerOrder by remember { mutableStateOf(LyricsProviderRegistry.orderedAll().map { it.id }) }
     var providerEnabled by remember {
@@ -558,28 +568,7 @@ fun LyricsProvidersSection() {
                     )
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("English translation", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                    // Says where it lands, because the switch cannot take effect on a
-                    // song that has already been translated.
-                    Text("Above the original · from the next song", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Switch(
-                    checked = translation,
-                    onCheckedChange = { on ->
-                        LyricsStyleStore.setTranslation(context, on)
-                        translation = on
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.primary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                    )
-                )
-            }
+
             // Providers — which lyric sources run, and in what priority order.
             // Order only breaks ties inside a quality tier; an off switch takes
             // a provider out of the race entirely.
@@ -637,6 +626,116 @@ fun LyricsProvidersSection() {
                         )
                     )
                 }
+            }
+            // AI translation (Echo-style): own key, per-song cache, manual tap
+            // in the lyrics screen or automatic when lyrics load.
+            val rowShape = RoundedCornerShape(12.dp)
+            Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(BorderBlack))
+            Text("AI translation", fontWeight = FontWeight.Black, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "Your own API key · Kilo needs none · cached per song",
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AiLyricsTranslator.PRESETS.forEach { preset ->
+                    val selected = aiProvider == preset.name
+                    Box(
+                        modifier = Modifier
+                            .clip(rowShape)
+                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                            .border(3.dp, BorderBlack, rowShape)
+                            .clickable {
+                                LyricsStyleStore.setAiProvider(context, preset.name)
+                                aiProvider = preset.name
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            preset.name,
+                            fontWeight = FontWeight.Black, fontSize = 12.sp,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+            val needsKey = AiLyricsTranslator.PRESETS.firstOrNull { it.name == aiProvider }?.requiresKey == true
+            if (needsKey) {
+                OutlinedTextField(
+                    value = aiKey,
+                    onValueChange = { aiKey = it; LyricsStyleStore.setAiKey(context, it) },
+                    label = { Text("API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (aiProvider != "DeepL") {
+                OutlinedTextField(
+                    value = aiModel,
+                    onValueChange = { aiModel = it; LyricsStyleStore.setAiModel(context, it) },
+                    label = { Text("Model (blank = provider default)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            OutlinedTextField(
+                value = aiLang,
+                onValueChange = { aiLang = it; LyricsStyleStore.setAiLang(context, it) },
+                label = { Text("Target language code (en, hi, ja…)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Literal", "Transcribed").forEach { mode ->
+                    val selected = aiMode == mode
+                    Box(
+                        modifier = Modifier
+                            .clip(rowShape)
+                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                            .border(3.dp, BorderBlack, rowShape)
+                            .clickable {
+                                LyricsStyleStore.setAiMode(context, mode)
+                                aiMode = mode
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            mode,
+                            fontWeight = FontWeight.Black, fontSize = 12.sp,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto-translate lyrics", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text("When lyrics load · tap Translate in the player for one song", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = aiAuto,
+                    onCheckedChange = { on ->
+                        LyricsStyleStore.setAiAuto(context, on)
+                        aiAuto = on
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.primary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                    )
+                )
             }
         }
     }

@@ -22,7 +22,7 @@ import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.data.db.JukeboxDatabase
 import jukebox.music.data.db.entities.LocalSong
 import jukebox.music.data.db.entities.PlayHistoryEntity
-import jukebox.music.data.lyrics.LyricsTranslator
+import jukebox.music.data.lyrics.AiLyricsTranslator
 import jukebox.music.data.lyrics.Romanizer
 import jukebox.music.data.models.LyricsResponse
 import jukebox.music.data.models.LyricsStyleStore
@@ -194,6 +194,19 @@ class PlayerViewModel : ViewModel() {
     // stuck the UI on "Finding lyrics…" forever whenever a song had no match.
     private val _isLoadingLyrics = MutableStateFlow(false)
     val isLoadingLyrics: StateFlow<Boolean> = _isLoadingLyrics.asStateFlow()
+
+    /** AI translation progress for the current song's lyrics (Echo-style). */
+    sealed interface TranslationUiState {
+        data object Idle : TranslationUiState
+        data object Translating : TranslationUiState
+        data object Done : TranslationUiState
+        data class Error(val message: String) : TranslationUiState
+    }
+
+    private val _translationStatus =
+        MutableStateFlow<TranslationUiState>(TranslationUiState.Idle)
+    val translationStatus: StateFlow<TranslationUiState> = _translationStatus.asStateFlow()
+    private var translationJob: Job? = null
 
     private val playerManager = PlayerManager()
     private val searchRepository = SearchRepository()
@@ -368,13 +381,16 @@ class PlayerViewModel : ViewModel() {
                 delay(500)
             }
         }
-        // ~30fps, read only by LyricsScreen. The active LINE still changes on the
-        // 500ms ticker above (a line lasts seconds — 2Hz is imperceptible there);
-        // only the within-line word/character fill needs frame rate.
+        // ~30fps, read only by LyricsScreen for word fill. The active LINE
+        // also advances here now, not on the 500ms ticker above: index changes
+        // lagged the vocal by up to half a second in the Jukebox page, which
+        // read as the highlight trailing the audio (Modern's plain line switch
+        // masked it). One reverse scan per tick is trivial.
         lyricsTicker?.cancel()
         lyricsTicker = viewModelScope.launch {
             while (true) {
                 lyricsPositionMs = playerManager.positionMs()
+                updateLyricIndex(lyricsPositionMs)
                 delay(32)
             }
         }
@@ -1180,6 +1196,8 @@ fun addToQueue(item: SearchResult) {
         // Every entry point (play, playAll, next, previous, queue tap) routes here.
         _lyrics.value = null
         _lyricIndex.value = -1
+        _translationStatus.value = TranslationUiState.Idle
+        translationJob?.cancel()
         lyricsJob?.cancel()
         // Bumped BEFORE the job starts: see the field's note on why the job itself is
         // not a usable identity for "am I still the current fetch".
@@ -1220,30 +1238,11 @@ fun addToQueue(item: SearchResult) {
                 // them when the track changes. The repository memoises results,
                 // so this warms the cache instead of fetching twice.
                 if (AppSettings.preloadLyrics.value) preloadNextLyrics(item)
-                // English above the original. Deliberately runs AFTER the untranslated
-                // lines are published and AFTER the loading flag is cleared: LyricsScreen
-                // shows its spinner whenever that flag is set, even with lines in hand, so
-                // translating first would hide the Japanese behind "Finding lyrics…" for
-                // the whole first-time model download.
-                // Read per song, not once at startup: the Settings switch has to be able
-                // to turn this off, and the next song is when that lands. No context yet
-                // means the pref was never readable, so fall in with its default.
-                val translationOn = appContext?.let { LyricsStyleStore.getTranslation(it) } ?: true
-                if (reading != null && reading.isSynced && translationOn) {
-                    if (lyricsFor == lyricsGeneration) _isLoadingLyrics.value = false
-                    // ponytail: only the synced lines get a translation. A plain-text
-                    // response is one undivided blob with no line starts to hang a
-                    // translation on; split on newlines if that ever matters.
-                    // Translate the READING, not `fetched`: translate() rebuilds every
-                    // line through a copy, so handing it the instance from before the
-                    // reading was filled in would quietly drop the romanization that
-                    // was just published.
-                    val translated = LyricsTranslator.translate(reading)
-                    // translate() hands back the identical instance when there was
-                    // nothing to do, which keeps a needless list rebuild off the frame.
-                    if (translated !== reading && lyricsFor == lyricsGeneration) {
-                        _lyrics.value = translated
-                    }
+                // AI translation (Echo-style): cached results apply instantly;
+                // with auto-translate on, the rest fills in when the provider
+                // answers. Runs after publishing so lines always show first.
+                if (reading != null && reading.isSynced) {
+                    applyAiTranslation(lyricsFor, forceNetwork = false)
                 }
             } finally {
                 // A stale fetch landing after a skip must not clear the new one.
@@ -1443,18 +1442,82 @@ fun addToQueue(item: SearchResult) {
     /**
      * positionMs → lyricIndex: the last line whose start time has passed.
      * Lines are sorted by timeMs, so this is one reverse scan. Runs on the
-     * existing 500ms ticker plus seek + fetch — no extra timer.
-     */    private fun updateLyricIndex() {
+     * 32ms lyrics ticker (plus seek + fetch) so line switches land on the
+     * vocal instead of up to 500ms after it.
+     */    private fun updateLyricIndex(atMs: Long = positionMs) {
         val lines = _lyrics.value?.lines
         if (lines.isNullOrEmpty()) {
             if (_lyricIndex.value != -1) _lyricIndex.value = -1
             return
         }
-        val pos = positionMs
+        val pos = atMs
         var idx = lines.size - 1
         while (idx >= 0 && lines[idx].timeMs > pos) idx--
         if (idx != _lyricIndex.value) _lyricIndex.value = idx
     }
+
+    /** Manual AI-translate trigger from the lyrics screen (Echo's menu action). */
+    fun translateCurrentLyrics() {
+        applyAiTranslation(lyricsGeneration, forceNetwork = true)
+    }
+
+    /**
+     * Applies cached translations immediately; hits the network only when
+     * forced (manual tap) or auto-translate is on. Generation-guarded so a
+     * slow answer for the previous song never lands on the current one.
+     */
+    private fun applyAiTranslation(generation: Int, forceNetwork: Boolean) {
+        val ctx = appContext ?: return
+        val current = _lyrics.value ?: return
+        if (!current.isSynced) return
+        val item = queue.getOrNull(queueIndex) ?: return
+        val config = AiLyricsTranslator.config(ctx)
+        val cacheKey = translationCacheKey(item)
+        val dir = java.io.File(ctx.cacheDir, "translations")
+        val cached = AiLyricsTranslator.loadCache(dir, cacheKey, config)
+        if (cached != null) {
+            applyTranslationTexts(cached)
+            return
+        }
+        if (!forceNetwork && !LyricsStyleStore.getAiAuto(ctx)) return
+        if (!AiLyricsTranslator.isConfigured(config)) {
+            if (forceNetwork) {
+                _translationStatus.value = TranslationUiState.Error(
+                    "Add an API key in Settings → Lyrics for AI translation"
+                )
+            }
+            return
+        }
+        translationJob?.cancel()
+        translationJob = viewModelScope.launch {
+            _translationStatus.value = TranslationUiState.Translating
+            val result = AiLyricsTranslator.translateTexts(
+                current.lines.map { it.text }, config, dir, cacheKey
+            )
+            if (generation != lyricsGeneration) return@launch
+            result.onSuccess { texts ->
+                applyTranslationTexts(texts)
+                _translationStatus.value = TranslationUiState.Done
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                _translationStatus.value =
+                    TranslationUiState.Error(e.message ?: "Translation failed")
+            }
+        }
+    }
+
+    private fun applyTranslationTexts(texts: List<String>) {
+        val now = _lyrics.value ?: return
+        _lyrics.value = now.copy(
+            lines = now.lines.mapIndexed { i, line ->
+                texts.getOrNull(i)?.let { line.copy(translation = it) } ?: line
+            }
+        )
+    }
+
+    private fun translationCacheKey(item: SearchResult): String =
+        if (item.videoId.length == 11 && !item.videoId.startsWith("local:")) item.videoId
+        else "${item.title}|${item.artist}".lowercase()
 
     fun togglePlay() {
         if (isPlaying) {

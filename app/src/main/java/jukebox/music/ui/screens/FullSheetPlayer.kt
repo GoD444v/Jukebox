@@ -1240,56 +1240,11 @@ private fun PlayerSharedDialogs(
                 onDismissLyricsFull()
             }
         }
-        Dialog(
-            onDismissRequest = onDismissLyricsFull,
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-        ) {
-            // The dialog owns its own window, so the bars have to be hidden
-            // on that window, not just the Activity's. The status/nav
-            // padding below collapses to 0 once they are.
-            ImmersiveMode(enabled = showLyricsFull)
-            // Corner punch-hole phones otherwise leave a black band above
-            // the dialog (the window avoids the cutout safe area). Drawing
-            // into the cutout runs the background edge-to-edge; the 40dp
-            // top padding below keeps the button clear of the camera hole.
-            val view = LocalView.current
-            val hideStatusBar = LyricsStyleStore.getHideStatusBar(context)
-            SideEffect {
-                val dialogWindow = (view as? DialogWindowProvider)?.window
-                dialogWindow?.attributes = dialogWindow.attributes.apply {
-                    layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                }
-                // The dialog owns its window: hide the status bar on IT (the
-                // activity-level ImmersiveMode cannot reach this window).
-                // Swipe-down transiently reveals it, like Echo.
-                dialogWindow?.let { window ->
-                    // Fill the screen edge to edge: without this the dialog
-                    // window wraps below the status bar and a strip of the
-                    // player shows above the lyrics background (the top gap).
-                    window.setLayout(
-                        WindowManager.LayoutParams.MATCH_PARENT,
-                        WindowManager.LayoutParams.MATCH_PARENT
-                    )
-                    val controller = androidx.core.view.WindowCompat.getInsetsController(
-                        window, window.decorView
-                    )
-                    controller.systemBarsBehavior =
-                        androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    if (hideStatusBar) {
-                        controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-                    }
-                }
-            }
-            DisposableEffect(showLyricsFull) {
-                onDispose {
-                    val dialogWindow = (view as? DialogWindowProvider)?.window
-                    dialogWindow?.let { window ->
-                        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-                            .show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-                    }
-                }
-            }
+        // Overlay in the activity window, not a Dialog: a separate dialog
+        // window left a strip of the player visible at the top on punch-hole
+        // devices whatever its layout params said (the cast to its window
+        // could come back null, so setLayout never applied).
+        ImmersiveMode(enabled = showLyricsFull && LyricsStyleStore.getHideStatusBar(context))
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1345,8 +1300,15 @@ private fun PlayerSharedDialogs(
                         .padding(start = 16.dp, top = 40.dp, end = 16.dp, bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // No close button in fullscreen lyrics: pull down, system
-                    // back, or the dialog's own scrim dismiss all still exit.
+                    // Transient close button: visible on entry and on tap;
+                    // auto-hides only when the auto-hide setting is on.
+                    if (fsControlsAlpha > 0.05f) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                            Box(modifier = Modifier.alpha(fsControlsAlpha)) {
+                                ChunkyBtn(Icons.Filled.KeyboardArrowDown, "Close", MaterialTheme.colorScheme.surface, 48.dp, onClick = onDismissLyricsFull)
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         LyricsScreen(
@@ -1363,7 +1325,6 @@ private fun PlayerSharedDialogs(
                     }
                 }
             }
-        }
     }
 }
 

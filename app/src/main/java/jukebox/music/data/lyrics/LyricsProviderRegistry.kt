@@ -31,7 +31,10 @@ object LyricsProviderRegistry {
     val all = listOf(
         ProviderInfo("youtubemusic", "YouTube Music"),
         ProviderInfo("unison", "Unison"),
+        ProviderInfo("youlyplus", "YouLyPlus"),
         ProviderInfo("kpoe", "LyricsPlus (Kpoe)"),
+        ProviderInfo("paxsenix", "Paxsenix"),
+        ProviderInfo("simpmusic", "SimpMusic"),
         ProviderInfo("kugou", "KuGou"),
         ProviderInfo("lrclib", "LRCLIB"),
     )

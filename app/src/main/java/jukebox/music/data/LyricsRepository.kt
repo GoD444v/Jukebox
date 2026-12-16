@@ -4,6 +4,8 @@ import android.util.Log
 import jukebox.music.data.lyrics.KpoeLyrics
 import jukebox.music.data.lyrics.KugouLyrics
 import jukebox.music.data.lyrics.LyricsProviderRegistry
+import jukebox.music.data.lyrics.PaxsenixLyrics
+import jukebox.music.data.lyrics.SimpMusicLyrics
 import jukebox.music.data.lyrics.UnisonLyrics
 import jukebox.music.data.lyrics.WordTiming
 import jukebox.music.data.lyrics.YouTubeMusicLyrics
@@ -308,7 +310,12 @@ class LyricsRepository(
             parseLrc(raw)?.let { LyricsResponse(it) } ?: LyricsResponse(emptyList(), raw)
         }
         "unison" -> UnisonLyrics.fetch(title, artist, durationMs)
+        // Same LyricsPlus backend as Kpoe, raced across all mirrors; kept as
+        // its own entry so the provider label reads YouLyPlus when it wins.
+        "youlyplus" -> KpoeLyrics.fetch(title, artist, durationMs)
         "kpoe" -> KpoeLyrics.fetch(title, artist, durationMs)
+        "paxsenix" -> PaxsenixLyrics.fetch(title, artist, durationMs)
+        "simpmusic" -> SimpMusicLyrics.fetch(videoId, durationMs)
         "kugou" -> KugouLyrics.fetch(title, artist, durationMs)
         "lrclib" -> fetchLrclib(title, artist, durationMs)
         else -> null

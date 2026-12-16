@@ -8,6 +8,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -36,8 +37,15 @@ object KpoeLyrics {
     // it ever comes back.
     private val MIRRORS = listOf(
         "https://lyricsplus.prjktla.my.id",
-        "https://lyricsplus.binimum.org"
+        "https://lyricsplus.atomix.one",
+        "https://lyricsplus.binimum.org",
+        "https://lyricsplus-seven.vercel.app",
+        "https://lyrics-plus-backend.vercel.app"
     )
+
+    // Last mirror that answered, tried first next time (YouLyPlus's trick,
+    // re-implemented): repeated fetches skip the slow/dead mirrors entirely.
+    private val lastWorking = java.util.concurrent.atomic.AtomicReference<String?>(null)
     private val json = Json { ignoreUnknownKeys = true }
 
     private val http = HttpClient(OkHttp) {
@@ -49,12 +57,39 @@ object KpoeLyrics {
         }
     }
 
+    /**
+     * Races every mirror in parallel and takes the first usable answer —
+     * sequential first-hit wasted up to 6s per dead mirror before trying the
+     * next. The winner is remembered and tried first next time.
+     */
     suspend fun fetch(title: String, artist: String, durationMs: Long): LyricsResponse? {
         if (title.isBlank() && artist.isBlank()) return null
-        for (mirror in MIRRORS) {
-            parse(fetchFrom(mirror, title, artist, durationMs))?.let { return it }
+        val ordered = lastWorking.get()?.let { lw ->
+            listOf(lw) + MIRRORS.filter { it != lw }
+        } ?: MIRRORS
+        return kotlinx.coroutines.coroutineScope {
+            val remaining = ordered.map { mirror ->
+                async {
+                    mirror to runCatching {
+                        parse(fetchFrom(mirror, title, artist, durationMs))
+                    }.getOrNull()
+                }
+            }.toMutableList()
+            var winner: LyricsResponse? = null
+            while (remaining.isNotEmpty() && winner == null) {
+                val (server, result) = kotlinx.coroutines.selects.select {
+                    remaining.forEach { deferred ->
+                        deferred.onAwait { (s, r) -> s to r }
+                    }
+                }
+                remaining.removeAll { it.isCompleted }
+                if (result != null) {
+                    lastWorking.set(server)
+                    winner = result
+                }
+            }
+            winner
         }
-        return null
     }
 
     private suspend fun fetchFrom(mirror: String, title: String, artist: String, durationMs: Long): String? {

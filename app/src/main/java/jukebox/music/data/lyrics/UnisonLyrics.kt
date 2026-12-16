@@ -88,7 +88,8 @@ object UnisonLyrics {
     }
 
     /** TTML <p begin> lines + <span begin end> words (Apple-style richsync). */
-    private fun parseTtml(raw: String): List<LyricLine>? = try {
+    /** Internal: shared with the Paxsenix/SimpMusic clients (same TTML shape). */
+    internal fun parseTtml(raw: String): List<LyricLine>? = try {
         val parser = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }.newPullParser()
         parser.setInput(StringReader(raw))
         val out = ArrayList<LyricLine>(64)
@@ -159,7 +160,8 @@ object UnisonLyrics {
     }
 
     /** Parses `[mm:ss.xx] words` lines. Null when there is nothing usable. */
-    private fun parseLrc(raw: String): List<LyricLine>? {
+    /** Internal: shared with the Paxsenix/SimpMusic clients. */
+    internal fun parseLrc(raw: String): List<LyricLine>? {
         val tag = Regex("""\[(\d+):(\d+)(?:[.:](\d+))?]""")
         val out = ArrayList<LyricLine>(64)
         for (line in raw.lineSequence()) {

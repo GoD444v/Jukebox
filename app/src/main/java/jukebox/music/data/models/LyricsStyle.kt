@@ -42,7 +42,6 @@ object LyricsStyleStore {
     private const val FILE = "jukebox"
     private const val KEY_MODE = "lyrics_highlight"
     private const val KEY_COLOR = "lyrics_word_color"
-    private const val KEY_TRANSLATION = "lyrics_translation"
     private const val KEY_ROMANIZE = "lyrics_romanize"
     private const val KEY_PAGE = "lyrics_page_style"
     private const val KEY_AUTOHIDE = "lyrics_auto_hide_controls"
@@ -51,6 +50,12 @@ object LyricsStyleStore {
     private const val KEY_STANDARD_BLUR = "lyrics_standard_blur"
     private const val KEY_AUTOSCROLL = "lyrics_auto_scroll"
     private const val KEY_HIDE_STATUS = "lyrics_hide_status_bar"
+    private const val KEY_AI_PROVIDER = "lyrics_ai_provider"
+    private const val KEY_AI_KEY = "lyrics_ai_key"
+    private const val KEY_AI_MODEL = "lyrics_ai_model"
+    private const val KEY_AI_LANG = "lyrics_ai_lang"
+    private const val KEY_AI_MODE = "lyrics_ai_mode"
+    private const val KEY_AI_AUTO = "lyrics_ai_auto_translate"
 
     fun getMode(context: Context): LyricHighlight = try {
         val stored = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -76,22 +81,6 @@ object LyricsStyleStore {
     fun setCustomColor(context: Context, argb: Int?) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .edit().putInt(KEY_COLOR, argb ?: 0).apply()
-    }
-
-    /**
-     * English sub-line above the original. On by default.
-     *
-     * Read where the translation is PRODUCED rather than where the lyrics are
-     * drawn, so turning it off costs nothing per frame. The trade is that a change
-     * lands on the next song: the translation runs once per song load, and a
-     * running song keeps whatever it already had.
-     */
-    fun getTranslation(context: Context): Boolean =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_TRANSLATION, true)
-
-    fun setTranslation(context: Context, on: Boolean) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_TRANSLATION, on).apply()
     }
 
     /**
@@ -215,5 +204,63 @@ object LyricsStyleStore {
     fun setHideStatusBar(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_HIDE_STATUS, on).apply()
+    }
+
+    // --- AI translation (Echo-style): provider preset + own API key. ---
+
+    fun getAiProvider(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_AI_PROVIDER, "Kilo") ?: "Kilo"
+
+    fun setAiProvider(context: Context, provider: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_AI_PROVIDER, provider).apply()
+    }
+
+    fun getAiKey(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_AI_KEY, "") ?: ""
+
+    fun setAiKey(context: Context, key: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_AI_KEY, key).apply()
+    }
+
+    /** Empty = the provider preset's default model. */
+    fun getAiModel(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_AI_MODEL, "") ?: ""
+
+    fun setAiModel(context: Context, model: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_AI_MODEL, model).apply()
+    }
+
+    fun getAiLang(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_AI_LANG, "en") ?: "en"
+
+    fun setAiLang(context: Context, lang: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_AI_LANG, lang).apply()
+    }
+
+    /** "Literal" or "Transcribed" (Echo's modes). */
+    fun getAiMode(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_AI_MODE, "Literal") ?: "Literal"
+
+    fun setAiMode(context: Context, mode: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_AI_MODE, mode).apply()
+    }
+
+    fun getAiAuto(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AI_AUTO, false)
+
+    fun setAiAuto(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AI_AUTO, on).apply()
     }
 }

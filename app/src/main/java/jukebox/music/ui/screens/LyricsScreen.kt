@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +67,7 @@ import jukebox.music.data.models.LyricHighlight
 import jukebox.music.data.models.LyricLine
 import jukebox.music.data.models.LyricWord
 import androidx.compose.material.icons.filled.Sync
+import jukebox.music.data.lyrics.AiLyricsTranslator
 import jukebox.music.data.models.LyricsPosition
 import jukebox.music.data.models.LyricsStyleStore
 import jukebox.music.ui.components.rememberMotionEnabled
@@ -122,6 +125,8 @@ fun LyricsScreen(
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
     val ink = plainInk ?: MaterialTheme.colorScheme.onSurface
     val position = LyricsStyleStore.getPosition(context)
+    val translationStatus by vm.translationStatus.collectAsState()
+    val aiConfigured = AiLyricsTranslator.isConfigured(AiLyricsTranslator.config(context))
     val fallbackAlign = when (position) {
         LyricsPosition.LEFT -> TextAlign.Start
         LyricsPosition.CENTER -> TextAlign.Center
@@ -234,15 +239,60 @@ fun LyricsScreen(
             }
         }
 
+        // AI translation status pill (Echo-style feedback while translating).
+        val tStatus = translationStatus
+        if (tStatus is PlayerViewModel.TranslationUiState.Translating ||
+            tStatus is PlayerViewModel.TranslationUiState.Error
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 44.dp)
+                    .clip(RoundedCornerShape(50.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = if (tStatus is PlayerViewModel.TranslationUiState.Error) {
+                        tStatus.message
+                    } else {
+                        "Translating…"
+                    },
+                    fontSize = 11.sp,
+                    color = if (tStatus is PlayerViewModel.TranslationUiState.Error) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+            }
+        }
+
         // Full-screen lives INSIDE the panel, so the Lyrics card itself is a
         // single tap target. Overlaid rather than given its own header row: a
         // header would push the lyrics down and the panel is already short.
-        if (onFullScreen != null && plainControlsVisible) {
-            Box(
+        if (aiConfigured || (onFullScreen != null && plainControlsVisible)) {
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = 8.dp)
+                    .padding(top = 8.dp, end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (aiConfigured) {
+                    IconButton(
+                        onClick = { vm.translateCurrentLyrics() },
+                        enabled = translationStatus !is PlayerViewModel.TranslationUiState.Translating,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.Translate,
+                            contentDescription = "Translate lyrics",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (onFullScreen != null && plainControlsVisible) {
                 // Deliberately bare — no 3D extrusion and no border, unlike every other
                 // chunky control in the app. It floats over scrolling lyrics, so any
                 // filled or outlined box sits on top of the words it covers. (An
@@ -262,6 +312,7 @@ fun LyricsScreen(
                     )
                 }
             }
+        }
         }
     }
 }
