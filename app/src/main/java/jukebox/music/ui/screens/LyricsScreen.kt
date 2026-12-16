@@ -1,6 +1,7 @@
 ﻿package jukebox.music.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import android.os.Build
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -62,7 +64,7 @@ import androidx.compose.ui.unit.sp
 import jukebox.music.data.models.LyricHighlight
 import jukebox.music.data.models.LyricLine
 import jukebox.music.data.models.LyricWord
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Sync
 import jukebox.music.data.models.LyricsPosition
 import jukebox.music.data.models.LyricsStyleStore
 import jukebox.music.ui.components.rememberMotionEnabled
@@ -391,13 +393,34 @@ private fun SyncedList(
             } else {
                 Modifier
             }
+            // Echo's distance blur: future lines only, radius grows with
+            // distance, animated 360ms; past lines stay crisp at 0.45 alpha.
+            val targetBlur =
+                if (
+                    !active && blurInactiveLines && autoScrollPref && !autoScrollPaused &&
+                    activeIndex >= 0 && i > activeIndex
+                ) {
+                    when (i - activeIndex) {
+                        1 -> 1.2.dp
+                        2 -> 2.2.dp
+                        3 -> 3.0.dp
+                        else -> 3.6.dp
+                    }
+                } else {
+                    0.dp
+                }
+            val animatedBlur by androidx.compose.animation.core.animateDpAsState(
+                targetValue = targetBlur,
+                animationSpec = tween(360, easing = FastOutSlowInEasing),
+                label = "lineBlur"
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(slideModifier)
                     .then(
-                        if (!active && blurInactiveLines && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Modifier.blur(6.dp)
+                        if (animatedBlur > 0.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Modifier.blur(animatedBlur, BlurredEdgeTreatment.Unbounded)
                         } else {
                             Modifier
                         }
@@ -493,13 +516,13 @@ private fun SyncedList(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Filled.KeyboardArrowDown, null,
+                    Icons.Filled.Sync, null,
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    "Auto-scroll",
+                    "Re-sync",
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onPrimary
@@ -529,15 +552,15 @@ private fun SyncedList(
  * their composition. Exactly one line's worth of text layout is rebuilt per frame.
  */
 @Composable
-/** Distance fade for Echo lines: bright next line, dissolving with distance. */
+/** Distance fade for Modern lines — Echo's MetroLyricsLine alphas. */
 private fun modernLineAlpha(index: Int, activeIndex: Int): Float {
-    if (activeIndex < 0) return 0.5f
-    if (index < activeIndex) return 0.30f
+    if (activeIndex < 0) return 0.45f
+    if (index < activeIndex) return 0.45f
     return when (index - activeIndex) {
-        1 -> 0.55f
-        2 -> 0.38f
+        1 -> 0.48f
+        2 -> 0.34f
         3 -> 0.26f
-        else -> 0.16f
+        else -> 0.22f
     }
 }
 

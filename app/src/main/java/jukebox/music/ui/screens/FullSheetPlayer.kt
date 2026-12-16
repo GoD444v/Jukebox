@@ -238,24 +238,9 @@ fun FullSheetPlayer(
             lyricsControlsVisible = false
         }
     }
+    // Hidden controls leave the tree via AnimatedVisibility below, so they
+    // cannot catch taps meant for the empty lyrics area.
     val controlsShown = !showLyrics || !autoHideLyrics || lyricsControlsVisible
-    val controlsAlpha by animateFloatAsState(
-        targetValue = if (controlsShown) 1f else 0f,
-        animationSpec = tween(250),
-        label = "classicLyricsControlsAlpha"
-    )
-    // Invisible controls must not swallow taps either.
-    val blockWhenHidden = if (showLyrics && !controlsShown) {
-        Modifier.pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    awaitPointerEvent().changes.forEach { it.consume() }
-                }
-            }
-        }
-    } else {
-        Modifier
-    }
     // The wash is blurred, so an always-generated thumbnail beats
     // maxresdefault here: it exists for far more videos and cannot 404 into a
     // plain sheet. hqdefault (480px) over mqdefault (320x180): the mesh and
@@ -355,6 +340,12 @@ fun FullSheetPlayer(
                 .fillMaxSize()
                 .offset { IntOffset(0, sheetOffset.roundToInt()) }
                 .verticalScroll(rememberScrollState())
+                .clickable {
+                    if (showLyrics) {
+                        lyricsControlsVisible = !lyricsControlsVisible
+                        lyricsShowPulse++
+                    }
+                }
                 // Without these the close button sat under the status bar clock and
                 // the queue list sat under the gesture bar.
                 .statusBarsPadding()
@@ -362,8 +353,13 @@ fun FullSheetPlayer(
                 .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = controlsShown,
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut()
+        ) {
         Row(
-            modifier = Modifier.fillMaxWidth().alpha(controlsAlpha).then(blockWhenHidden),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -386,6 +382,7 @@ fun FullSheetPlayer(
                     )
                 }
             }
+        }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -591,7 +588,12 @@ fun FullSheetPlayer(
         Spacer(modifier = Modifier.height(12.dp))
 
         val duration = vm.durationMs.coerceAtLeast(1L)
-        Box(modifier = Modifier.alpha(controlsAlpha).then(blockWhenHidden)) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = controlsShown,
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut()
+        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Column {
                 JukeboxSeekSlider(
                     value = vm.positionMs.toFloat().coerceIn(0f, duration.toFloat()),
@@ -609,11 +611,17 @@ fun FullSheetPlayer(
                 }
             }
         }
+        }
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        androidx.compose.animation.AnimatedVisibility(
+            visible = controlsShown,
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut()
+        ) {
         Row(
-            modifier = Modifier.alpha(controlsAlpha).then(blockWhenHidden),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -639,6 +647,7 @@ fun FullSheetPlayer(
                 52.dp,
                 onClick = { vm.toggleRepeat() }
             )
+        }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -1534,23 +1543,10 @@ private fun AppleInspiredPlayerBody(
             label = "lyricsControlsAlpha"
         )
         // Whole-player controls follow the same auto-hide while lyrics are on
-        // (both page modes); off = they never fade.
-        val playerControlsAlpha by animateFloatAsState(
-            targetValue = if (showLyrics && autoHideLyrics && !lyricsControlsVisible) 0f else 1f,
-            animationSpec = tween(250),
-            label = "applePlayerControlsAlpha"
-        )
-        val blockPlayerControls = if (showLyrics && autoHideLyrics && !lyricsControlsVisible) {
-            Modifier.pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent().changes.forEach { it.consume() }
-                    }
-                }
-            }
-        } else {
-            Modifier
-        }
+        // (both page modes); off = they never fade. AnimatedVisibility (not
+        // alpha) so hidden controls leave the tree and cannot catch taps
+        // meant for the lyrics area — taps then land on the hero below.
+        val playerControlsShown = !showLyrics || !autoHideLyrics || lyricsControlsVisible
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -1575,7 +1571,8 @@ private fun AppleInspiredPlayerBody(
                     modifier = Modifier.fillMaxSize().alpha(1f - artAlpha)
                 )
             }
-            if (controlsAlpha > 0.05f) {
+            // Modern page: no close-lyrics button floating over the lyrics.
+            if (controlsAlpha > 0.05f && !modernLyrics) {
                 Box(modifier = Modifier.padding(16.dp).alpha(controlsAlpha)) {
                     ChunkyBtn(
                         Icons.Filled.KeyboardArrowDown, "Close lyrics",
@@ -1591,12 +1588,12 @@ private fun AppleInspiredPlayerBody(
         // mesh backdrop shows through (hero art skipped above) and the
         // controls sit on a frosted glass plate: blurred saturated cover
         // under a theme tint, fading with the artwork when lyrics open.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alpha(playerControlsAlpha)
-                .then(blockPlayerControls)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = playerControlsShown,
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut()
         ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             if (backdropStyle == PlayerBackgroundStyle.LIQUID_GLASS) {
                 Box(
                     modifier = Modifier
@@ -1879,6 +1876,7 @@ private fun AppleInspiredPlayerBody(
                     }
                 }
                 }
+        }
         }
     }
 
