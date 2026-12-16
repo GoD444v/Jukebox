@@ -476,7 +476,9 @@ fun FullSheetPlayer(
         Spacer(modifier = Modifier.height(8.dp))
 
         if (controlsShown || controlsAlpha > 0.05f) {
-        Box(modifier = Modifier.alpha(controlsAlpha)) {
+        // Column, not Box: the else branch stacks plate/artist/like-row as
+        // sequential children — inside a Box they would all overlap.
+        Column(modifier = Modifier.alpha(controlsAlpha)) {
         if (appleInspired) {
             // Echo's hierarchy: the title and artist sit together, left-aligned,
             // directly under the cover. Jukebox keeps its chunky yellow plate
