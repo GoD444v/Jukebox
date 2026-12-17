@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -126,12 +128,17 @@ fun playerButtonColors(): Pair<Color, Color> = when (PlayerAppearancePrefs.butto
 }
 
 /**
- * The shared player backdrop. Three styles remain, each visibly distinct
- * because each paints the song's own cover instead of a theme wash:
+ * The shared player backdrop. Each style paints from the song in its own
+ * way instead of a theme wash:
  *
- * - Default: the plain palette background
+ * - Default: the plain palette background (Kate's Plain)
  * - Apple Music: sharp cover over a 150dp-blurred halo, under a neutral veil
+ *   (Kate's blurred-Artwork paint)
  * - Liquid Glass: the cover as a saturated, counter-rotating colour mesh
+ * - Drift: two slow artwork-colour blobs drifting over the palette
+ *   background (Kate's ambient drift, strength from the cover accents)
+ * - Gradient: a top-to-bottom artwork gradient under a veil (Kate's
+ *   gradient paint; the same sampling the Modern lyrics page uses)
  *
  * [compact] is used by the mini player, where a 64dp bar needs tighter scrims
  * than a full screen.
@@ -152,6 +159,59 @@ fun PlayerBackdrop(
         )
         PlayerBackgroundStyle.APPLE_MUSIC -> AppleMusicBackdrop(artUrl, modifier)
         PlayerBackgroundStyle.LIQUID_GLASS -> LiquidGlassBackdrop(artUrl, compact, modifier)
+        PlayerBackgroundStyle.DRIFT ->
+            if (compact) Box(modifier.background(MaterialTheme.colorScheme.surface))
+            else DriftBackdrop(artUrl, modifier)
+        PlayerBackgroundStyle.GRADIENT ->
+            if (compact) Box(modifier.background(MaterialTheme.colorScheme.surface))
+            else LyricsGradientBackground(artUrl, modifier)
+    }
+}
+
+/**
+ * Kate's ambient drift backdrop, painted in Jukebox's sampled artwork
+ * accents: two large radial blobs slide slowly in opposite directions
+ * over the palette background. The drift freezes when system animations
+ * are off, matching the mesh/glass backdrops.
+ */
+@Composable
+private fun DriftBackdrop(artUrl: String?, modifier: Modifier = Modifier) {
+    val colors = rememberArtworkColors(artUrl)
+    val motionEnabled = rememberMotionEnabled()
+    val infinite = rememberInfiniteTransition(label = "kate_drift_backdrop")
+    val drift by infinite.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "kate_drift"
+    )
+    val shift = if (motionEnabled) drift else 0f
+    Box(modifier = modifier.background(MaterialTheme.colorScheme.background)) {
+        Box(
+            modifier = Modifier
+                .size(320.dp)
+                .align(Alignment.TopCenter)
+                .offset(y = (-150).dp)
+                .graphicsLayer { translationX = shift * 60.dp.toPx() }
+                .background(
+                    Brush.radialGradient(listOf(colors.a.copy(alpha = 0.34f), Color.Transparent)),
+                    CircleShape
+                )
+        )
+        Box(
+            modifier = Modifier
+                .size(300.dp)
+                .align(Alignment.BottomCenter)
+                .offset(y = 170.dp)
+                .graphicsLayer { translationX = -shift * 50.dp.toPx() }
+                .background(
+                    Brush.radialGradient(listOf(colors.b.copy(alpha = 0.28f), Color.Transparent)),
+                    CircleShape
+                )
+        )
     }
 }
 
