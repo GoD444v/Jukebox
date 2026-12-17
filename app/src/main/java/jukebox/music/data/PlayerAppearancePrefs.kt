@@ -20,15 +20,47 @@ private val Context.playerAppearanceDataStore: DataStore<Preferences> by
     preferencesDataStore(name = "jukebox_player_appearance")
 
 /**
- * The three now-playing backdrops. Gradient, Blur, Glow Animated and Live
- * Mesh were removed entirely — their looks collapsed into the same muddy
- * wash next to Apple Music and Liquid Glass, and three distinct paints
- * beat seven similar ones.
+ * Now-playing backdrops. Default / Apple Music / Liquid Glass are the
+ * original three; Drift and Gradient are Kate's player backgrounds
+ * (drifting artwork-colour blobs, and a vertical artwork gradient).
+ * Kate's Plain is [DEFAULT] and its blurred-Artwork paint is
+ * [APPLE_MUSIC], so those are not duplicated here.
  */
 enum class PlayerBackgroundStyle(val label: String) {
     DEFAULT("Default"),
     APPLE_MUSIC("Apple Music"),
-    LIQUID_GLASS("Liquid Glass")
+    LIQUID_GLASS("Liquid Glass"),
+    DRIFT("Drift"),
+    GRADIENT("Gradient")
+}
+
+/**
+ * Player screen layout, ported from Kate's player layouts. CLASSIC is the
+ * pre-existing Jukebox sheet (the Apple Music Inspired toggle still picks
+ * between the classic column and the Apple body inside it); every other
+ * value replaces the sheet body with that layout — see FullSheetPlayer.
+ */
+enum class PlayerLayoutStyle(val label: String) {
+    CLASSIC("Jukebox Classic"),
+    BIG_ART("Big Art"),
+    MINIMAL("Minimal"),
+    VINYL("Vinyl"),
+    CASSETTE("Cassette"),
+    CARD("Card")
+}
+
+/** Vinyl spin speed in degrees per second (Kate's slow / 33 / 45 options). */
+enum class VinylSpeed(val label: String, val degreesPerSecond: Float) {
+    SLOW("Slow", 60f),
+    RPM33("33 RPM", 200f),
+    RPM45("45 RPM", 270f)
+}
+
+/** Cassette shell colour (Kate's black / clear / white tapes). */
+enum class CassetteColor(val label: String) {
+    BLACK("Black"),
+    CLEAR("Clear"),
+    WHITE("White")
 }
 
 /** Which palette accent fills the main play/pause control. */
@@ -89,6 +121,15 @@ object PlayerAppearancePrefs {
      */
     var nothingStyle by mutableStateOf(false)
         private set
+    /** Kate player layout; CLASSIC keeps the existing sheet bodies. */
+    var playerLayout by mutableStateOf(PlayerLayoutStyle.CLASSIC)
+        private set
+    var vinylSpeed by mutableStateOf(VinylSpeed.SLOW)
+        private set
+    var vinylTonearm by mutableStateOf(true)
+        private set
+    var cassetteColor by mutableStateOf(CassetteColor.BLACK)
+        private set
 
     private var dataStore: DataStore<Preferences>? = null
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -109,6 +150,13 @@ object PlayerAppearancePrefs {
             appleMusicInspired = prefs[booleanPreferencesKey("apple_music_inspired")] ?: true
             swipeToChangeSong = prefs[booleanPreferencesKey("swipe_to_change_song")] ?: true
             nothingStyle = prefs[booleanPreferencesKey("player_nothing_style")] ?: false
+            playerLayout = prefs[stringPreferencesKey("player_layout_style")]
+                .toEnum(PlayerLayoutStyle.CLASSIC)
+            vinylSpeed = prefs[stringPreferencesKey("player_vinyl_speed")]
+                .toEnum(VinylSpeed.SLOW)
+            vinylTonearm = prefs[booleanPreferencesKey("player_vinyl_tonearm")] ?: true
+            cassetteColor = prefs[stringPreferencesKey("player_cassette_color")]
+                .toEnum(CassetteColor.BLACK)
         }
     }
 
@@ -168,6 +216,34 @@ object PlayerAppearancePrefs {
         }
     }
 
+    fun setPlayerLayout(context: Context, value: PlayerLayoutStyle) {
+        playerLayout = value
+        scope.launch {
+            dataStore?.edit { it[stringPreferencesKey("player_layout_style")] = value.name }
+        }
+    }
+
+    fun setVinylSpeed(context: Context, value: VinylSpeed) {
+        vinylSpeed = value
+        scope.launch {
+            dataStore?.edit { it[stringPreferencesKey("player_vinyl_speed")] = value.name }
+        }
+    }
+
+    fun setVinylTonearm(context: Context, value: Boolean) {
+        vinylTonearm = value
+        scope.launch {
+            dataStore?.edit { it[booleanPreferencesKey("player_vinyl_tonearm")] = value }
+        }
+    }
+
+    fun setCassetteColor(context: Context, value: CassetteColor) {
+        cassetteColor = value
+        scope.launch {
+            dataStore?.edit { it[stringPreferencesKey("player_cassette_color")] = value.name }
+        }
+    }
+
     /** Restore from a backup file without emitting one write per field. */
     fun restore(
         context: Context,
@@ -178,7 +254,11 @@ object PlayerAppearancePrefs {
         hideVolume: Boolean,
         appleMusicInspired: Boolean,
         swipeToChangeSong: Boolean,
-        nothingStyle: Boolean = false
+        nothingStyle: Boolean = false,
+        playerLayout: String = "CLASSIC",
+        vinylSpeed: String = "SLOW",
+        vinylTonearm: Boolean = true,
+        cassetteColor: String = "BLACK"
     ) {
         backgroundStyle = background.toEnum(PlayerBackgroundStyle.APPLE_MUSIC)
         buttonStyle = buttons.toEnum(PlayerButtonStyle.DEFAULT)
@@ -188,6 +268,10 @@ object PlayerAppearancePrefs {
         this.appleMusicInspired = appleMusicInspired
         this.swipeToChangeSong = swipeToChangeSong
         this.nothingStyle = nothingStyle
+        this.playerLayout = playerLayout.toEnum(PlayerLayoutStyle.CLASSIC)
+        this.vinylSpeed = vinylSpeed.toEnum(VinylSpeed.SLOW)
+        this.vinylTonearm = vinylTonearm
+        this.cassetteColor = cassetteColor.toEnum(CassetteColor.BLACK)
         scope.launch {
             dataStore?.edit { prefs ->
                 prefs[stringPreferencesKey("player_background")] = backgroundStyle.name
@@ -201,6 +285,14 @@ object PlayerAppearancePrefs {
                     PlayerAppearancePrefs.swipeToChangeSong
                 prefs[booleanPreferencesKey("player_nothing_style")] =
                     PlayerAppearancePrefs.nothingStyle
+                prefs[stringPreferencesKey("player_layout_style")] =
+                    PlayerAppearancePrefs.playerLayout.name
+                prefs[stringPreferencesKey("player_vinyl_speed")] =
+                    PlayerAppearancePrefs.vinylSpeed.name
+                prefs[booleanPreferencesKey("player_vinyl_tonearm")] =
+                    PlayerAppearancePrefs.vinylTonearm
+                prefs[stringPreferencesKey("player_cassette_color")] =
+                    PlayerAppearancePrefs.cassetteColor.name
             }
         }
     }

@@ -125,10 +125,13 @@ import jukebox.music.data.AudioQualityOption
 import jukebox.music.data.GenreItem
 import jukebox.music.data.HomePrefs
 import jukebox.music.data.MiniPlayerStyle
+import jukebox.music.data.CassetteColor
 import jukebox.music.data.PlayerAppearancePrefs
 import jukebox.music.data.PlayerBackgroundStyle
 import jukebox.music.data.PlayerButtonStyle
+import jukebox.music.data.PlayerLayoutStyle
 import jukebox.music.data.PlayerSliderStyle
+import jukebox.music.data.VinylSpeed
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.StreamQuality
 import jukebox.music.data.auth.AccountLibrary
@@ -641,7 +644,7 @@ private data class SettingDestination(
 
 private val settingDestinations = listOf(
     SettingDestination("Theme & colours", "Palette, dark mode, AMOLED", "appearance", Icons.Filled.Palette, "theme palette colour color dark amoled custom background"),
-    SettingDestination("Player style", "Background, slider, buttons, mini player", "player_style", Icons.Filled.PlayArrow, "player background slider buttons mini apple liquid glass layout"),
+    SettingDestination("Player style", "Layout, background, slider, buttons, mini player", "player_style", Icons.Filled.PlayArrow, "player background slider buttons mini apple liquid glass layout vinyl cassette card big art minimal drift gradient backdrop tonearm"),
     SettingDestination("App icon", "Change the launcher icon", "appearance", Icons.Filled.Star, "icon launcher logo"),
     SettingDestination("Appearance", "Everything visual", "appearance", Icons.Filled.Palette, "appearance themes look"),
     SettingDestination("Navigation tabs", "Reorder or hide bottom tabs", "navigation", Icons.Filled.QueueMusic, "tabs navigation reorder hide bottom bar"),
@@ -1299,7 +1302,9 @@ private fun PlayerStyleSection(pal: VoxPalette) {
     val appleInspired = PlayerAppearancePrefs.appleMusicInspired
     val background = PlayerAppearancePrefs.backgroundStyle
     val miniStyle = PlayerAppearancePrefs.miniPlayerStyle
-    // Which picker window is open: "background", "buttons", "slider" or "mini".
+    val playerLayout = PlayerAppearancePrefs.playerLayout
+    // Which picker window is open: "background", "buttons", "slider", "mini",
+    // "layout", "vinylSpeed" or "cassetteColor".
     var picker by remember { mutableStateOf<String?>(null) }
 
     SettingsHeader(title = "Player", pal = pal)
@@ -1362,6 +1367,43 @@ private fun PlayerStyleSection(pal: VoxPalette) {
     Spacer(modifier = Modifier.height(16.dp))
 
     SettingsGroup(pal = pal) {
+        PlayerPickerRow(
+            pal = pal,
+            icon = Icons.Filled.MusicNote,
+            title = "Player layout",
+            subtitle = "Kate layouts: Big Art, Minimal, Vinyl, Cassette, Card",
+            value = playerLayout.label
+        ) { picker = "layout" }
+        GroupDivider()
+        if (playerLayout == PlayerLayoutStyle.VINYL) {
+            PlayerPickerRow(
+                pal = pal,
+                icon = Icons.Filled.PlayArrow,
+                title = "Vinyl spin speed",
+                subtitle = "How fast the record turns while playing",
+                value = PlayerAppearancePrefs.vinylSpeed.label
+            ) { picker = "vinylSpeed" }
+            GroupDivider()
+            PlayerSwitchRow(
+                title = "Vinyl tonearm",
+                subtitle = "Arm swings onto the record while playing",
+                checked = PlayerAppearancePrefs.vinylTonearm,
+                pal = pal
+            ) {
+                PlayerAppearancePrefs.setVinylTonearm(context, it)
+            }
+            GroupDivider()
+        }
+        if (playerLayout == PlayerLayoutStyle.CASSETTE) {
+            PlayerPickerRow(
+                pal = pal,
+                icon = Icons.Filled.Brush,
+                title = "Cassette color",
+                subtitle = "Shell colour of the tape",
+                value = PlayerAppearancePrefs.cassetteColor.label
+            ) { picker = "cassetteColor" }
+            GroupDivider()
+        }
         PlayerPickerRow(
             pal = pal,
             icon = Icons.Filled.Brush,
@@ -1467,6 +1509,68 @@ private fun PlayerStyleSection(pal: VoxPalette) {
                     }
                 ) {
                     SliderStylePreview(option)
+                }
+            }
+        }
+        "layout" -> PlayerStyleDialog("Player layout", { picker = null }) {
+            PlayerLayoutStyle.entries.forEach { option ->
+                StyleOptionCard(
+                    label = option.label,
+                    selected = playerLayout == option,
+                    pal = pal,
+                    onClick = {
+                        PlayerAppearancePrefs.setPlayerLayout(context, option)
+                        picker = null
+                    }
+                ) {
+                    LayoutStylePreview(option, pal)
+                }
+            }
+        }
+        "vinylSpeed" -> PlayerStyleDialog("Vinyl spin speed", { picker = null }) {
+            VinylSpeed.entries.forEach { option ->
+                StyleOptionCard(
+                    label = option.label,
+                    selected = PlayerAppearancePrefs.vinylSpeed == option,
+                    pal = pal,
+                    onClick = {
+                        PlayerAppearancePrefs.setVinylSpeed(context, option)
+                        picker = null
+                    }
+                ) {
+                    Text(
+                        "${option.degreesPerSecond.toInt()}° per second",
+                        fontSize = 13.sp,
+                        color = pal.onSurface
+                    )
+                }
+            }
+        }
+        "cassetteColor" -> PlayerStyleDialog("Cassette color", { picker = null }) {
+            CassetteColor.entries.forEach { option ->
+                StyleOptionCard(
+                    label = option.label,
+                    selected = PlayerAppearancePrefs.cassetteColor == option,
+                    pal = pal,
+                    onClick = {
+                        PlayerAppearancePrefs.setCassetteColor(context, option)
+                        picker = null
+                    }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                when (option) {
+                                    CassetteColor.WHITE -> androidx.compose.ui.graphics.Color(0xFFECECEE)
+                                    CassetteColor.CLEAR -> pal.onSurface.copy(alpha = 0.18f)
+                                    CassetteColor.BLACK -> androidx.compose.ui.graphics.Color(0xFF1F1F22)
+                                }
+                            )
+                            .border(2.dp, BorderBlack, RoundedCornerShape(8.dp))
+                    )
                 }
             }
         }
@@ -1652,6 +1756,43 @@ private fun BackgroundStylePreview(style: PlayerBackgroundStyle, pal: VoxPalette
                     )
                 )
             )
+            PlayerBackgroundStyle.DRIFT -> Box(Modifier.fillMaxSize().background(pal.bg)) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 10.dp, y = (-18).dp)
+                        .size(64.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.radialGradient(
+                                listOf(pal.pink.copy(alpha = 0.55f), androidx.compose.ui.graphics.Color.Transparent)
+                            ),
+                            androidx.compose.foundation.shape.CircleShape
+                        )
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = (-8).dp, y = 14.dp)
+                        .size(56.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.radialGradient(
+                                listOf(pal.cyan.copy(alpha = 0.5f), androidx.compose.ui.graphics.Color.Transparent)
+                            ),
+                            androidx.compose.foundation.shape.CircleShape
+                        )
+                )
+            }
+            PlayerBackgroundStyle.GRADIENT -> Box(
+                Modifier.fillMaxSize().background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            pal.pink.copy(alpha = 0.75f),
+                            pal.cyan.copy(alpha = 0.55f),
+                            pal.surface
+                        )
+                    )
+                )
+            )
         }
         // The cover card every paint sits behind, so the differences read at a glance.
         Box(
@@ -1670,6 +1811,101 @@ private fun BackgroundStylePreview(style: PlayerBackgroundStyle, pal: VoxPalette
                 fontSize = 16.sp,
                 color = MaterialTheme.colorScheme.onSecondary
             )
+        }
+    }
+}
+
+/** A pocket schematic of each Kate player layout, drawn with plain boxes. */
+@Composable
+private fun LayoutStylePreview(style: PlayerLayoutStyle, pal: VoxPalette) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(76.dp)
+            .clip(shape)
+            .background(pal.bg)
+            .border(2.dp, BorderBlack, shape),
+        contentAlignment = Alignment.Center
+    ) {
+        when (style) {
+            PlayerLayoutStyle.CLASSIC -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    Modifier.size(46.dp).clip(RoundedCornerShape(8.dp))
+                        .background(pal.pink).border(2.dp, BorderBlack, RoundedCornerShape(8.dp))
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.width(90.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(pal.yellow))
+                    Box(Modifier.width(64.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(pal.onSurface.copy(alpha = 0.5f)))
+                    Box(Modifier.width(110.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(pal.cyan))
+                }
+            }
+            PlayerLayoutStyle.BIG_ART -> Box(
+                Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(pal.pink, pal.cyan))
+                    )
+                    .border(2.dp, BorderBlack, RoundedCornerShape(8.dp))
+            )
+            PlayerLayoutStyle.MINIMAL -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    Modifier.size(28.dp)
+                        .background(pal.pink, androidx.compose.foundation.shape.CircleShape)
+                        .border(2.dp, BorderBlack, androidx.compose.foundation.shape.CircleShape)
+                )
+                Box(Modifier.width(80.dp).height(7.dp).clip(RoundedCornerShape(4.dp)).background(pal.onSurface.copy(alpha = 0.7f)))
+                Box(Modifier.width(120.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(pal.cyan))
+            }
+            PlayerLayoutStyle.VINYL -> Box(
+                Modifier.size(58.dp)
+                    .background(androidx.compose.ui.graphics.Color(0xFF121214), androidx.compose.foundation.shape.CircleShape)
+                    .border(2.dp, BorderBlack, androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier.size(22.dp)
+                        .background(pal.pink, androidx.compose.foundation.shape.CircleShape)
+                        .border(2.dp, BorderBlack, androidx.compose.foundation.shape.CircleShape)
+                )
+            }
+            PlayerLayoutStyle.CASSETTE -> Box(
+                Modifier.width(150.dp).height(42.dp).clip(RoundedCornerShape(8.dp))
+                    .background(androidx.compose.ui.graphics.Color(0xFF1F1F22))
+                    .border(2.dp, BorderBlack, RoundedCornerShape(8.dp))
+                    .padding(6.dp)
+            ) {
+                Box(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(5.dp))
+                        .background(androidx.compose.ui.graphics.Color(0xFFF3EAD7))
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(Modifier.size(12.dp).background(androidx.compose.ui.graphics.Color(0xFF2A2A2E), androidx.compose.foundation.shape.CircleShape))
+                        Box(Modifier.size(12.dp).background(androidx.compose.ui.graphics.Color(0xFF2A2A2E), androidx.compose.foundation.shape.CircleShape))
+                    }
+                }
+            }
+            PlayerLayoutStyle.CARD -> Box(
+                Modifier.width(110.dp).height(62.dp).clip(RoundedCornerShape(10.dp))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.linearGradient(listOf(pal.pink, pal.cyan))
+                    )
+                    .border(2.dp, BorderBlack, RoundedCornerShape(10.dp))
+                    .padding(8.dp),
+                contentAlignment = Alignment.BottomStart
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.width(58.dp).height(10.dp).background(pal.surface, RoundedCornerShape(50.dp)))
+                    Box(Modifier.width(42.dp).height(8.dp).background(pal.surface, RoundedCornerShape(50.dp)))
+                }
+            }
         }
     }
 }
@@ -3114,7 +3350,11 @@ private fun BackupUpdateSection(
                 hideVolume = s.hideVolumeSlider,
                 appleMusicInspired = s.appleMusicInspired,
                 swipeToChangeSong = s.swipeToChangeSong,
-                nothingStyle = s.playerNothingStyle
+                nothingStyle = s.playerNothingStyle,
+                playerLayout = s.playerLayout,
+                vinylSpeed = s.vinylSpeed,
+                vinylTonearm = s.vinylTonearm,
+                cassetteColor = s.cassetteColor
             )
             jukebox.music.data.models.LyricsStyleStore.setPageStyle(
                 context,
@@ -3220,6 +3460,10 @@ private fun BackupUpdateSection(
                                         appleMusicInspired = PlayerAppearancePrefs.appleMusicInspired,
                                         swipeToChangeSong = PlayerAppearancePrefs.swipeToChangeSong,
                                         playerNothingStyle = PlayerAppearancePrefs.nothingStyle,
+                                        playerLayout = PlayerAppearancePrefs.playerLayout.name,
+                                        vinylSpeed = PlayerAppearancePrefs.vinylSpeed.name,
+                                        vinylTonearm = PlayerAppearancePrefs.vinylTonearm,
+                                        cassetteColor = PlayerAppearancePrefs.cassetteColor.name,
                                         lyricsPageStyle = jukebox.music.data.models.LyricsStyleStore
                                             .getPageStyle(context).name,
                                         lyricsAutoHide = jukebox.music.data.models.LyricsStyleStore

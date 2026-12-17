@@ -104,6 +104,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -116,11 +117,13 @@ import jukebox.music.data.HomePrefs
 import jukebox.music.data.LikeStore
 import jukebox.music.data.PlayerAppearancePrefs
 import jukebox.music.data.PlayerBackgroundStyle
+import jukebox.music.data.PlayerLayoutStyle
 import jukebox.music.data.PlayerSliderStyle
 import jukebox.music.data.models.LyricsPageStyle
 import jukebox.music.data.models.LyricsStyleStore
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.ui.components.AddToPlaylistDialog
+import jukebox.music.ui.components.CassettePanel
 import jukebox.music.ui.components.ChunkyPlayButton
 import jukebox.music.ui.components.ImmersiveMode
 import jukebox.music.ui.components.JukeboxSeekSlider
@@ -130,6 +133,7 @@ import jukebox.music.ui.components.PlayerBackdrop
 import jukebox.music.ui.components.isNothingTheme
 import jukebox.music.ui.components.rememberNothingTokens
 import jukebox.music.ui.components.SongMenuSheet
+import jukebox.music.ui.components.VinylPanel
 import jukebox.music.ui.components.playerButtonColors
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.DotMatrixFontFamily
@@ -192,6 +196,11 @@ fun FullSheetPlayer(
 
     val hideVolume = PlayerAppearancePrefs.hideVolumeSlider
     val appleInspired = PlayerAppearancePrefs.appleMusicInspired
+    // Kate player layout (Big Art / Minimal / Vinyl / Cassette / Card). Any
+    // non-Classic layout replaces both sheet bodies below; Classic keeps the
+    // pre-existing Apple-Inspired toggle behaviour untouched.
+    val kateLayout = PlayerAppearancePrefs.playerLayout
+    val useKateLayout = kateLayout != PlayerLayoutStyle.CLASSIC
     val swipeSongs = PlayerAppearancePrefs.swipeToChangeSong
     val backdropStyle = PlayerAppearancePrefs.backgroundStyle
     // Nothing player paint: a monochrome scheme swapped in for the whole sheet
@@ -314,7 +323,7 @@ fun FullSheetPlayer(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        if (appleInspired) {
+        if (appleInspired && !useKateLayout) {
             AppleInspiredPlayerBody(
                 vm = vm,
                 onClose = onClose,
@@ -409,9 +418,21 @@ fun FullSheetPlayer(
         // shrank on a SECOND 500ms tween after they were already gone — hide ran twice as
         // long as show, with a dead pause between the two halves. Off the state, the
         // shrink and the crossfade start on the same frame, so hide is show backwards.
-        val artSide = if (appleInspired) 300.dp else 280.dp
+        val artSide = when (kateLayout) {
+            PlayerLayoutStyle.BIG_ART -> 360.dp
+            PlayerLayoutStyle.MINIMAL -> 88.dp
+            else -> if (appleInspired && !useKateLayout) 300.dp else 280.dp
+        }
+        // Kate Vinyl/Card panels are 340dp squares and the Cassette is
+        // 340dp wide at its 1.6 aspect, all inside the same 360dp box;
+        // the box animates to the panel height exactly like the square art.
+        val panelHeight = when (kateLayout) {
+            PlayerLayoutStyle.VINYL, PlayerLayoutStyle.CARD -> 340.dp
+            PlayerLayoutStyle.CASSETTE -> 213.dp
+            else -> artSide
+        }
         val boxHeight by animateDpAsState(
-            targetValue = if (showLyrics) 360.dp else artSide,
+            targetValue = if (showLyrics) 360.dp else panelHeight,
             animationSpec = tween(500),
             label = "boxHeight"
         )
@@ -449,13 +470,132 @@ fun FullSheetPlayer(
                 },
             contentAlignment = Alignment.TopCenter
         ) {
-            ArtBox(
-                artSide,
-                vm.currentSongTitle,
-                vm.currentVideoId,
-                vm.currentSong()?.thumbnailUrl,
-                modifier = Modifier.alpha(artAlpha).then(swipeModifier)
-            )
+            val panelProgress = {
+                val d = vm.durationMs.coerceAtLeast(1L)
+                (vm.positionMs.toFloat() / d.toFloat()).coerceIn(0f, 1f)
+            }
+            when (kateLayout) {
+                PlayerLayoutStyle.VINYL -> VinylPanel(
+                    size = 340.dp,
+                    isPlaying = vm.isPlaying,
+                    active = !showLyrics,
+                    tonearm = PlayerAppearancePrefs.vinylTonearm,
+                    progress = panelProgress,
+                    modifier = Modifier.alpha(artAlpha).then(swipeModifier)
+                ) { mod ->
+                    Box(
+                        modifier = mod
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .border(3.dp, BorderBlack, androidx.compose.foundation.shape.CircleShape)
+                    ) {
+                        ArtImage(
+                            artUrls(vm.currentVideoId, vm.currentSong()?.thumbnailUrl),
+                            vm.currentSongTitle
+                        )
+                    }
+                }
+                PlayerLayoutStyle.CASSETTE -> CassettePanel(
+                    width = 340.dp,
+                    labelLine = vm.currentSongTitle,
+                    subLine = vm.currentArtist.ifBlank { "Unknown artist" },
+                    isPlaying = vm.isPlaying,
+                    active = !showLyrics,
+                    tapeColor = PlayerAppearancePrefs.cassetteColor,
+                    progress = panelProgress,
+                    modifier = Modifier.alpha(artAlpha).then(swipeModifier)
+                ) { mod ->
+                    Box(
+                        modifier = mod
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(2.dp, BorderBlack, RoundedCornerShape(6.dp))
+                    ) {
+                        ArtImage(
+                            artUrls(vm.currentVideoId, vm.currentSong()?.thumbnailUrl),
+                            vm.currentSongTitle
+                        )
+                    }
+                }
+                PlayerLayoutStyle.CARD -> Box(
+                    modifier = Modifier.alpha(artAlpha).then(swipeModifier)
+                ) {
+                    ArtBox(
+                        340.dp,
+                        vm.currentSongTitle,
+                        vm.currentVideoId,
+                        vm.currentSong()?.thumbnailUrl
+                    )
+                    // Kate's card carries its info as pills on the artwork
+                    // (the title block below the card is hidden in this layout).
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = 230.dp)
+                                .clip(RoundedCornerShape(50.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(3.dp, BorderBlack, RoundedCornerShape(50.dp))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                vm.currentSongTitle,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = 230.dp)
+                                .clip(RoundedCornerShape(50.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(3.dp, BorderBlack, RoundedCornerShape(50.dp))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                vm.currentArtist.ifBlank { "Unknown artist" },
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        ChunkyBtn(
+                            if (currentLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Like",
+                            if (currentLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, 48.dp,
+                            tint = if (currentLiked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            onClick = { vm.toggleLike() }
+                        )
+                        if (vm.currentSong() != null) {
+                            ChunkyBtn(
+                                Icons.Filled.MoreVert, "More options",
+                                MaterialTheme.colorScheme.surface, 48.dp,
+                                onClick = { showSongMenu = true }
+                            )
+                        }
+                    }
+                }
+                else -> ArtBox(
+                    artSide,
+                    vm.currentSongTitle,
+                    vm.currentVideoId,
+                    vm.currentSong()?.thumbnailUrl,
+                    modifier = Modifier.alpha(artAlpha).then(swipeModifier)
+                )
+            }
             if (showLyrics || artAlpha < 1f) {
                 LyricsScreen(
                     vm = vm,
@@ -482,7 +622,55 @@ fun FullSheetPlayer(
         // Column, not Box: the else branch stacks plate/artist/like-row as
         // sequential children — inside a Box they would all overlap.
         Column(modifier = Modifier.alpha(controlsAlpha)) {
-        if (appleInspired) {
+        when {
+            kateLayout == PlayerLayoutStyle.CARD -> {
+                // Kate's Card layout carries title/artist as pills on the
+                // artwork itself, so there is no block under the card.
+            }
+            kateLayout == PlayerLayoutStyle.MINIMAL -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        vm.currentSongTitle,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 20.sp,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (vm.isLoading) "Loading..."
+                        else vm.currentArtist.ifBlank { "Unknown artist" },
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ChunkyBtn(
+                            Icons.Filled.ThumbDown, "Dislike",
+                            if (currentDisliked) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface, 48.dp,
+                            tint = if (currentDisliked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            onClick = { vm.toggleDislike() }
+                        )
+                        ChunkyBtn(
+                            if (currentLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Like",
+                            if (currentLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, 48.dp,
+                            tint = if (currentLiked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            onClick = { vm.toggleLike() }
+                        )
+                    }
+                }
+            }
+            appleInspired && !useKateLayout -> {
             // Echo's hierarchy: the title and artist sit together, left-aligned,
             // directly under the cover. Jukebox keeps its chunky yellow plate
             // instead of copying Echo's plain text-over-art treatment.
@@ -516,7 +704,8 @@ fun FullSheetPlayer(
                     )
                 }
             }
-        } else {
+            }
+        else -> {
             Box {
                 Box(
                     modifier = Modifier
@@ -590,6 +779,7 @@ fun FullSheetPlayer(
         }
         }
         }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -601,7 +791,12 @@ fun FullSheetPlayer(
                     value = vm.positionMs.toFloat().coerceIn(0f, duration.toFloat()),
                     onValueChange = { vm.seekTo(it.toLong()) },
                     valueRange = 0f..duration.toFloat(),
-                    style = PlayerAppearancePrefs.sliderStyle,
+                    // Kate's Card layout always rides its squiggle seek track.
+                    style = if (kateLayout == PlayerLayoutStyle.CARD && !nothingStyle) {
+                        PlayerSliderStyle.SQUIGGLY
+                    } else {
+                        PlayerAppearancePrefs.sliderStyle
+                    },
                     isPlaying = vm.isPlaying,
                     dotted = nothingStyle,
                     enabled = controlsShown,

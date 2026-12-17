@@ -59,6 +59,10 @@ object BackupManager {
         val appleMusicInspired: Boolean = true,
         val swipeToChangeSong: Boolean = true,
         val playerNothingStyle: Boolean = false,
+        val playerLayout: String = "CLASSIC",
+        val vinylSpeed: String = "SLOW",
+        val vinylTonearm: Boolean = true,
+        val cassetteColor: String = "BLACK",
         val lyricsPageStyle: String = "MODERN",
         val lyricsAutoHide: Boolean = true
     )
@@ -111,6 +115,10 @@ object BackupManager {
                 put("appleMusicInspired", JsonPrimitive(settings.appleMusicInspired))
                 put("swipeToChangeSong", JsonPrimitive(settings.swipeToChangeSong))
                 put("playerNothingStyle", JsonPrimitive(settings.playerNothingStyle))
+                put("playerLayout", JsonPrimitive(settings.playerLayout))
+                put("vinylSpeed", JsonPrimitive(settings.vinylSpeed))
+                put("vinylTonearm", JsonPrimitive(settings.vinylTonearm))
+                put("cassetteColor", JsonPrimitive(settings.cassetteColor))
                 put("lyricsPageStyle", JsonPrimitive(settings.lyricsPageStyle))
                 put("lyricsAutoHide", JsonPrimitive(settings.lyricsAutoHide))
             })
@@ -163,6 +171,11 @@ object BackupManager {
                     s["swipeToChangeSong"]?.jsonPrimitive?.booleanOrNull ?: true,
                 playerNothingStyle =
                     s["playerNothingStyle"]?.jsonPrimitive?.booleanOrNull ?: false,
+                playerLayout = str("playerLayout").ifBlank { "CLASSIC" },
+                vinylSpeed = str("vinylSpeed").ifBlank { "SLOW" },
+                vinylTonearm =
+                    s["vinylTonearm"]?.jsonPrimitive?.booleanOrNull ?: true,
+                cassetteColor = str("cassetteColor").ifBlank { "BLACK" },
                 lyricsPageStyle = str("lyricsPageStyle").ifBlank { "MODERN" },
                 lyricsAutoHide =
                     s["lyricsAutoHide"]?.jsonPrimitive?.booleanOrNull ?: true
