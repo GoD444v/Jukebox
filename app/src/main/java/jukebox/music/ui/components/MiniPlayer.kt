@@ -287,7 +287,7 @@ fun MiniPlayerCard(
                 // Art
                 Box(
                     modifier = Modifier
-                        .size(if (inline) 40.dp else if (useGlass) 56.dp else 48.dp)
+                        .size(if (inline) 32.dp else if (useGlass) 48.dp else 40.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.tertiary)
                         .then(
