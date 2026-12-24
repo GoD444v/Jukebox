@@ -25,18 +25,36 @@ object LyricsProviderRegistry {
         /** Human label for the Settings provider list. */
         val label: String,
         val enabledByDefault: Boolean = true,
+        /**
+         * Kept in code but off the lists (Laya's hidden sources): never
+         * shown in the provider picker and never asked, even when a saved
+         * order still names it. For hosts that stopped answering.
+         */
+        val hidden: Boolean = false,
     )
 
-    /** Priority order: the first entry wins ties inside a tier. */
+    /** Priority order: the first entry wins ties inside a tier. Echo's
+     *  default order (YouLyPlus first) — its provider matches the exact
+     *  recording far more often than Unison's fuzzy entries. */
     val all = listOf(
-        ProviderInfo("youtubemusic", "YouTube Music"),
-        ProviderInfo("unison", "Unison"),
         ProviderInfo("youlyplus", "YouLyPlus"),
-        ProviderInfo("kpoe", "LyricsPlus (Kpoe)"),
+        ProviderInfo("lrc_red", "lrc.red"),
+        ProviderInfo("bini", "BiniLyrics"),
+        ProviderInfo("betterlyrics", "BetterLyrics"),
+        ProviderInfo("betterlyrics_portato", "BetterLyrics Portato"),
         ProviderInfo("paxsenix", "Paxsenix"),
-        ProviderInfo("simpmusic", "SimpMusic"),
+        ProviderInfo("paxsenix_spotify", "PaxSenix: Spotify", enabledByDefault = false),
+        ProviderInfo("paxsenix_musixmatch", "PaxSenix: Musixmatch", enabledByDefault = false),
+        ProviderInfo("unison", "Unison"),
+        ProviderInfo("kpoe", "LyricsPlus (Kpoe)"),
+        ProviderInfo("simpmusic", "SimpMusic", hidden = true),
+        ProviderInfo("megalobiz", "Megalobiz", hidden = true),
         ProviderInfo("kugou", "KuGou"),
         ProviderInfo("lrclib", "LRCLIB"),
+        ProviderInfo("musixmatch", "Musixmatch"),
+        ProviderInfo("youtube_transcript", "YouTube captions"),
+        ProviderInfo("youtubemusic", "YouTube Music"),
+        ProviderInfo("genius", "Genius"),
     )
 
     private const val FILE = "jukebox"
@@ -60,13 +78,13 @@ object LyricsProviderRegistry {
      */
     fun orderedEnabled(): List<ProviderInfo> {
         val stored = prefs
-        if (stored == null) return all.filter { it.enabledByDefault }
+        if (stored == null) return all.filter { it.enabledByDefault && !it.hidden }
         val storedOrder = stored.getString(KEY_ORDER, null)
             ?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
         val byId = all.associateBy { it.id }
         val ordered = storedOrder.mapNotNull { byId[it] } +
             all.filter { it.id !in storedOrder }
-        return ordered.filter { isEnabled(stored, it.id) }
+        return ordered.filter { isEnabled(stored, it.id) && !it.hidden }
     }
 
     /** All providers in persisted priority order (enabled and disabled). */

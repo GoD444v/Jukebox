@@ -19,3 +19,30 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# --- Jukebox release keeps (2.5.0, minification on) ---
+# kotlinx.serialization: generated serializers are looked up reflectively,
+# innertubex models included.
+-keepattributes Signature, InnerClasses, EnclosingMethod
+-if class * {
+    @kotlinx.serialization.Serializable class *;
+}
+-keepclassmembers class * {
+    @kotlinx.serialization.Serializable <fields>;
+    @kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class **$$serializer { *; }
+-keepclassmembers class * {
+    kotlin.Metadata <fields>;
+}
+# Companion objects are reached reflectively by generated serializers.
+-keepclassmembers class * {
+    public static final * Companion;
+}
+# innertubex + ktor: engines/models are resolved reflectively.
+-keep class com.metrolist.innertubex.models.** { *; }
+-keepclassmembers class io.ktor.client.engine.okhttp.** { *; }
+# ffmpeg-kit JNI entry points are looked up by name from native code.
+-keep class com.arthenica.ffmpegkit.** { *; }
+# Room-generated implementations (kept by the library rules too; belt and braces).
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class **_Impl { *; }

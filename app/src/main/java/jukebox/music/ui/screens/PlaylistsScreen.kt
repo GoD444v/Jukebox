@@ -26,7 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import jukebox.music.data.HomePrefs
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -43,7 +46,10 @@ import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Storage
+import kotlinx.coroutines.flow.first
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.ThumbDown
 import jukebox.music.data.AppSettings
 import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtCookieStore
@@ -76,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import jukebox.music.data.DetailPage
+import jukebox.music.data.PlayerAppearancePrefs
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.YtPlaylistRow
 import jukebox.music.data.db.dao.PlaylistWithCount
@@ -84,6 +91,12 @@ import jukebox.music.data.export.AudioExport
 import jukebox.music.data.models.SearchResult
 import jukebox.music.ui.components.ChunkyAction
 import jukebox.music.ui.components.ChunkyWindow
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.glassOnColor
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.MintTeal
 import jukebox.music.ui.theme.NeonPink
@@ -118,9 +131,12 @@ fun PlaylistsScreen(
     vm: PlaylistsViewModel = viewModel(),
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenLocal: () -> Unit = {},
+    onOpenCachedSongs: () -> Unit = {},
     onOpenLiked: () -> Unit = {},
-    onOpenYtPlaylist: (String, String) -> Unit = { _, _ -> }
+    onOpenYtPlaylist: (String, String) -> Unit = { _, _ -> },
+    onOpenArtist: (String, String) -> Unit = { _, _ -> }
 ) {
+    val glassOn = glassEnabled()
     val playlists by vm.playlists.collectAsState()
     val pinned by vm.pinnedPlaylists.collectAsState()
     // Play next / Add to queue / Download all are playlist-level actions, and the player
@@ -128,6 +144,10 @@ fun PlaylistsScreen(
     // playlist queued from here is the queue the player sheet shows.
     val playerVm: PlayerViewModel = viewModel()
     var showAddDialog by remember { mutableStateOf(false) }
+    var showSpotifyImport by remember { mutableStateOf(false) }
+    // Horizontal scroll layout: this tab takes Laya's shape (action tiles,
+    // plain rows, horizontal playlist cards) instead of the chunky cards.
+    val horizontalMode = HomePrefs.horizontalScrollLayout
     var busy by remember { mutableStateOf(false) }
     var renameFor by remember { mutableStateOf<PlaylistWithCount?>(null) }
     var deleteFor by remember { mutableStateOf<PlaylistWithCount?>(null) }
@@ -174,6 +194,7 @@ fun PlaylistsScreen(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
+            .padding(bottom = jukebox.music.ui.components.LocalBarsBottomPadding.current)
             .background(MaterialTheme.colorScheme.background)
             .padding(16.dp)
     ) {
@@ -183,6 +204,7 @@ fun PlaylistsScreen(
             verticalAlignment = Alignment.Top
         ) {
             Box(modifier = Modifier.weight(1f)) {
+                if (!glassOn) {
                 Box(
                     modifier = Modifier
                         .offset(x = 5.dp, y = 5.dp)
@@ -192,14 +214,21 @@ fun PlaylistsScreen(
                 ) {
                     Text("Playlists", color = MaterialTheme.colorScheme.onSurface)
                 }
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.primary))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                         .padding(horizontal = 20.dp, vertical = 10.dp)
                 ) {
-                    Text("Playlists", fontWeight = FontWeight.Black, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                    // Under Nothing, primary == onSurface (both textPrimary),
+                    // so the banner ink must flip to onPrimary to stay visible.
+                    Text(
+                        "Playlists", fontWeight = FontWeight.Black, fontSize = 16.sp,
+                        color = if (glassOn) glassOnColor() else if (PlayerAppearancePrefs.nothingStyle) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
 
@@ -217,6 +246,7 @@ fun PlaylistsScreen(
 
         // Badge
         Box {
+            if (!glassOn) {
             Box(
                 modifier = Modifier
                     .offset(x = 3.dp, y = 3.dp)
@@ -226,18 +256,19 @@ fun PlaylistsScreen(
             ) {
                 Text("${visiblePlaylists.size} PLAYLISTS", color = BorderBlack, fontSize = 11.sp)
             }
+            }
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50.dp))
-                    .background(MaterialTheme.colorScheme.tertiary)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(50.dp))
+                    .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(50.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(50.dp))
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 Text(
                     "${visiblePlaylists.size} PLAYLISTS",
                     fontWeight = FontWeight.Black,
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onTertiary
                 )
             }
         }
@@ -247,21 +278,119 @@ fun PlaylistsScreen(
         // Liked songs. Shown regardless of sign-in: local likes are mirrored
         // on this device, so a signed-out user still has a real list here
         // instead of the card vanishing and reading as a broken feature.
-        LikedEntryCard(onClick = onOpenLiked)
+        if (horizontalMode) {
+            LayaEntryRow(
+                icon = Icons.Filled.Favorite,
+                title = "YouTube liked songs",
+                subtitle = "Liked on your YouTube account",
+                onClick = onOpenLiked
+            )
+        } else {
+            LikedEntryCard(onClick = onOpenLiked)
+        }
         Spacer(modifier = Modifier.height(14.dp))
 
         // Local songs, labelled exactly as EchoMusic labels this entry ("Local").
-        LocalEntryCard(onClick = onOpenLocal)
+        // (Disliked songs moved to Settings → Library.)
+        if (horizontalMode) {
+            LayaEntryRow(
+                icon = Icons.Filled.MusicNote,
+                title = "Local",
+                subtitle = "Songs on this device",
+                onClick = onOpenLocal
+            )
+        } else {
+            LocalEntryCard(onClick = onOpenLocal)
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
         // Downloaded playlist — every completed download. Opens the downloaded
         // songs playlist (not the download queue), so it plays like any playlist.
-        DownloadedEntryCard(onClick = {
+        if (horizontalMode) {
+            LayaEntryRow(
+                icon = Icons.Filled.Download,
+                title = "Downloaded",
+                subtitle = "Downloads on this device",
+                onClick = {
+                    scope.launch {
+                        vm.systemPlaylistId()?.let { onOpenPlaylist(it) }
+                    }
+                }
+            )
+        } else {
+            DownloadedEntryCard(onClick = {
+                scope.launch {
+                    vm.systemPlaylistId()?.let { onOpenPlaylist(it) }
+                }
+            })
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Laya's cached-songs folder: streamed songs still in the song cache.
+        if (horizontalMode) {
+            LayaEntryRow(
+                icon = Icons.Filled.Storage,
+                title = "Cached songs",
+                subtitle = "Streamed songs kept on this device",
+                onClick = onOpenCachedSongs
+            )
+        } else {
+            CachedEntryCard(onClick = onOpenCachedSongs)
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // My Top 50 (Laya): rebuilt from play history on every tap.
+        val top50Click: () -> Unit = {
             scope.launch {
-                vm.systemPlaylistId()?.let { onOpenPlaylist(it) }
+                // Already built: just open it like every other entry. Only
+                // the first tap creates it (from history, below).
+                playlists.firstOrNull { it.playlist.name == "My Top 50" }?.let {
+                    onOpenPlaylist(it.playlist.id)
+                    return@launch
+                }
+                val songs = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val rows = jukebox.music.data.db.JukeboxDatabase
+                            .getDatabase(context.applicationContext)
+                            .playHistoryDao().observeAll().first()
+                        rows.filter { it.videoId.isNotBlank() && !it.videoId.startsWith("local:") }
+                            .groupBy { it.videoId }
+                            .values
+                            .sortedByDescending { it.size }
+                            .take(50)
+                            .map { group ->
+                                val e = group.maxByOrNull { it.playedAt } ?: group.first()
+                                jukebox.music.data.models.SearchResult(
+                                    videoId = e.videoId,
+                                    title = e.title,
+                                    artist = e.artist,
+                                    thumbnailUrl = e.thumbnailUrl?.takeIf { it.isNotBlank() }
+                                        ?: "https://i.ytimg.com/vi/${e.videoId}/mqdefault.jpg"
+                                )
+                            }
+                    }.getOrDefault(emptyList())
+                }
+                if (songs.isEmpty()) {
+                    android.widget.Toast.makeText(context, "Play some songs first — your Top 50 builds from history", android.widget.Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val id = vm.createWithSongs("My Top 50", songs)
+                if (id != null) onOpenPlaylist(id)
             }
-        })
+        }
+        if (horizontalMode) {
+            LayaEntryRow(
+                icon = Icons.Filled.Favorite,
+                title = "My Top 50",
+                subtitle = "Your most-played songs",
+                onClick = top50Click
+            )
+        } else {
+            Top50EntryCard(onClick = top50Click)
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -320,10 +449,75 @@ fun PlaylistsScreen(
                     modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
                 )
             }
+            // Liked albums + artist subscriptions ride the same account sync
+            // (AccountLibrary reads all three lists). Shown only when the
+            // synced list actually has rows: an account without either reads
+            // as a feature that vanished, same failure the empty-playlists
+            // text above already guards against.
+            val likedAlbums by AccountLibrary.likedAlbums.collectAsState()
+            val subscriptions by AccountLibrary.subscriptions.collectAsState()
+            if (!likedAlbums.isNullOrEmpty()) {
+                Text(
+                    "LIKED ALBUMS",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
+                )
+                likedAlbums!!.take(50).forEach { row ->
+                    YtPlaylistRowItem(
+                        title = row.title,
+                        subtitle = row.subtitle,
+                        thumbnailUrl = row.thumbnailUrl,
+                        onClick = { onOpenYtPlaylist(row.browseId, row.title) }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+            if (!subscriptions.isNullOrEmpty()) {
+                Text(
+                    "SUBSCRIPTIONS",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
+                )
+                subscriptions!!.take(50).forEach { row ->
+                    YtPlaylistRowItem(
+                        title = row.title,
+                        subtitle = row.subtitle,
+                        thumbnailUrl = row.thumbnailUrl,
+                        onClick = { onOpenArtist(row.browseId, row.title) }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        if (visiblePlaylists.isEmpty()) {
+        if (horizontalMode && visiblePlaylists.isNotEmpty()) {
+            // Horizontal mode (Laya): your playlists as a scrolling card row.
+            Text(
+                "YOUR PLAYLISTS",
+                fontWeight = FontWeight.Black,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
+            )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 16.dp)
+            ) {
+                items(visiblePlaylists, key = { "hpl-" + it.playlist.id }) { entry ->
+                    HorizontalPlaylistCard(
+                        entry = entry,
+                        onClick = { onOpenPlaylist(entry.playlist.id) }
+                    )
+                }
+            }
+        } else if (visiblePlaylists.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -362,6 +556,33 @@ fun PlaylistsScreen(
             }
         }
 
+        // Horizontal mode (Laya): action tiles pinned at the bottom of the
+        // tab — create empty, or import a Spotify playlist by link. They
+        // stay last even after creating: the user's playlists sit above.
+        if (horizontalMode) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                LayaActionTile(
+                    icon = Icons.Filled.Add,
+                    title = "New playlist",
+                    subtitle = "Saved on this device",
+                    modifier = Modifier.weight(1f),
+                    onClick = { showAddDialog = true }
+                )
+                LayaActionTile(
+                    icon = Icons.Filled.MusicNote,
+                    title = "Import Spotify",
+                    subtitle = "From a playlist link",
+                    modifier = Modifier.weight(1f),
+                    onClick = { showSpotifyImport = true }
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
+
         if (hiddenCount > 0) {
             Spacer(modifier = Modifier.height(14.dp))
             Text(
@@ -372,6 +593,55 @@ fun PlaylistsScreen(
             )
         }
     }
+    }
+
+    if (showSpotifyImport) {
+        var spotifyUrl by remember { mutableStateOf("") }
+        ChunkyWindow(
+            title = "Import Spotify",
+            onDismissRequest = { showSpotifyImport = false }
+        ) {
+            Text(
+                "Paste a Spotify playlist link. Songs are matched on YouTube Music and saved as a local playlist.",
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = spotifyUrl,
+                onValueChange = { spotifyUrl = it },
+                label = { Text("Spotify playlist URL") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            ChunkyAction(
+                label = "Import",
+                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                onClick = {
+                    val url = spotifyUrl.trim()
+                    if (url.isNotBlank()) {
+                        scope.launch {
+                            busy = true
+                            val count = runCatching {
+                                vm.importSpotifyPlaylist("Spotify playlist", url)
+                            }.getOrDefault(0)
+                            busy = false
+                            showSpotifyImport = false
+                            Toast.makeText(
+                                context,
+                                if (count == 0) "No songs matched — check the link" else "Imported $count songs",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
     }
 
     if (showAddDialog) {
@@ -398,6 +668,19 @@ fun PlaylistsScreen(
                     Toast.makeText(
                         context,
                         if (count == 0) "No songs matched" else "Imported $count songs",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    showAddDialog = false
+                }
+            },
+            onImportSpotify = { url, name ->
+                scope.launch {
+                    busy = true
+                    val count = vm.importSpotifyPlaylist(name.ifBlank { "Imported songs" }, url)
+                    busy = false
+                    Toast.makeText(
+                        context,
+                        if (count == 0) "Couldn't import that Spotify playlist" else "Imported $count songs",
                         Toast.LENGTH_SHORT
                     ).show()
                     showAddDialog = false
@@ -635,7 +918,9 @@ private fun YtPlaylistRowItem(
     thumbnailUrl: String,
     onClick: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -644,13 +929,14 @@ private fun YtPlaylistRowItem(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -692,7 +978,9 @@ private fun YtPlaylistRowItem(
 /** Fixed entry for the signed-in account's YouTube likes. Same card anatomy as [LocalEntryCard]. */
 @Composable
 private fun LikedEntryCard(onClick: () -> Unit) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -701,13 +989,14 @@ private fun LikedEntryCard(onClick: () -> Unit) {
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -748,7 +1037,9 @@ private fun LikedEntryCard(onClick: () -> Unit) {
 /** Fixed entry for songs stored on the device. Label matches EchoMusic's "Local". */
 @Composable
 private fun LocalEntryCard(onClick: () -> Unit) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -757,13 +1048,14 @@ private fun LocalEntryCard(onClick: () -> Unit) {
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -801,7 +1093,9 @@ private fun LocalEntryCard(onClick: () -> Unit) {
 /** Fixed entry for the Downloaded playlist. Same card anatomy as [LocalEntryCard]. */
 @Composable
 private fun DownloadedEntryCard(onClick: () -> Unit) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -810,13 +1104,14 @@ private fun DownloadedEntryCard(onClick: () -> Unit) {
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -851,6 +1146,318 @@ private fun DownloadedEntryCard(onClick: () -> Unit) {
     }
 }
 
+/** Fixed entry for the cached-songs folder. Same card anatomy as [DownloadedEntryCard]. */
+@Composable
+private fun CachedEntryCard(onClick: () -> Unit) {
+    val glassOn = glassEnabled()
+    Box {
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 4.dp, y = 4.dp)
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Storage,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Cached songs",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "Streamed songs kept on this device",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/** Laya-style My Top 50 entry. Same card anatomy as [CachedEntryCard]. */
+@Composable
+private fun Top50EntryCard(onClick: () -> Unit) {
+    val glassOn = glassEnabled()
+    Box {
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 4.dp, y = 4.dp)
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Favorite,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "My Top 50",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "Your most-played songs",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/** Laya-style entry row (horizontal layout) in Jukebox dress: chunky card chrome, glass when glass is on. */
+@Composable
+private fun LayaEntryRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    val glassOn = glassEnabled()
+    Box {
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Text(
+                subtitle,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                maxLines = 1
+            )
+        }
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            modifier = Modifier.size(22.dp)
+        )
+    }
+    }
+}
+
+/** Laya-style action tile (horizontal layout): big glyph over its caption, Jukebox chunky/glass paint. */
+@Composable
+private fun LayaActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val glassOn = glassEnabled()
+    Box(modifier = modifier) {
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.15f)
+                .clip(RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
+                .clickable(onClick = onClick)
+                .padding(14.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(44.dp)
+                )
+            }
+            Text(
+                title,
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Text(
+                subtitle,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** Square playlist card for the horizontal layout's scrolling row. */
+@Composable
+private fun HorizontalPlaylistCard(
+    entry: jukebox.music.data.db.dao.PlaylistWithCount,
+    onClick: () -> Unit
+) {
+    val glassOn = glassEnabled()
+    Column(
+        modifier = Modifier
+            .width(150.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Box {
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            // First-song cover (coverThumbnailUrl), like the classic card's:
+            // the entity's own thumbnailUrl column is never written.
+            val thumb = entry.coverThumbnailUrl ?: entry.playlist.thumbnailUrl
+            if (!thumb.isNullOrBlank()) {
+                coil3.compose.SubcomposeAsyncImage(
+                    model = thumb,
+                    contentDescription = entry.playlist.name,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    loading = {
+                        Text(
+                            entry.playlist.name.firstOrNull()?.uppercase() ?: "?",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 28.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    error = {
+                        Text(
+                            entry.playlist.name.firstOrNull()?.uppercase() ?: "?",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 28.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                )
+            } else {
+                Text(
+                    entry.playlist.name.firstOrNull()?.uppercase() ?: "?",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 28.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            entry.playlist.name,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+        Text(
+            "${entry.songCount} songs",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+            maxLines = 1
+        )
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PlaylistCard(
@@ -860,6 +1467,7 @@ private fun PlaylistCard(
     onClick: () -> Unit,
     menu: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
+    val glassOn = glassEnabled()
     // The window flag lives with the card, not on the screen. Hoisting it up to
     // PlaylistsScreen — as it was — meant the flag changed but the window never
     // appeared, while the identical pattern inside a list row worked. Keeping the
@@ -872,6 +1480,7 @@ private fun PlaylistCard(
         menuOpen = true
     }
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -880,13 +1489,14 @@ private fun PlaylistCard(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(72.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 // Long-press opens the same menu the 3-dot does, the Echo gesture: a
                 // long list of playlists is faster to manage in place than to open each
                 // one and use the menu on its detail screen.
@@ -911,7 +1521,7 @@ private fun PlaylistCard(
                         .width(52.dp)
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(20.dp))
-                        .border(3.dp, BorderBlack, RoundedCornerShape(20.dp))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(20.dp))
                 )
             } else {
                 Box(
@@ -920,7 +1530,7 @@ private fun PlaylistCard(
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(accent)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(20.dp)),
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(20.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -976,6 +1586,7 @@ private fun PlaylistCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
+                    .then(if (glassEnabled()) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp)) else Modifier)
                     .clickable(onClick = openMenu)
                     .padding(8.dp)
             )
@@ -1095,7 +1706,9 @@ private fun PlaylistOptionsWindow(
  */
 @Composable
 private fun NewPlaylistButton(onClick: () -> Unit) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -1103,19 +1716,20 @@ private fun NewPlaylistButton(onClick: () -> Unit) {
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Box(
             modifier = Modifier
                 .size(BUTTON_SIZE)
                 .clip(RoundedCornerShape(16.dp))
-                .background(SunnyYellow)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(SunnyYellow))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Filled.Add,
                 contentDescription = "New playlist",
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(26.dp)
             )
         }
@@ -1138,6 +1752,7 @@ private fun AddPlaylistWindow(
     onCreate: (name: String) -> Unit,
     onImportUrl: (url: String, name: String) -> Unit,
     onImportCsv: (name: String, text: String) -> Unit,
+    onImportSpotify: (url: String, name: String) -> Unit = { _, _ -> },
     onImportList: (name: String, text: String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1227,12 +1842,25 @@ private fun AddPlaylistWindow(
             }
             AddSource.SPOTIFY -> {
                 HelpText(
-                    "1. On the Spotify playlist, tap the 3 dots → copy the link\n" +
-                        "2. Log in with Spotify at the exporter site and download the CSV\n" +
-                        "3. Pick the file here",
+                    "Paste a Spotify playlist link to import it directly (no login), " +
+                        "or export CSV at the site below and pick the file",
                     CHOSIC_URL
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    singleLine = true,
+                    label = { Text("Spotify playlist link") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ChunkyAction(
+                    label = if (busy) "Importing..." else "Import link",
+                    color = MaterialTheme.colorScheme.primary,
+                    onClick = { if (input.isNotBlank() && !busy) onImportSpotify(input, name) }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
                 ChunkyAction(
                     label = if (busy) "Importing..." else "Pick file",
                     color = MaterialTheme.colorScheme.primary,
@@ -1291,7 +1919,9 @@ private fun AddPlaylistWindow(
  */
 @Composable
 fun DownloadsIconButton(activeCount: Int, onClick: () -> Unit) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -1299,19 +1929,20 @@ fun DownloadsIconButton(activeCount: Int, onClick: () -> Unit) {
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Box(
             modifier = Modifier
                 .size(BUTTON_SIZE)
                 .clip(RoundedCornerShape(16.dp))
-                .background(MintTeal)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MintTeal))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Filled.Download,
                 contentDescription = "Downloads",
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(26.dp)
             )
 
@@ -1321,15 +1952,15 @@ fun DownloadsIconButton(activeCount: Int, onClick: () -> Unit) {
                         .align(Alignment.TopEnd)
                         .offset(x = 6.dp, y = (-6).dp)
                         .clip(RoundedCornerShape(50.dp))
-                        .background(NeonPink)
-                        .border(2.dp, BorderBlack, RoundedCornerShape(50.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(50.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(NeonPink))
+                        .border(if (glassOn) GlassEdgeWidth else 2.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(50.dp))
                         .padding(horizontal = 6.dp, vertical = 1.dp)
                 ) {
                     Text(
                         "$activeCount",
                         fontWeight = FontWeight.Black,
                         fontSize = 10.sp,
-                        color = BorderBlack
+                        color = if (glassOn) glassOnColor() else BorderBlack
                     )
                 }
             }

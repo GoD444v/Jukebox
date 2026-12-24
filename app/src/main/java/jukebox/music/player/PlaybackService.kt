@@ -60,8 +60,6 @@ class PlaybackService : MediaSessionService() {
     private var lastMusicVolume = -1
     /** Set while we put the volume back after using a screen-off key for a skip. */
     private var restoringVolume = false
-    /** True when a Bluetooth route disappeared mid-song, so its return can resume. */
-    private var resumeAfterBluetooth = false
     private var receiversRegistered = false
 
     override fun onCreate() {
@@ -84,6 +82,9 @@ class PlaybackService : MediaSessionService() {
         // be filtered. This is what the OS Equalizer could not do on devices whose
         // effect engine refuses it.
         val eqProcessor = EqDspProcessor(JukeboxEqualizer.bandFrequencies)
+        val loudnessProcessor = LoudnessProcessor().apply {
+            enabled = AppSettings.loudnessNormalization.value
+        }
         // The processor is created AFTER JukeboxEqualizer.init() ran (that is at
         // app start, before any player exists), so the saved on/off + levels must
         // be handed over now - otherwise the new processor starts with all-zero
@@ -97,7 +98,8 @@ class PlaybackService : MediaSessionService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink = DefaultAudioSink.Builder(context)
-                .setAudioProcessors(arrayOf(eqProcessor))
+                // VisualizerTapProcessor (Kate-style tap) last: it only reads PCM.
+                .setAudioProcessors(arrayOf(eqProcessor, loudnessProcessor, VisualizerTapProcessor()))
                 .build()
         }
 
@@ -126,8 +128,11 @@ class PlaybackService : MediaSessionService() {
                 setAudioAttributes(audio, true)
                 setHandleAudioBecomingNoisy(true)
                 volume = 1.0f
+                skipSilenceEnabled = AppSettings.skipSilence.value
             }
         player = exo
+        skipSilenceHandler = { enabled -> player?.skipSilenceEnabled = enabled }
+        loudnessHandler = { enabled -> loudnessProcessor.enabled = enabled }
         // The audio session the system Equalizer hooks. It may already be set (try
         // now) or land later when the sink comes up (listen); 0/unset is ignored
         // inside attach(). The UI side only has a MediaController, which does not
@@ -266,9 +271,17 @@ class PlaybackService : MediaSessionService() {
          */
         private const val CHUNK_SIZE_BYTES = 1024L * 1024L
 
-        /** Set by PlayerViewModel.attach; cleared never (see ceiling note above). */
+        /** Set by PlayerViewModel.attach; cleared on VM onCleared / service destroy. */
         var prevHandler: (() -> Unit)? = null
+        /** True when a Bluetooth route disappeared mid-song, so its return can resume. */
+        @Volatile var resumeAfterBluetooth = false
         var nextHandler: (() -> Unit)? = null
+        /** Set by the live service so PlayerManager can change DSP switches at runtime. */
+        var skipSilenceHandler: ((Boolean) -> Unit)? = null
+        var loudnessHandler: ((Boolean) -> Unit)? = null
+        /** Set by PlayerViewModel.attach; called on the main thread when the
+         *  player's stream URL was refused and its client excluded. */
+        var streamRefusedHandler: ((String) -> Unit)? = null
     }
 
     /**
@@ -294,7 +307,9 @@ class PlaybackService : MediaSessionService() {
         val network: DataSource.Factory = DefaultDataSource.Factory(this, headerInjecting(
             // Chunking sits INSIDE DefaultDataSource, so it only ever sees what that
             // routes to http/https; a local content:// song bypasses it untouched.
-            DefaultHttpDataSource.Factory().chunked(CHUNK_SIZE_BYTES)
+            ChunkedDataSource.Factory(DefaultHttpDataSource.Factory(), CHUNK_SIZE_BYTES) { videoId ->
+                Handler(Looper.getMainLooper()).post { streamRefusedHandler?.invoke(videoId) }
+            }
         ))
 
         val streaming = CacheDataSource.Factory()
@@ -444,6 +459,11 @@ class PlaybackService : MediaSessionService() {
         // The effect lives on the player's audio session; releasing the player
         // without releasing it first would leak the Equalizer.
         JukeboxEqualizer.release()
+        skipSilenceHandler = null
+        loudnessHandler = null
+        prevHandler = null
+        nextHandler = null
+        streamRefusedHandler = null
         session?.release()
         player?.release()
         session = null

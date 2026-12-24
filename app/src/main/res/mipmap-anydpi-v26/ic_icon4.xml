@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive (API 26+) version of icon 4 (Classic): the artwork is baked into
+     the full-bleed background at 84% of the visible mask diameter, so it sits
+     centred with margin on black regardless of the launcher mask shape. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_icon4_bg" />
+    <foreground android:drawable="@drawable/ic_icon_foreground_clear" />
+</adaptive-icon>

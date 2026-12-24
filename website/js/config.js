@@ -7,7 +7,7 @@
 window.JUKEBOX_CONFIG = {
   app: {
     name: "Jukebox",
-    version: "2.0.0",
+    version: "2.5.0",
     size: "82 MB",
     minAndroid: "7.0",
     license: "GPL-3.0"

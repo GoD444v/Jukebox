@@ -72,7 +72,7 @@
     "applicationCategory": "MultimediaApplication",
     "applicationSubCategory": "Music player",
     "description": "A free, open-source YouTube Music client for Android with word-timed lyrics, offline downloads, a studio equalizer, and Listen Together.",
-    "softwareVersion": "2.0.0",
+    "softwareVersion": "2.5.0",
     "fileSize": "82MB",
     "inLanguage": "en",
     "isAccessibleForFree": true,
@@ -143,7 +143,7 @@
       "name": "Is it safe to install?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Jukebox is open source and releases are published through GitHub Releases. Every release publishes a SHA-256 checksum and its signing certificate so you can verify what you install. The current v2.0.0 build is debug-signed; the next build uses a release key. Check both on the security page before installing. You can also read every line, check the commit history, or build the APK yourself with Android Studio. No one can promise an app is risk-free, but with Jukebox you do not have to take our word for it."
+        "text": "Jukebox is open source and releases are published through GitHub Releases. Every release publishes a SHA-256 checksum and its signing certificate so you can verify what you install. The v2.0.0 build was debug-signed with a key we failed to back up, and that key is lost — we're sorry. The debug key is backed up now (a public, debug-only copy is committed in the repo at keystore/debug.keystore); release builds use a separate private release key kept outside the repo. Check both on the security page before installing. You can also read every line, check the commit history, or build the APK yourself with Android Studio. No one can promise an app is risk-free, but with Jukebox you do not have to take our word for it."
       }
     },
     {
@@ -151,7 +151,7 @@
       "name": "Why does the APK still say Nebula?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "The current v2.0.0 APK was built before the Jukebox rename, so the file and the installed app still carry the old name. It is the same app. The next build uses the Jukebox name and the jukebox.music application ID. That build will also use a new release signing key, because the debug key used for v2.0.0 was not backed up. Android will not update the old install in place; the new package installs alongside it. Back up your playlists and settings, then uninstall the old app before installing the new build. The trust center explains the signing change in detail."
+        "text": "The current v2.0.0 APK was built before the Jukebox rename, so the file and the installed app still carry the old name. It is the same app. The next build uses the Jukebox name and the jukebox.music application ID. That build will also use a new release signing key, because the debug key used for v2.0.0 was not backed up — we're sorry, that key is lost. The debug key is backed up now: a public debug-only copy is committed in the repo (keystore/debug.keystore). Android will not update the old install in place; the new package installs alongside it. Back up your playlists and settings, then uninstall the old app before installing the new build. The trust center explains the signing change in detail."
       }
     },
     {
@@ -584,7 +584,7 @@
           </div>
 
           <ul class="hero-meta">
-            <li><svg class="doodle" aria-hidden="true"><use href="#i-tag"/></svg> <span data-release-version>v2.0.0</span></li>
+            <li><svg class="doodle" aria-hidden="true"><use href="#i-tag"/></svg> <span data-release-version>v2.5.0</span></li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-cloud-download"/></svg> <span data-release-size>82 MB</span> APK</li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg> Android 7.0+</li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> GPL-3.0</li>
@@ -895,7 +895,7 @@
               <div class="feature__icon"><svg class="icon" aria-hidden="true"><use href="#i-lyrics"/></svg></div>
               <div>
                 <h3>Lyrics that keep up</h3>
-                <p>Word-level timing, ten word-by-word styles, on-device translation, and Korean romanization. The words move with the song, not behind it.</p>
+                <p>Word-level timing, ten word-by-word styles, on-device translation, and Korean romanization — plus a Laya-style provider picker: one race per song, every source's state, and tap-to-fetch that keeps the sheet open until a source wins.</p>
               </div>
             </div>
             <div class="feature__deco" aria-hidden="true">
@@ -999,7 +999,7 @@
               <div class="feature__icon"><svg class="icon" aria-hidden="true"><use href="#i-disc"/></svg></div>
               <div>
                 <h3>And all the small stuff</h3>
-                <p>Crossfade, autoplay radio, speed dial, bulk downloads, blocked songs, backup and restore, six palettes, and three app icons.</p>
+                <p>Crossfade, autoplay radio, speed dial, bulk downloads, blocked songs, backup and restore, nine themes, a sleep timer, QR room invites, Stats achievement badges, glass surfaces, and dynamic color.</p>
               </div>
             </div>
             <div class="feature__deco" aria-hidden="true">
@@ -1020,9 +1020,14 @@
           <li class="mini-chip">Speed dial</li>
           <li class="mini-chip">Bulk downloads</li>
           <li class="mini-chip">Blocked songs</li>
-          <li class="mini-chip">6 palettes</li>
+          <li class="mini-chip">9 themes</li>
           <li class="mini-chip">App icon switcher</li>
           <li class="mini-chip">Backup &amp; restore</li>
+          <li class="mini-chip">Sleep timer</li>
+          <li class="mini-chip">QR room invite</li>
+          <li class="mini-chip">Stats badges</li>
+          <li class="mini-chip">Dynamic color</li>
+          <li class="mini-chip">Glass surfaces</li>
         </ul>
       </div>
     </section>
@@ -1117,7 +1122,7 @@
             <span class="mini-chip">GPL-3.0</span>
             <span class="mini-chip">Kotlin</span>
             <span class="mini-chip">Jetpack Compose</span>
-            <span class="mini-chip">v2.0.0</span>
+            <span class="mini-chip">v2.5.0</span>
           </div>
         </div>
 
@@ -1138,7 +1143,7 @@
               <span>Forks</span>
             </div>
             <div class="github-stat">
-              <strong data-release-version>v2.0.0</strong>
+              <strong data-release-version>v2.5.0</strong>
               <span>Latest</span>
             </div>
           </div>
@@ -1231,7 +1236,7 @@
               </div>
             </div>
             <div class="install-card__foot">
-              <span>Latest <span data-release-version>v2.0.0</span></span>
+              <span>Latest <span data-release-version>v2.5.0</span></span>
               <a href="https://github.com/GoD444v/Jukebox/releases" target="_blank" rel="noopener">All releases</a>
             </div>
           </div>
@@ -1241,7 +1246,7 @@
           <div>
             <span class="kicker kicker--cyan"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg> Verify before install</span>
             <h3 id="verify-strip-title">Don’t trust. Verify.</h3>
-            <p>Every release ships with a published SHA-256 checksum and a signing certificate you can check. The current v2.0.0 build is debug-signed, so read the trust center before installing.</p>
+            <p>Every release ships with a published SHA-256 checksum and a signing certificate you can check. The v2.0.0 build was debug-signed with a key that was lost (it was never backed up — sorry about that), so read the trust center before installing 2.5.0.</p>
             <div class="verify-strip__actions">
               <a class="btn btn--black btn--sm" href="security.html">
                 Open the trust center
@@ -1260,7 +1265,7 @@
             </div>
             <div>
               <dt>Signing certificate</dt>
-              <dd>v2.0.0 · debug certificate</dd>
+              <dd>v2.5.0 · in preparation</dd>
             </div>
             <div>
               <dt>App permissions</dt>
@@ -1324,7 +1329,7 @@
           <details class="faq-item" name="jukebox-faq">
             <summary>Is it safe to install? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="faq-item__body">
-              <p>Jukebox is open source and releases are published through GitHub Releases. Every release publishes a SHA-256 checksum and its signing certificate so you can verify what you install. The current v2.0.0 build is debug-signed; the next build uses a release key. Check both on the <a href="security.html">security page</a> before installing. You can also read every line, check the commit history, or build the APK yourself with Android Studio. No one can promise an app is risk-free, but with Jukebox you do not have to take our word for it.</p>
+              <p>Jukebox is open source and releases are published through GitHub Releases. Every release publishes a SHA-256 checksum and its signing certificate so you can verify what you install. The v2.0.0 build was debug-signed with a key we failed to back up, and that key is lost — we're sorry. The debug key is backed up now (a public, debug-only copy is committed in the repo at keystore/debug.keystore); release builds use a separate private release key kept outside the repo. Check both on the <a href="security.html">security page</a> before installing. You can also read every line, check the commit history, or build the APK yourself with Android Studio. No one can promise an app is risk-free, but with Jukebox you do not have to take our word for it.</p>
             </div>
           </details>
 
@@ -1332,7 +1337,7 @@
             <summary>Why does the APK still say Nebula? <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="faq-item__body">
               <p>The current v2.0.0 APK was built before the Jukebox rename, so the file and the installed app still carry the old name. It is the same app. The next build uses the Jukebox name and the <code>jukebox.music</code> application ID.</p>
-              <p>That build will also use a new release signing key, because the debug key used for v2.0.0 was not backed up. Android will not update the old install in place; the new package installs alongside it. Back up your playlists and settings, then uninstall the old app before installing the new build. The <a href="security.html">trust center</a> explains the signing change in detail.</p>
+              <p>That build will also use a new release signing key, because the debug key used for v2.0.0 was not backed up — we're sorry, that key is lost. The debug key is backed up now: a public debug-only copy is committed in the repo (keystore/debug.keystore). Android will not update the old install in place; the new package installs alongside it. Back up your playlists and settings, then uninstall the old app before installing the new build. The <a href="security.html">trust center</a> explains the signing change in detail.</p>
             </div>
           </details>
 
@@ -1449,7 +1454,7 @@
 
   <dialog class="dl-modal" id="download-dialog" aria-labelledby="dl-title" aria-describedby="dl-desc">
     <div class="dl-head">
-      <strong>Jukebox · <span data-release-version>v2.0.0</span></strong>
+      <strong>Jukebox · <span data-release-version>v2.5.0</span></strong>
       <button class="dl-close" type="button" data-dl-close aria-label="Close download dialog">
         <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
       </button>

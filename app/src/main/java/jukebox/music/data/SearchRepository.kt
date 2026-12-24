@@ -1,53 +1,106 @@
 ﻿package jukebox.music.data
 
+import android.net.Uri
 import android.util.Log
+import android.os.SystemClock
+import android.content.SharedPreferences
+import android.content.Context
 import jukebox.music.data.models.HomeCard
+import jukebox.music.data.models.LyricLine
 import jukebox.music.data.models.HomeChip
 import jukebox.music.data.models.HomeFeed
 import jukebox.music.data.models.HomeSection
 import jukebox.music.data.models.SearchResult
+import com.metrolist.innertubex.InnerTubeLogger
+import com.metrolist.innertubex.InnerTubeLogLevel
 import com.metrolist.innertubex.cipher.PlayerConfigRepository
 import com.metrolist.innertubex.cipher.RemotePlayerConfigStore
 import com.metrolist.innertubex.cipher.YouTubeCipherService
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
+import jukebox.music.data.potoken.PoTokenGenerator
+import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
+import com.metrolist.innertubex.extraction.TokenProviderCapabilities
+import com.metrolist.innertubex.extraction.TokenProvider
+import com.metrolist.innertubex.extraction.PoTokenResult
+import com.metrolist.innertubex.extraction.generateClientPlaybackNonce
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.models.response.CreatePlaylistResponse
 import com.metrolist.innertubex.models.response.NextResponse
 import com.metrolist.innertubex.models.response.SearchResponse
 import io.ktor.client.call.body
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.data.auth.YtSession
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 
 data class SearchResponseResult(
     val items: List<SearchResult>,
     val continuationToken: String?
 )
 
+private const val PODCAST_HOME_PARAMS =
+    "ggNCSgQIDBADSgQIDRABSgQICBABSgQIDhABSgQIBxABSgQICRABSgQIAxABSgQIBBABSgQIChABSgQIBhABSgQIBRAB"
+
 /** One album or playlist page: header + tracklist. */
 data class DetailPage(
     val title: String,
     val subtitle: String = "",
     val thumbnailUrl: String = "",
-    val tracks: List<SearchResult> = emptyList()
+    val tracks: List<SearchResult> = emptyList(),
+    /** Header `playlistId` (OLAK... for albums) — the id album-like writes to. */
+    val playlistId: String = ""
 )
 
 /** A selectable genre from the YouTube Music moods & genres grid. */
 data class GenreItem(
     val title: String,
     val browseId: String,
-    val params: String
+    val params: String,
+    /** `solid.leftStripeColor` ARGB from the same button renderer; 0 when absent. */
+    val stripeColor: Long = 0L
 )
+
+/** One titled group of the moods & genres page, in YouTube's own order. */
+data class GenreSection(val title: String?, val items: List<GenreItem>)
+
+/** A pasted YouTube link resolved at search-submit time (Echo's link handling, submit only). */
+data class ParsedYouTubeLink(val videoId: String = "", val channelId: String = "")
+
+/**
+ * Parses a pasted music.youtube.com / youtu.be link. Video links (`watch?v=`,
+ * `youtu.be/`, `shorts/`, `embed/`) and channel links (`/channel/UC...`) only;
+ * `@handle` links return null and fall back to a text search. Pure — tested.
+ */
+internal fun parseYouTubeLink(text: String): ParsedYouTubeLink? {
+    val t = text.trim()
+    val video = Regex("(?:watch\\?v=|youtu\\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})")
+        .find(t)?.groupValues?.getOrNull(1)
+    if (!video.isNullOrBlank()) return ParsedYouTubeLink(videoId = video)
+    val channel = Regex("youtube\\.com/channel/(UC[A-Za-z0-9_-]+)")
+        .find(t)?.groupValues?.getOrNull(1)
+    if (!channel.isNullOrBlank()) return ParsedYouTubeLink(channelId = channel)
+    return null
+}
 
 /** One playlist row from the signed-in account's library. */
 data class YtPlaylistRow(
@@ -73,24 +126,13 @@ class SearchRepository {
         // The two playlist chips Echo actually shows (verified against its YouTube.kt:2078-2079)
         const val COMMUNITY_PLAYLISTS = "EgeKAQQoAEABagoQAxAEEAoQCRAF"
         const val FEATURED_PLAYLISTS = "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D"
+        /** YouTube Music's Podcasts filter (shows + episodes). */
+        const val PODCASTS = "EgWKAQJQAWoKEAkQBRAKEAMQBA%3D%3D"
     }
 
-    // Session tube: cookie/visitorData from the stored login (Echo architecture).
-    // innertubex signs SAPISIDHASH itself. The app restarts on login/logout,
-    // so this instance always matches the stored session.
-    private val httpClient = YtSession.httpClient()
-
-    private val tube = YtSession.tubeOn(httpClient)
-
-    private val extractor: InnerTubeExtractor by lazy {
-        val configStore = RemotePlayerConfigStore(httpClient, PlayerConfigRepository.disabled())
-        InnerTubeExtractor(
-            YtConfigParserImpl(httpClient, tube, configStore),
-            YouTubeCipherService(httpClient, configStore),
-            tube,
-        )
-    }
-
+    // Session client, tube and extractor live in the companion: every
+    // SearchRepository shares one OkHttp connection pool/pool of sockets and
+    // one warmed extractor instead of rebuilding a Ktor client per screen.
     private fun JsonObject.obj(key: String) = get(key) as? JsonObject
     private fun JsonObject.arr(key: String) = get(key) as? JsonArray
     private fun JsonObject.str(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
@@ -123,7 +165,9 @@ class SearchRepository {
 
     private fun cleanArtist(raw: String) = raw.split("•").map { it.trim() }.firstOrNull {
         val lower = it.lowercase()
-        it.isNotBlank() && lower !in typeWords && !lower.contains("view") && !lower.contains(":")
+        it.isNotBlank() && lower !in typeWords && !lower.contains("view") &&
+            !lower.contains("plays") && !lower.contains("listeners") &&
+            !lower.contains("streams") && !lower.contains(":")
     } ?: "Unknown artist"
 
     private fun artistFromRuns(item: JsonObject): String {
@@ -317,6 +361,8 @@ class SearchRepository {
                     }
                 }
                 SearchResponseResult(out.distinctBy(::distinctKey), token)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 SearchResponseResult(emptyList(), null)
             }
@@ -341,6 +387,8 @@ class SearchRepository {
                 }
                 val nextToken = shelf?.let { continuationToken(it) }
                 SearchResponseResult(out.distinctBy(::distinctKey), nextToken)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 SearchResponseResult(emptyList(), null)
             }
@@ -384,12 +432,12 @@ class SearchRepository {
      * why it is never empty on a fresh install — we do the same here.
      */
     suspend fun home(params: String? = null): HomeFeed = withContext(Dispatchers.IO) {
-        try {
-            val home = tube.browse(YouTubeClient.WEB_REMIX, browseId = "FEmusic_home", params = params)
-                .body<JsonObject>()
-            // Explore only fattens the default feed; a chip filters the home page alone.
-            // Own try/catch: a failed explore must not throw away a good home response.
-            val exploreSections = if (params == null) {
+        // Explore only fattens the default feed; a chip filters the home page alone.
+        // Fetch both pages together: they are independent, and awaiting them one
+        // after the other put explore's whole cold-start latency after home's.
+        // Own try/catch on explore: a failure must not throw away a good home page.
+        val exploreDeferred = if (params == null) {
+            async {
                 try {
                     sectionsOf(
                         tube.browse(YouTubeClient.WEB_REMIX, browseId = "FEmusic_explore")
@@ -400,17 +448,24 @@ class SearchRepository {
                 } catch (_: Exception) {
                     emptyList()
                 }
-            } else {
-                emptyList()
             }
+        } else {
+            null
+        }
+        try {
+            val home = tube.browse(YouTubeClient.WEB_REMIX, browseId = "FEmusic_home", params = params)
+                .body<JsonObject>()
+            val exploreSections = exploreDeferred?.await().orEmpty()
             HomeFeed(
                 chips = chipsOf(home),
                 sections = sectionsOf(home) + exploreSections,
                 continuation = continuationOf(home)
             )
         } catch (e: CancellationException) {
+            exploreDeferred?.cancel()
             throw e
         } catch (_: Exception) {
+            exploreDeferred?.cancel()
             HomeFeed(emptyList(), emptyList())
         }
     }
@@ -436,6 +491,42 @@ class SearchRepository {
         }
     }
 
+    /** YouTube Music's Podcasts home: shelves of shows and episodes. */
+    suspend fun podcastHome(): HomeFeed = withContext(Dispatchers.IO) {
+        try {
+            val page = tube.browse(
+                YouTubeClient.WEB_REMIX,
+                browseId = "FEmusic_home",
+                params = PODCAST_HOME_PARAMS
+            ).body<JsonObject>()
+            HomeFeed(
+                chips = emptyList(),
+                sections = sectionsOf(page),
+                continuation = continuationOf(page)
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            HomeFeed(emptyList(), emptyList())
+        }
+    }
+
+    /** YouTube Music Charts (region picked by the service from the request IP). */
+    suspend fun charts(): HomeFeed = withContext(Dispatchers.IO) {
+        try {
+            val page = tube.browse(YouTubeClient.WEB_REMIX, browseId = "FEmusic_charts")
+                .body<JsonObject>()
+            HomeFeed(
+                chips = emptyList(),
+                sections = sectionsOf(page)
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            HomeFeed(emptyList(), emptyList())
+        }
+    }
+
     /**
      * Genres pinned first so the picker's top row matches the promise —
      * everything else keeps YouTube's own grid order.
@@ -452,7 +543,21 @@ class SearchRepository {
      * parse musicNavigationButtonRenderer items — each carries its own browseId
      * + params for fetching that genre's track listing.
      */
-    suspend fun moodAndGenres(): List<GenreItem> = withContext(Dispatchers.IO) {
+    suspend fun moodAndGenres(): List<GenreItem> {
+        val out = moodAndGenresSections().flatMap { it.items }
+        val pinned = pinnedGenres.mapNotNull { want ->
+            out.firstOrNull { it.title.equals(want, ignoreCase = true) }
+        }
+        return pinned + out.filter { g -> pinned.none { it.title == g.title } }
+    }
+
+    /**
+     * The moods & genres page as ordered sections (Echo's MoodAndGenres
+     * groups): section title from the grid header, items in API order.
+     * The Search discover grid uses this verbatim; [moodAndGenres] above
+     * keeps the pinned-first flat list the pickers were built on.
+     */
+    suspend fun moodAndGenresSections(): List<GenreSection> = withContext(Dispatchers.IO) {
         try {
             val page = tube.browse(YouTubeClient.WEB_REMIX, browseId = "FEmusic_moods_and_genres")
                 .body<JsonObject>()
@@ -462,10 +567,11 @@ class SearchRepository {
                 ?.obj("tabRenderer")?.obj("content")
                 ?.obj("sectionListRenderer")?.arr("contents") ?: return@withContext emptyList()
 
-            val out = ArrayList<GenreItem>()
+            val out = ArrayList<GenreSection>()
             for (entry in contents) {
                 val grid = (entry as? JsonObject)?.obj("gridRenderer") ?: continue
                 // Grid renderers carry items, not contents (cf. Echo's GridRenderer model)
+                val items = ArrayList<GenreItem>()
                 for (item in grid.arr("items").orEmpty()) {
                     val nav = (item as? JsonObject)?.obj("musicNavigationButtonRenderer") ?: continue
                     // Echo's MoodAndGenres: title lives in buttonText, endpoint in
@@ -474,13 +580,18 @@ class SearchRepository {
                     val endpoint = nav.obj("clickCommand")?.obj("browseEndpoint") ?: continue
                     val browseId = endpoint.str("browseId") ?: continue
                     val params = endpoint.str("params") ?: continue
-                    out.add(GenreItem(title, browseId, params))
+                    // Echo's MoodAndGenres.Item.stripeColor: solid.leftStripeColor (ARGB).
+                    val stripe = (nav.obj("solid")?.get("leftStripeColor") as? JsonPrimitive)
+                        ?.contentOrNull?.toLongOrNull() ?: 0L
+                    items.add(GenreItem(title, browseId, params, stripe))
                 }
+                if (items.isEmpty()) continue
+                val sectionTitle = runsText(
+                    grid.obj("header")?.obj("gridHeaderRenderer")?.obj("title")
+                ).ifBlank { null }
+                out.add(GenreSection(sectionTitle, items))
             }
-            val pinned = pinnedGenres.mapNotNull { want ->
-                out.firstOrNull { it.title.equals(want, ignoreCase = true) }
-            }
-            pinned + out.filter { g -> pinned.none { it.title == g.title } }
+            out
         } catch (_: Exception) {
             emptyList()
         }
@@ -504,6 +615,69 @@ class SearchRepository {
     }
 
     /**
+     * "Top result" items for the active search state: the second section of
+     * the GetSearchSuggestions response (Echo's recommendedItems). Text
+     * suggestions (first section) are deliberately not shown while typing —
+     * Echo dropped them for the same reason ("as in Spotify").
+     */
+    suspend fun searchSuggestions(query: String): List<SearchResult> =
+        withContext(Dispatchers.IO) {
+            try {
+                val page = tube.getSearchSuggestions(YouTubeClient.WEB_REMIX, query)
+                    .body<JsonObject>()
+                parseTopResults(page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+    /**
+     * Text suggestions for the query (Laya-style typeahead): the first
+     * section's searchSuggestionRenderer rows, plain text only. Tapping one
+     * commits a full search for that text.
+     */
+    suspend fun searchTextSuggestions(query: String): List<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val page = tube.getSearchSuggestions(YouTubeClient.WEB_REMIX, query)
+                    .body<JsonObject>()
+                parseTextSuggestions(page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+    /** Pure half of [searchTextSuggestions]: section 0 suggestion texts. */
+    internal fun parseTextSuggestions(page: JsonObject): List<String> {
+        val section = (page.arr("contents")?.getOrNull(0) as? JsonObject)
+            ?.obj("searchSuggestionsSectionRenderer")
+            ?.arr("contents").orEmpty()
+        return section.mapNotNull { entry ->
+            val renderer = (entry as? JsonObject)?.obj("searchSuggestionRenderer")
+                ?: return@mapNotNull null
+            val runs = renderer.obj("suggestion")?.arr("runs").orEmpty()
+            runs.mapNotNull { (it as? JsonObject)?.str("text") }.joinToString("")
+                .takeIf { it.isNotBlank() }
+        }.distinct().take(12)
+    }
+
+    /** Pure half of [searchSuggestions]: section 1 rows through the search parsers. */
+    internal fun parseTopResults(page: JsonObject): List<SearchResult> {
+        val section = (page.arr("contents")?.getOrNull(1) as? JsonObject)
+            ?.obj("searchSuggestionsSectionRenderer")
+            ?.arr("contents").orEmpty()
+        return section.mapNotNull { entry ->
+            val item = (entry as? JsonObject)?.obj("musicResponsiveListItemRenderer")
+                ?: return@mapNotNull null
+            mapSearchItem(item) ?: mapTwoRow(item)?.toSearchResult()
+        }.distinctBy { it.videoId.ifBlank { it.browseId + it.playlistId + it.title } }
+    }
+
+    /**
      * Artist detail page: header + top songs + album/singles carousels.
      */
     data class ArtistDetailPage(
@@ -511,7 +685,28 @@ class SearchRepository {
         val subtitle: String = "",
         val thumbnailUrl: String = "",
         val topSongs: List<SearchResult> = emptyList(),
-        val albums: List<SearchResult> = emptyList()
+        val albums: List<SearchResult> = emptyList(),
+        /** About-text shelf when the artist page carries one (Song DNA bio). */
+        val description: String = "",
+        /** "12.3M monthly listeners"-style subtitle line, when present. */
+        val monthlyListeners: String = "",
+        /** "12.3M subscribers"-style header run, when present (artist-page chip). */
+        val subscriberCount: String = "",
+        /**
+         * Every shelf/carousel on the page in page order (Songs, Albums,
+         * Singles, Related artists, …) with its see-all browse endpoint.
+         * topSongs/albums above are derived from the first matching sections
+         * for existing callers; the artist page renders these directly.
+         */
+        val sections: List<ArtistSection> = emptyList()
+    )
+
+    /** One titled shelf on an artist page, with its see-all endpoint when present. */
+    data class ArtistSection(
+        val title: String,
+        val browseId: String = "",
+        val params: String = "",
+        val items: List<SearchResult> = emptyList()
     )
 
     /**
@@ -542,34 +737,176 @@ class SearchRepository {
                 ?: det?.obj("thumbnail")?.obj("musicThumbnailRenderer")?.obj("thumbnail")
                 ?: resp?.obj("thumbnail")?.obj("musicThumbnailRenderer")?.obj("thumbnail")
             val thumbEl = thumbObj?.arr("thumbnails")?.lastOrNull()
-            val topSongs = ArrayList<SearchResult>()
-            val albums = ArrayList<SearchResult>()
+            // Every shelf/carousel in page order, titled, with see-all
+            // endpoints — the artist page renders these (Songs, Albums,
+            // Singles, Related artists, …) instead of two hardcoded buckets.
+            val artistSections = ArrayList<ArtistSection>()
             sections?.forEach { s ->
                 val obj = s as? JsonObject ?: return@forEach
                 obj.obj("musicShelfRenderer")?.let { shelf ->
-                    shelf.arr("contents").orEmpty().forEach { e ->
-                        (e as? JsonObject)?.obj("musicResponsiveListItemRenderer")?.let { mapSearchItem(it) }?.let { topSongs.add(it) }
+                    val items = shelf.arr("contents").orEmpty().mapNotNull { e ->
+                        (e as? JsonObject)?.obj("musicResponsiveListItemRenderer")?.let { mapSearchItem(it) }
+                    }
+                    val title = runsText(shelf.obj("header")?.obj("musicShelfBasicHeaderRenderer")?.obj("title"))
+                        .ifBlank { runsText(shelf.obj("title")) }
+                    val (seeAllId, seeAllParams) = shelfSeeAllEndpoint(shelf.obj("header"))
+                    if (items.isNotEmpty()) {
+                        artistSections.add(ArtistSection(title, seeAllId, seeAllParams, items))
                     }
                 }
                 obj.obj("musicCarouselShelfRenderer")?.let { carousel ->
-                    carousel.arr("contents").orEmpty().forEach { c ->
-                        val o = c as? JsonObject ?: return@forEach
-                        o.obj("musicTwoRowItemRenderer")?.let { mapTwoRow(it)?.toSearchResult() }?.let { albums.add(it) }
-                            ?: o.obj("musicResponsiveListItemRenderer")?.let { mapSearchItem(it) }?.let { albums.add(it) }
+                    val items = carousel.arr("contents").orEmpty().mapNotNull { c ->
+                        val o = c as? JsonObject ?: return@mapNotNull null
+                        o.obj("musicTwoRowItemRenderer")?.let { mapTwoRow(it)?.toSearchResult() }
+                            ?: o.obj("musicResponsiveListItemRenderer")?.let { mapSearchItem(it) }
+                    }
+                    val title = runsText(
+                        carousel.obj("header")?.obj("musicCarouselShelfBasicHeaderRenderer")?.obj("title")
+                    )
+                    val (seeAllId, seeAllParams) = shelfSeeAllEndpoint(carousel.obj("header"))
+                    if (items.isNotEmpty()) {
+                        artistSections.add(ArtistSection(title, seeAllId, seeAllParams, items))
                     }
                 }
             }
+            val topSongs = artistSections.firstOrNull { sec ->
+                sec.items.any { it.videoId.isNotBlank() }
+            }?.items.orEmpty()
+            val albums = artistSections.filter { sec ->
+                sec.title.contains("album", true) || sec.title.contains("single", true)
+            }.flatMap { it.items }.distinctBy { it.browseId.ifBlank { it.title } }
+            // Bio + listener line for Song DNA: the About shelf lives in the
+            // section list; listeners ride in the header subtitle runs.
+            var artistDescription = ""
+            sections?.forEach { s ->
+                if (artistDescription.isNotBlank()) return@forEach
+                val obj = s as? JsonObject ?: return@forEach
+                obj.obj("musicDescriptionShelfRenderer")?.obj("description")
+                    ?.arr("runs")?.let { runs ->
+                        artistDescription = runs.joinToString("") {
+                            ((it as? JsonObject)?.str("text")).orEmpty()
+                        }.trim()
+                    }
+            }
+            val subtitleObj = imm?.obj("subtitle") ?: vis?.obj("subtitle")
+                ?: det?.obj("subtitle") ?: resp?.obj("subtitle")
+            val subtitleText = runsText(subtitleObj)
+            // Counts ride as individual subtitle runs ("12.3M subscribers",
+            // "45M monthly listeners") — split them per run for the chips.
+            // Counts hide in different header fields per header renderer
+            // (subtitle runs, subscriberCountText, …) — walk every header
+            // tree collecting run texts, then pick the subscriber/listener
+            // lines out of the pile.
+            val headerRuns = ArrayList<String>()
+            fun collectRuns(el: JsonElement, depth: Int) {
+                if (depth > 6) return
+                if (el is JsonObject) {
+                    el.arr("runs")?.forEach { run ->
+                        ((run as? JsonObject)?.str("text"))?.trim()
+                            ?.takeIf { it.isNotBlank() }?.let { headerRuns.add(it) }
+                    }
+                    el.str("subscriberCountText")?.trim()?.takeIf { it.isNotBlank() }?.let { headerRuns.add(it) }
+                    el.obj("subscriberCountText")?.let { node ->
+                        runsText(node).takeIf { it.isNotBlank() }?.let { headerRuns.add(it) }
+                    }
+                    for ((_, v) in el) collectRuns(v, depth + 1)
+                } else if (el is JsonArray) {
+                    for (item in el) collectRuns(item, depth + 1)
+                }
+            }
+            listOfNotNull(imm, vis, det, resp, simple).forEach { collectRuns(it, 0) }
+            val subscriberRun = headerRuns.firstOrNull { it.contains("subscriber", true) }.orEmpty()
+            val listenerRun = headerRuns.firstOrNull { it.contains("listener", true) }.orEmpty()
             ArtistDetailPage(
                 title = runsText(titleObj),
-                subtitle = runsText(imm?.obj("subtitle") ?: vis?.obj("subtitle") ?: det?.obj("subtitle") ?: resp?.obj("subtitle")),
+                subtitle = subtitleText,
                 thumbnailUrl = (thumbEl as? JsonObject)?.str("url").orEmpty(),
                 topSongs = topSongs.distinctBy { it.videoId.ifBlank { it.browseId } },
-                albums = albums.distinctBy { it.browseId.ifBlank { it.title } }
+                albums = albums,
+                description = artistDescription,
+                monthlyListeners = listenerRun.ifBlank {
+                    subtitleText.takeIf { it.contains("listener", true) }
+                        ?: subscriberRun.ifBlank {
+                            subtitleText.takeIf { it.contains("subscriber", true) }.orEmpty()
+                        }
+                },
+                subscriberCount = subscriberRun.ifBlank {
+                    subtitleText.takeIf { it.contains("subscriber", true) }.orEmpty()
+                },
+                sections = artistSections
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w("JukeboxRepo", "getArtistDetail($browseId) failed", e)
             ArtistDetailPage(title = "")
         }
     }
+
+    /**
+     * First browseEndpoint (browseId + params) anywhere inside a shelf
+     * header — the "See all" target. Defensive tree walk: header shapes
+     * moved between musicShelfHeaderRenderer and the *BasicHeaderRenderer
+     * variants across API revisions, but the endpoint key stays put.
+     */
+    private fun shelfSeeAllEndpoint(header: JsonObject?): Pair<String, String> {
+        fun walk(el: JsonElement, depth: Int): Pair<String, String>? {
+            if (depth > 7) return null
+            if (el is JsonObject) {
+                el.obj("browseEndpoint")?.let { be ->
+                    val id = be.str("browseId").orEmpty()
+                    if (id.isNotBlank()) return id to be.str("params").orEmpty()
+                }
+                for ((_, v) in el) walk(v, depth + 1)?.let { return it }
+            } else if (el is JsonArray) {
+                for (item in el) walk(item, depth + 1)?.let { return it }
+            }
+            return null
+        }
+        if (header == null) return "" to ""
+        return walk(header, 0) ?: ("" to "")
+    }
+
+    /**
+     * Full item list behind an artist-page shelf's "See all" endpoint:
+     * browse with the header's browseId + params and flatten every
+     * shelf/carousel in the response (songs, albums, artists alike).
+     */
+    suspend fun getArtistSectionItems(browseId: String, params: String): List<SearchResult> =
+        withContext(Dispatchers.IO) {
+            try {
+                if (browseId.isBlank()) return@withContext emptyList()
+                val page = tube.browse(YouTubeClient.WEB_REMIX, browseId = browseId, params = params)
+                    .body<JsonObject>()
+                // See-all pages wrap shelves in the same tab/section shapes as
+                // artist pages; fall back to the home section walker shape.
+                val entries = sectionEntriesOf(page)
+                    ?: page.obj("contents")?.obj("twoColumnBrowseResultsRenderer")
+                        ?.obj("secondaryContents")?.obj("sectionListRenderer")?.arr("contents")
+                    ?: page.obj("contents")?.obj("singleColumnBrowseResultsRenderer")
+                        ?.arr("tabs")?.firstOrNull().let { it as? JsonObject }
+                        ?.obj("tabRenderer")?.obj("content")
+                        ?.obj("sectionListRenderer")?.arr("contents")
+                    ?: return@withContext emptyList()
+                val out = ArrayList<SearchResult>()
+                entries.forEach { e ->
+                    val o = e as? JsonObject ?: return@forEach
+                    o.obj("musicShelfRenderer")?.arr("contents").orEmpty().forEach { item ->
+                        (item as? JsonObject)?.obj("musicResponsiveListItemRenderer")
+                            ?.let { mapSearchItem(it) }?.let { out.add(it) }
+                    }
+                    o.obj("musicCarouselShelfRenderer")?.arr("contents").orEmpty().forEach { item ->
+                        val io = item as? JsonObject ?: return@forEach
+                        io.obj("musicResponsiveListItemRenderer")?.let { mapSearchItem(it) }
+                            ?.let { out.add(it) }
+                            ?: io.obj("musicTwoRowItemRenderer")?.let { mapTwoRow(it)?.toSearchResult() }
+                                ?.let { out.add(it) }
+                    }
+                }
+                out.distinctBy { it.videoId.ifBlank { it.browseId + it.playlistId + it.title } }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
 
     /**
      * Album / playlist / library detail page. browseId comes from a feed card
@@ -582,7 +919,13 @@ class SearchRepository {
      * Reading only the two-column path returned an empty page for library
      * browse ids — shelf never found, so silently no tracks.
      */
-    /** Rich media info for a video, via the player endpoint. Null on failure. */
+    /**
+     * Rich media info for a video. Stream facts come from the player
+     * endpoint; description/author/upload facts from the watch page
+     * (`next()`, Echo's getMediaInfo shape); likes/dislikes from the
+     * ReturnYouTubeDislike API (best effort — null when it refuses).
+     * Null overall only when the player endpoint itself fails.
+     */
     data class MediaInfo(
         val viewCount: String? = null,
         val itag: Int? = null,
@@ -591,7 +934,17 @@ class SearchRepository {
         val contentLength: Long? = null,
         val sampleRate: Int? = null,
         val loudnessDb: Double? = null,
-        val codecs: String? = null
+        val codecs: String? = null,
+        val title: String? = null,
+        val author: String? = null,
+        val authorId: String? = null,
+        val authorThumbnail: String? = null,
+        val description: String? = null,
+        val uploadDate: String? = null,
+        val subscribers: String? = null,
+        val lengthSeconds: Long? = null,
+        val likeCount: Long? = null,
+        val dislikeCount: Long? = null
     )
 
     suspend fun getMediaInfo(videoId: String): MediaInfo? = withContext(Dispatchers.IO) {
@@ -601,6 +954,8 @@ class SearchRepository {
             val fmt = (pr.streamingData?.adaptiveFormats ?: pr.streamingData?.formats)
                 ?.filter { it.mimeType?.startsWith("audio") == true }
                 ?.maxByOrNull { it.bitrate }
+            val watch = watchPageInfo(videoId)
+            val votes = dislikeVotes(videoId)
             MediaInfo(
                 viewCount = pr.videoDetails?.viewCount,
                 itag = fmt?.itag,
@@ -609,12 +964,165 @@ class SearchRepository {
                 contentLength = fmt?.contentLength,
                 sampleRate = fmt?.audioSampleRate,
                 loudnessDb = fmt?.loudnessDb,
-                codecs = fmt?.mimeType?.substringAfter("codecs=", "")?.trim('"')?.takeIf { it.isNotBlank() && it != fmt.mimeType }
+                codecs = fmt?.mimeType?.substringAfter("codecs=", "")?.trim('"')?.takeIf { it.isNotBlank() && it != fmt.mimeType },
+                title = pr.videoDetails?.title ?: watch?.title,
+                author = pr.videoDetails?.author?.takeIf { it.isNotBlank() } ?: watch?.author,
+                authorId = watch?.authorId,
+                authorThumbnail = watch?.authorThumbnail,
+                description = watch?.description,
+                uploadDate = watch?.uploadDate,
+                subscribers = watch?.subscribers,
+                lengthSeconds = pr.videoDetails?.lengthSeconds?.toString()?.toLongOrNull(),
+                likeCount = votes?.first,
+                dislikeCount = votes?.second
             )
         } catch (_: Exception) {
             null
         }
     }
+
+    /** Watch-page facts for [getMediaInfo]; every field best-effort. */
+    private data class WatchPageInfo(
+        val title: String? = null,
+        val author: String? = null,
+        val authorId: String? = null,
+        val authorThumbnail: String? = null,
+        val description: String? = null,
+        val uploadDate: String? = null,
+        val subscribers: String? = null
+    )
+
+    /**
+     * Channel/artist name for a video, for lyrics lookups whose queue item
+     * carries junk instead of an artist (feed cards put the view count
+     * there). Null when the watch page has no author.
+     */
+    suspend fun resolveArtist(videoId: String): String? =
+        watchPageInfo(videoId)?.author?.takeIf { it.isNotBlank() }
+
+    /**
+     * Timed captions for the exact playing video (Laya's YouTube captions
+     * provider): the player response's caption tracklist, English manual
+     * tracks first, fetched as json3 events. Null when the video carries
+     * no captions at all.
+     */
+    suspend fun captionsFor(videoId: String): List<LyricLine>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val text = tube.player(YouTubeClient.WEB_REMIX, videoId = videoId).bodyAsText()
+            val root = Json.parseToJsonElement(text).jsonObject
+            val tracks = root.obj("captions")?.obj("playerCaptionsTracklistRenderer")
+                ?.arr("captionTracks")?.mapNotNull { it as? JsonObject }.orEmpty()
+            fun rank(t: JsonObject): Int {
+                val lang = t.str("languageCode").orEmpty()
+                val auto = t.str("kind") == "asr"
+                return when {
+                    lang.startsWith("en") && !auto -> 0
+                    lang.startsWith("en") -> 1
+                    !auto -> 2
+                    else -> 3
+                }
+            }
+            val track = tracks.minByOrNull { rank(it) } ?: return@runCatching null
+            val baseUrl = track.str("baseUrl") ?: return@runCatching null
+            val body = httpClient.get(baseUrl + "&fmt=json3").bodyAsText()
+            val events = Json.parseToJsonElement(body).jsonObject["events"] as? JsonArray
+                ?: return@runCatching null
+            events.mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val start = (o["tStartMs"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+                    ?: return@mapNotNull null
+                val text = (o["segs"] as? JsonArray)?.joinToString("") { seg ->
+                    ((seg as? JsonObject)?.get("utf8") as? JsonPrimitive)?.contentOrNull.orEmpty()
+                }?.trim(' ', '\n', '♪')?.trim().orEmpty()
+                text.takeIf { it.isNotEmpty() }?.let { LyricLine(start, it) }
+            }.sortedBy { it.timeMs }.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    private suspend fun watchPageInfo(videoId: String): WatchPageInfo? {
+        // Echo reads these off the WEB client's next() page; WEB_REMIX answers
+        // a music-shaped page where the same renderers may be absent, so try
+        // WEB first and fall back to the remix page (description shelf).
+        for (client in listOf(
+            com.metrolist.innertubex.models.YouTubeClient.WEB,
+            com.metrolist.innertubex.models.YouTubeClient.WEB_REMIX
+        )) {
+            val info = runCatching {
+                val text = tube.next(client, videoId = videoId).bodyAsText()
+                parseWatchPageInfo(Json.parseToJsonElement(text).jsonObject)
+            }.getOrNull()
+            if (info != null && (info.description != null || info.author != null)) return info
+        }
+        return null
+    }
+
+    private fun parseWatchPageInfo(root: JsonObject): WatchPageInfo? {
+        val results = root.obj("contents")?.obj("twoColumnWatchNextResults")
+            ?.obj("results")?.obj("results")?.arr("contents")
+            ?: root.obj("contents")?.obj("singleColumnMusicWatchNextResultsRenderer")
+                ?.obj("tabbedRenderer")?.obj("watchNextTabbedResultsRenderer")
+                ?.arr("tabs")?.mapNotNull { (it as? JsonObject)?.obj("tabRenderer") }
+            ?: return null
+        var primary: JsonObject? = null
+        var secondary: JsonObject? = null
+        for (entry in results) {
+            val obj = entry as? JsonObject ?: continue
+            if (primary == null) primary = obj.obj("videoPrimaryInfoRenderer")
+            if (secondary == null) secondary = obj.obj("videoSecondaryInfoRenderer")
+            // Remix pages carry the description as a shelf in the tab content.
+            if (secondary == null) {
+                val shelf = obj.obj("tabRenderer")?.obj("content")
+                    ?.obj("sectionListRenderer")?.arr("contents")
+                    ?.mapNotNull { (it as? JsonObject)?.obj("musicDescriptionShelfRenderer") }
+                    ?.firstOrNull()
+                if (shelf != null) {
+                    secondary = JsonObject(
+                        mapOf(
+                            "attributedDescription" to JsonObject(
+                                mapOf(
+                                    "content" to JsonPrimitive(
+                                        shelf.obj("description")?.arr("runs")
+                                            ?.joinToString("") {
+                                                ((it as? JsonObject)?.str("text")).orEmpty()
+                                            }
+                                    )
+                                )
+                            )
+                        )
+                    )
+                }
+            }
+        }
+        if (primary == null && secondary == null) return null
+        val owner = secondary?.obj("owner")?.obj("videoOwnerRenderer")
+        val thumbs = owner?.obj("thumbnail")?.arr("thumbnails")
+            ?.mapNotNull { (it as? JsonObject)?.str("url") }
+        return WatchPageInfo(
+            title = primary?.obj("title")?.arr("runs")
+                ?.mapNotNull { (it as? JsonObject)?.str("text") }?.firstOrNull(),
+            author = owner?.obj("title")?.arr("runs")
+                ?.mapNotNull { (it as? JsonObject)?.str("text") }?.firstOrNull(),
+            authorId = owner?.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId"),
+            authorThumbnail = thumbs?.firstOrNull()?.replace("s48", "s960"),
+            description = secondary?.obj("attributedDescription")?.str("content")
+                ?.takeIf { it.isNotBlank() },
+            uploadDate = primary?.obj("dateText")?.str("simpleText"),
+            subscribers = owner?.obj("subscriberCountText")?.str("simpleText")
+                ?.substringBefore(" ")?.takeIf { it.isNotBlank() }
+            // Length comes from the player endpoint in getMediaInfo.
+        )
+    }
+
+    /** Likes/dislikes from ReturnYouTubeDislike; null when the API refuses. */
+    private suspend fun dislikeVotes(videoId: String): Pair<Long, Long>? = runCatching {
+        val body = httpClient.get(
+            "https://returnyoutubedislikeapi.com/votes?videoId=$videoId"
+        ).bodyAsText()
+        val obj = Json.parseToJsonElement(body).jsonObject
+        val likes = (obj["likes"] as? JsonPrimitive)?.content?.toLongOrNull()
+        val dislikes = (obj["dislikes"] as? JsonPrimitive)?.content?.toLongOrNull()
+        if (likes != null && dislikes != null) likes to dislikes else null
+    }.getOrNull()
 
     /** View count for a video, via the player endpoint. Null on failure. */
     suspend fun getVideoViewCount(videoId: String): String? = getMediaInfo(videoId)?.viewCount
@@ -691,6 +1199,12 @@ class SearchRepository {
     }
 
     suspend fun getDetail(browseId: String): DetailPage = withContext(Dispatchers.IO) {
+        if (browseId == "jukebox_disliked") {
+            return@withContext DetailPage(title = "", tracks = LikeStore.dislikedSongs())
+        }
+        if (browseId.startsWith("MPSP")) {
+            return@withContext getPodcastDetail(browseId)
+        }
         try {
             val page = tube.browse(YouTubeClient.WEB_REMIX, browseId = browseId).body<JsonObject>()
             val contents = page.obj("contents")
@@ -746,7 +1260,8 @@ class SearchRepository {
                 title = textOf(header?.obj("title")),
                 subtitle = textOf(header?.obj("subtitle")),
                 thumbnailUrl = thumbUrlOf(header).orEmpty(),
-                tracks = tracks
+                tracks = tracks,
+                playlistId = header?.str("playlistId").orEmpty()
             )
             // Snapshot for offline: the next cold start with no connection lists
             // these tracks from disk instead of an empty page (Echo caches its
@@ -756,6 +1271,8 @@ class SearchRepository {
                 PlaylistDetailCache.put(browseId, detailPage)
             }
             detailPage
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             // Offline still shows what was liked on this device, rather than an
             // empty screen that reads as "the like button does nothing".
@@ -766,6 +1283,74 @@ class SearchRepository {
                 PlaylistDetailCache.get(browseId)
                     ?: DetailPage(title = "", tracks = emptyList())
             }
+        }
+    }
+
+    /**
+     * A podcast show page. Shows are playlists with a "MPSP" browse id; episodes
+     * arrive as musicMultiRowListItemRenderer rows (normal videos under the
+     * hood), so they become ordinary SearchResult queue entries.
+     */
+    suspend fun getPodcastDetail(browseIdOrShowId: String): DetailPage = withContext(Dispatchers.IO) {
+        try {
+            val showId = browseIdOrShowId.removePrefix("MPSP")
+            val page = tube.browse(YouTubeClient.WEB_REMIX, browseId = "MPSP$showId")
+                .body<JsonObject>()
+            val contents = page.obj("contents")
+            val twoCol = contents?.obj("twoColumnBrowseResultsRenderer")
+            val singleCol = contents?.obj("singleColumnBrowseResultsRenderer")
+            val tab = (twoCol ?: singleCol)?.arr("tabs")?.firstOrNull()?.let { it as? JsonObject }
+            val tabSections = tab?.obj("tabRenderer")?.obj("content")
+                ?.obj("sectionListRenderer")?.arr("contents")
+            val secondarySections = twoCol?.obj("secondaryContents")
+                ?.obj("sectionListRenderer")?.arr("contents")
+            val header = headerOf(tabSections) ?: headerOf(secondarySections)
+            val title = textOf(header?.obj("title"))
+            val subtitle = textOf(header?.obj("subtitle")).ifBlank {
+                textOf(header?.obj("straplineTextOne"))
+            }
+            val thumb = thumbUrlOf(header).orEmpty()
+
+            val episodes = ArrayList<SearchResult>()
+            fun collectEpisodes(sections: JsonArray?) {
+                sections?.forEach { entry ->
+                    val obj = entry as? JsonObject ?: return@forEach
+                    obj.obj("musicShelfRenderer")?.let { shelf ->
+                        shelf.arr("contents").orEmpty().forEach { c ->
+                            val r = (c as? JsonObject)?.obj("musicMultiRowListItemRenderer") ?: return@forEach
+                            val videoId = r.obj("onTap")?.obj("watchEndpoint")?.str("videoId")
+                                ?: r.obj("overlay")?.obj("musicItemThumbnailOverlayRenderer")
+                                    ?.obj("content")?.obj("musicPlayButtonRenderer")
+                                    ?.obj("playNavigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
+                                ?: r.obj("title")?.arr("runs")?.firstOrNull().let { it as? JsonObject }
+                                    ?.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
+                                    ?.removePrefix("MPED")?.takeIf { it.isNotBlank() }
+                                ?: return@forEach
+                            val epTitle = textOf(r.obj("title")).ifBlank { return@forEach }
+                            val epThumb = r.obj("thumbnail")?.obj("musicThumbnailRenderer")
+                                ?.obj("thumbnail")?.arr("thumbnails")?.lastOrNull()
+                                .let { it as? JsonObject }?.str("url")
+                                ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                            episodes.add(
+                                SearchResult(
+                                    videoId = videoId,
+                                    title = epTitle,
+                                    artist = title.ifBlank { "Podcast" },
+                                    thumbnailUrl = epThumb,
+                                    isPodcastEpisode = true
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            collectEpisodes(secondarySections)
+            if (episodes.isEmpty()) collectEpisodes(tabSections)
+            DetailPage(title = title, subtitle = subtitle, thumbnailUrl = thumb, tracks = episodes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            DetailPage(title = "")
         }
     }
 
@@ -937,67 +1522,118 @@ class SearchRepository {
      * ATV track, and a playlist row has no `videoId` — only a playlist browseId,
      * a song count and cover art. Tapping one opens getDetail on its browseId.
      */
-    suspend fun accountPlaylists(): List<YtPlaylistRow> = withContext(Dispatchers.IO) {
-        try {
-            val page = tube.browse(YouTubeClient.WEB_REMIX, browseId = "FEmusic_liked_playlists")
+    suspend fun accountPlaylists(): List<YtPlaylistRow> = try {
+        libraryPageRows("FEmusic_liked_playlists").also {
+            diag("accountPlaylists: parsed=${it.size}")
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        diag("accountPlaylists: failed ${e::class.simpleName} ${e.message}")
+        emptyList()
+    }
+
+    /**
+     * Maps any library page's rows (playlists, liked albums, subscriptions)
+     * to [YtPlaylistRow]: browse id from the play overlay or the row's own
+     * navigation endpoint, title from `title`/flex column 0, subtitle from
+     * the last subtitle run or flex column 1. Internal for the parser test.
+     */
+    internal fun parseLibraryRows(rows: List<JsonObject>): List<YtPlaylistRow> =
+        rows.mapNotNull { item ->
+            val id = item.obj("overlay")
+                ?.obj("musicItemThumbnailOverlayRenderer")?.obj("content")
+                ?.obj("musicPlayButtonRenderer")?.obj("playNavigationEndpoint")
+                ?.obj("watchPlaylistEndpoint")?.str("playlistId")
+                ?: item.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
+            if (id.isNullOrBlank()) return@mapNotNull null
+            // flexRuns returns the runs THEMSELVES, so their text is joined
+            // directly. Passing them to runsText() — which wants a container
+            // holding a "runs" key — always returned "".
+            val flexTitle = flexRuns(item, 0).joinToString("") { it.str("text") ?: "" }
+            val title = textOf(item.obj("title")).ifBlank {
+                // Two-row grid rows carry a plain string `title`.
+                item.str("title")?.takeIf { it.isNotBlank() }
+                    // ...and its text can also sit in title.runs[0].
+                    ?: (item.obj("title")?.arr("runs")?.firstOrNull() as? JsonObject)?.str("text").orEmpty()
+            }.ifBlank { flexTitle }
+            if (title.isBlank()) return@mapNotNull null
+            // Two-row rows put "N songs" in the LAST subtitle run; shelf rows
+            // put it in the second flex column.
+            val subRuns = item.obj("subtitle")?.arr("runs")
+                ?.mapNotNull { (it as? JsonObject)?.str("text") }.orEmpty()
+            YtPlaylistRow(
+                browseId = id,
+                title = title,
+                subtitle = subRuns.lastOrNull()?.takeIf { subRuns.size > 1 }
+                    ?: flexRuns(item, 1).joinToString("") { it.str("text") ?: "" },
+                thumbnailUrl = thumbUrlOf(item).orEmpty()
+            )
+        }
+
+    /** Rows of one signed-in library page (`FEmusic_...`); throws on failure
+     *  so the sync caller can tell a failed fetch from a genuinely empty page. */
+    private suspend fun libraryPageRows(pageBrowseId: String): List<YtPlaylistRow> =
+        withContext(Dispatchers.IO) {
+            val page = tube.browse(YouTubeClient.WEB_REMIX, browseId = pageBrowseId)
                 .body<JsonObject>()
             val tab = (page.obj("contents")?.obj("singleColumnBrowseResultsRenderer")
                 ?: page.obj("contents")?.obj("twoColumnBrowseResultsRenderer"))
                 ?.arr("tabs")?.firstOrNull().let { it as? JsonObject }
             val sections = tab?.obj("tabRenderer")?.obj("content")
                 ?.obj("sectionListRenderer")?.arr("contents").orEmpty()
-
-            // Why the list came back empty is otherwise invisible, and this
-            // parser has already been wrong twice. Say what the page actually
-            // contained instead of returning emptyList() on a shrug.
-            val sectionObjs = sections.filterIsInstance<JsonObject>()
-            val rows = libraryItems(sectionObjs)
-
-            val out = rows.mapNotNull { item ->
-                val id = item.obj("overlay")
-                    ?.obj("musicItemThumbnailOverlayRenderer")?.obj("content")
-                    ?.obj("musicPlayButtonRenderer")?.obj("playNavigationEndpoint")
-                    ?.obj("watchPlaylistEndpoint")?.str("playlistId")
-                    ?: item.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
-                if (id.isNullOrBlank()) {
-                    diag("accountPlaylists: dropped row, no browseId, navKeys=${item.obj("navigationEndpoint")?.keys}")
-                    return@mapNotNull null
-                }
-                // flexRuns returns the runs THEMSELVES, so their text is joined
-                // directly. Passing them to runsText() — which wants a container
-                // holding a "runs" key — always returned "".
-                val flexTitle = flexRuns(item, 0).joinToString("") { it.str("text") ?: "" }
-                val title = textOf(item.obj("title")).ifBlank {
-                    // Two-row grid rows carry a plain string `title`.
-                    item.str("title")?.takeIf { it.isNotBlank() }
-                        // ...and its text can also sit in title.runs[0].
-                        ?: (item.obj("title")?.arr("runs")?.firstOrNull() as? JsonObject)?.str("text").orEmpty()
-                }.ifBlank { flexTitle }
-                if (title.isBlank()) {
-                    diag("accountPlaylists: dropped row, blank title, keys=${item.keys}")
-                    return@mapNotNull null
-                }
-                // Two-row rows put "N songs" in the LAST subtitle run; shelf rows
-                // put it in the second flex column.
-                val subRuns = item.obj("subtitle")?.arr("runs")
-                    ?.mapNotNull { (it as? JsonObject)?.str("text") }.orEmpty()
-                YtPlaylistRow(
-                    browseId = id,
-                    title = title,
-                    subtitle = subRuns.lastOrNull()?.takeIf { subRuns.size > 1 }
-                        ?: flexRuns(item, 1).joinToString("") { it.str("text") ?: "" },
-                    thumbnailUrl = thumbUrlOf(item).orEmpty()
-                )
-            }
-            diag("accountPlaylists: parsed=${out.size}")
-            out
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            diag("accountPlaylists: failed ${e::class.simpleName} ${e.message}")
-            emptyList()
+            parseLibraryRows(libraryItems(sections.filterIsInstance<JsonObject>()))
         }
-    }
+
+    /** The account's liked albums (`FEmusic_liked_albums`, Echo's sync source). */
+    suspend fun likedAlbums(): List<YtPlaylistRow> = libraryPageRows("FEmusic_liked_albums")
+
+    /** Artists this account subscribes to (`FEmusic_library_corpus_artists`). */
+    suspend fun subscriptions(): List<YtPlaylistRow> =
+        libraryPageRows("FEmusic_library_corpus_artists")
+
+    /**
+     * Subscribes/unsubscribes the account to a channel (`subscription/subscribe`).
+     * shortcut: the UC browse id is passed as the channel id — Echo resolves a
+     * separate channelId from the artist header; switch to that only if
+     * YouTube starts rejecting UC ids here.
+     */
+    suspend fun setSubscription(channelId: String, subscribe: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            if (channelId.isBlank()) return@withContext false
+            if (!AppSettings.youtubeSync.value) return@withContext false
+            try {
+                val response = if (subscribe) {
+                    tube.subscribeChannel(YouTubeClient.WEB_REMIX, channelId)
+                } else {
+                    tube.unsubscribeChannel(YouTubeClient.WEB_REMIX, channelId)
+                }
+                response.status.isSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+    /** Likes/unlikes an album in the account (`like/like` on its playlistId). */
+    suspend fun setAlbumLiked(playlistId: String, liked: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            if (playlistId.isBlank()) return@withContext false
+            if (!AppSettings.youtubeSync.value) return@withContext false
+            try {
+                val response = if (liked) {
+                    tube.likePlaylist(YouTubeClient.WEB_REMIX, playlistId)
+                } else {
+                    tube.unlikePlaylist(YouTubeClient.WEB_REMIX, playlistId)
+                }
+                response.status.isSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
 
     /**
      * Rows from a library page's section list, whichever renderer holds them.
@@ -1090,15 +1726,68 @@ class SearchRepository {
                 )
                 val cards = carousel.arr("contents").orEmpty().mapNotNull { card ->
                     val obj = card as? JsonObject ?: return@mapNotNull null
-                    // Songs reuse the search mapper; albums/playlists/artists are two-row cards
+                    // Songs reuse the search mapper; albums/playlists/artists are two-row cards;
+                    // podcast carousels carry multi-row episode rows.
                     obj.obj("musicResponsiveListItemRenderer")?.let { mapSearchItem(it) }
-                        ?.let { HomeCard(it.title, it.artist, it.thumbnailUrl, videoId = it.videoId) }
+                        ?.let {
+                            HomeCard(
+                                it.title, it.artist, it.thumbnailUrl,
+                                videoId = it.videoId, browseId = it.browseId, pageType = it.pageType,
+                                isPodcastEpisode = it.isPodcastEpisode,
+                                isVideoSong = it.isVideoSong
+                            )
+                        }
                         ?: obj.obj("musicTwoRowItemRenderer")?.let { mapTwoRow(it) }
+                        ?: obj.obj("musicMultiRowListItemRenderer")?.let { mapMultiRow(it) }
                 }
                 if (title.isNotBlank() && cards.isNotEmpty()) out.add(HomeSection(title, cards))
             }
+            shelf.obj("musicShelfRenderer")?.let { shelfRenderer ->
+                val title = runsText(shelfRenderer.obj("header")?.obj("musicShelfBasicHeaderRenderer")?.obj("title"))
+                    .ifBlank { runsText(shelfRenderer.obj("title")) }
+                val cards = shelfRenderer.arr("contents").orEmpty().mapNotNull { row ->
+                    val obj = row as? JsonObject ?: return@mapNotNull null
+                    obj.obj("musicResponsiveListItemRenderer")?.let { mapSearchItem(it) }
+                        ?.let {
+                            HomeCard(
+                                it.title, it.artist, it.thumbnailUrl,
+                                videoId = it.videoId, browseId = it.browseId, pageType = it.pageType,
+                                isPodcastEpisode = it.isPodcastEpisode,
+                                isVideoSong = it.isVideoSong
+                            )
+                        }
+                        ?: obj.obj("musicMultiRowListItemRenderer")?.let { mapMultiRow(it) }
+                }
+                if (cards.isNotEmpty()) out.add(HomeSection(title.ifBlank { "Charts" }, cards))
+            }
         }
         return out
+    }
+
+    /** A podcast / multi-row episode card (musicMultiRowListItemRenderer). */
+    private fun mapMultiRow(item: JsonObject): HomeCard? {
+        val title = runsText(item.obj("title")).ifBlank { return null }
+        val subtitle = runsText(item.obj("secondTitle")).ifBlank { runsText(item.obj("subtitle")) }
+        val videoId = item.obj("onTap")?.obj("watchEndpoint")?.str("videoId")
+            ?: item.obj("overlay")?.obj("musicItemThumbnailOverlayRenderer")
+                ?.obj("content")?.obj("musicPlayButtonRenderer")
+                ?.obj("playNavigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
+            ?: ""
+        val watchType = item.obj("onTap")?.obj("watchEndpoint")
+            ?.obj("watchEndpointMusicSupportedConfigs")
+            ?.obj("watchEndpointMusicConfig")?.str("musicVideoType")
+        val isPodcast = watchType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" ||
+            item.obj("subtitle")?.let { runsText(it).contains("views") } == true
+        val thumb = item.obj("thumbnail")?.obj("musicThumbnailRenderer")
+            ?.obj("thumbnail")?.arr("thumbnails")?.lastOrNull() as? JsonObject
+        return HomeCard(
+            title = title,
+            subtitle = subtitle,
+            thumbnailUrl = thumb?.str("url").orEmpty(),
+            videoId = videoId,
+            isPodcastEpisode = isPodcast,
+            isVideoSong = watchType != null && watchType != "MUSIC_VIDEO_TYPE_ATV"
+        )
     }
 
     /** Album / playlist / artist card: no videoId, so it opens a page instead of playing. */
@@ -1112,6 +1801,11 @@ class SearchRepository {
             ?.lastOrNull() as? JsonObject
         val endpoint = item.obj("navigationEndpoint")
         val browseEndpoint = endpoint?.obj("browseEndpoint")
+        // Two-row cards can be videos too (watchEndpoint + musicVideoType),
+        // which is how podcast/video shows landed in the song hero.
+        val watchType = endpoint?.obj("watchEndpoint")
+            ?.obj("watchEndpointMusicSupportedConfigs")
+            ?.obj("watchEndpointMusicConfig")?.str("musicVideoType")
         return HomeCard(
             title = title,
             subtitle = subtitle,
@@ -1120,7 +1814,9 @@ class SearchRepository {
             browseId = browseEndpoint?.str("browseId").orEmpty(),
             params = browseEndpoint?.str("params").orEmpty(),
             pageType = browseEndpoint?.obj("browseEndpointContextSupportedConfigs")
-                ?.obj("browseEndpointContextMusicConfig")?.str("pageType").orEmpty()
+                ?.obj("browseEndpointContextMusicConfig")?.str("pageType").orEmpty(),
+            isPodcastEpisode = watchType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE",
+            isVideoSong = watchType != null && watchType != "MUSIC_VIDEO_TYPE_ATV"
         )
     }
 
@@ -1152,6 +1848,192 @@ class SearchRepository {
     )
 
     companion object {
+
+        /** Prefs for the enabled player-config repository; set from
+         *  JukeboxApplication.onCreate via [initPlayerConfig]. */
+        @Volatile
+        private var configPrefs: SharedPreferences? = null
+
+        @Volatile
+        private var appContextRef: Context? = null
+
+        fun initPlayerConfig(context: Context) {
+            appContextRef = context.applicationContext
+            configPrefs = context.applicationContext
+                .getSharedPreferences("innertubex_player_config", Context.MODE_PRIVATE)
+        }
+
+        // Session tube: cookie/visitorData from the stored login (Echo architecture).
+        // innertubex signs SAPISIDHASH itself. The app restarts on login/logout,
+        // so this shared instance always matches the stored session.
+        private val httpClient by lazy { YtSession.httpClient() }
+
+        private val tube by lazy { YtSession.tubeOn(httpClient) }
+
+        private var remoteConfigStore: RemotePlayerConfigStore? = null
+
+        private val extractorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        // Echo passes its logger into every innertubex component; without it the
+        // extractor fails silently in logcat and a broken resolve is undiagnosable.
+        private val itxLogger = InnerTubeLogger { event ->
+            Log.w("ITX", "${event.tag}: ${event.message} ${event.details}")
+            // Per-client status/reason is what distinguishes a YouTube-side
+            // UNPLAYABLE from a stale cipher config — mirror it (minus any
+            // token/cookie details) into the persistent diagnostics file.
+            if (event.level != InnerTubeLogLevel.DEBUG) {
+                val details = event.details.entries
+                    .filter { (k, _) ->
+                        !k.contains("token", ignoreCase = true) &&
+                            !k.contains("cookie", ignoreCase = true)
+                    }
+                    .joinToString(prefix = " [", postfix = "]") { (k, v) ->
+                        "$k=${v.toString().take(120)}"
+                    }
+                PlaybackDiagnostics.log("ITX ${event.level} ${event.tag}: ${event.message}$details")
+            }
+        }
+
+        // BotGuard PoTokens for WEB_REMIX (Echo's provider): minted in a hidden
+        // WebView on demand, cached session token inside the generator.
+        private val poTokenGenerator by lazy { appContextRef?.let { PoTokenGenerator(it) } }
+        private val tokenProvider = object : TokenProvider {
+            override val capabilities = TokenProviderCapabilities(
+                providers = setOf(PoTokenProviderKind.WEB_BOTGUARD),
+                usesWebView = true
+            )
+
+            override suspend fun getPoToken(
+                videoId: String,
+                visitorData: String,
+                cookie: String?
+            ): PoTokenResult? {
+                // A PoToken failure must degrade to "no token" (the nopo
+                // clients still mint), never abort the whole extract:
+                // getWebClientPoToken rethrows PoTokenException, which used
+                // to kill every resolve in the process after one bad mint.
+                val minted = try {
+                    poTokenGenerator?.getWebClientPoToken(videoId, visitorData)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    PlaybackDiagnostics.log(
+                        "potoken failed video=$videoId err=${e.javaClass.simpleName}: ${e.message}"
+                    )
+                    null
+                } ?: run {
+                    PlaybackDiagnostics.log("potoken null video=$videoId")
+                    return null
+                }
+                return PoTokenResult(
+                    playerRequestToken = minted.playerRequestPoToken,
+                    streamingDataToken = minted.streamingDataPoToken,
+                    visitorData = visitorData
+                )
+            }
+        }
+
+        private val configStore: RemotePlayerConfigStore by lazy {
+            RemotePlayerConfigStore(httpClient, playerConfigRepository, itxLogger)
+        }
+
+        private val cipher: YouTubeCipherService by lazy {
+            YouTubeCipherService(httpClient, configStore, itxLogger)
+        }
+
+        private val extractor: InnerTubeExtractor by lazy {
+            // Echo's InnerTubeXResolver configuration: an ENABLED, prefs-backed
+            // player-config repository fed by the ZemerTeam cipher config, so
+            // n-parameter solving uses current player transforms instead of
+            // stale hardcoded ones (the disabled repo was the "No playable
+            // stream found" failure on challenged tracks).
+            remoteConfigStore = configStore
+            // Echo refreshes the cipher config after a media URL is refused; the
+            // refresh is rate-limited inside innertubex, so hooking it here is safe.
+            cipherRefresher = {
+                extractorScope.launch {
+                    runCatching { cipher.refreshAfterStreamRejection() }
+                        .onSuccess {
+                            Log.d("JukeboxRepo", "cipher refresh after refusal=$it")
+                            PlaybackDiagnostics.log("cipher refresh result=$it")
+                        }
+                        .onFailure {
+                            Log.w("JukeboxRepo", "cipher refresh failed", it)
+                            PlaybackDiagnostics.log("cipher refresh FAILED err=${it.message}")
+                        }
+                }
+            }
+            val created = InnerTubeExtractor(
+                YtConfigParserImpl(httpClient, tube, configStore, itxLogger),
+                cipher,
+                tube,
+                tokenProvider = tokenProvider,
+                logger = itxLogger,
+            )
+            // Pay cold costs off the play path (Echo prewarms after ~2s).
+            extractorScope.launch {
+                delay(2_000)
+                runCatching { created.prewarm() }
+            }
+            created
+        }
+
+        /** Builds the lazy session components and starts their warm-up off main. */
+        fun prewarm() {
+            extractorScope.launch {
+                runCatching { extractor }
+                    .onFailure { Log.w("JukeboxRepo", "extractor warm-up failed", it) }
+                // Pay the BotGuard WebView cold cost now, not inside the
+                // first play tap: initialize() was defined for exactly this
+                // and never called, so every cold process minted its first
+                // PoToken on the play path (8s timeout budget included).
+                runCatching { poTokenGenerator?.initialize() }
+                    .onFailure { Log.w("JukeboxRepo", "potoken warm-up failed", it) }
+                // A missing visitorData draws bot-classed player responses;
+                // fetch a fresh one off the play path (Echo refreshes too).
+                if (YtCookieStore.visitorData.isNullOrBlank()) {
+                    runCatching { YtCookieStore.refreshVisitorData() }
+                        .onFailure { Log.w("JukeboxRepo", "visitorData refresh failed", it) }
+                }
+            }
+        }
+
+        /** Echo's repository: enabled once prefs exist, config fetched from
+         *  the ZemerTeam cipher repo and cached with etag/timestamp. */
+        private val playerConfigRepository = object : PlayerConfigRepository {
+            override val enabled: Boolean
+                get() = configPrefs != null
+
+            override val sourceUrl: String = PLAYER_CONFIG_URL
+            override val defaultSourceUrl: String = PLAYER_CONFIG_URL
+
+            override var cachedJson: String
+                get() = configPrefs?.getString("json", "").orEmpty()
+                set(value) {
+                    configPrefs?.edit()?.putString("json", value)?.apply()
+                }
+
+            override var cachedAtMs: Long
+                get() = configPrefs?.getLong("cached_at_ms", 0L) ?: 0L
+                set(value) {
+                    configPrefs?.edit()?.putLong("cached_at_ms", value)?.apply()
+                }
+
+            override var cachedSourceUrl: String
+                get() = configPrefs?.getString("source_url", "").orEmpty()
+                set(value) {
+                    configPrefs?.edit()?.putString("source_url", value)?.apply()
+                }
+
+            override var cachedEtag: String
+                get() = configPrefs?.getString("etag", "").orEmpty()
+                set(value) {
+                    configPrefs?.edit()?.putString("etag", value)?.apply()
+                }
+        }
+
+        private const val PLAYER_CONFIG_URL =
+            "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
         /** 3 hours. InnerTube audio URLs are typically valid ~6h; refresh early. */
         private const val STREAM_URL_TTL_MS = 3L * 60 * 60 * 1000
 
@@ -1167,6 +2049,74 @@ class SearchRepository {
          * Low is now a supported combination, and one entry per video would let
          * whichever caller ran second silently overwrite the other's rendition.
          */
+        private data class MintedStream(val videoId: String, val profileId: String)
+
+        /** URLs this process minted, so a refused fetch can be traced to its
+         *  video/client (Echo's InnerTubeXResolver.minted). */
+        private val mintedStreams = ConcurrentHashMap<String, MintedStream>()
+
+        /** Per-track client exclusions after a googlevideo refusal, 10 min (Echo). */
+        private val excludedByVideo = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
+
+        @Volatile
+        private var cipherRefresher: (() -> Unit)? = null
+
+        private const val STREAM_EXCLUDE_MS = 10 * 60 * 1000L
+        private const val MAX_MINTED_STREAMS = 128
+
+        private fun excludedProfilesFor(videoId: String): Set<String> {
+            val entries = excludedByVideo[videoId] ?: return emptySet()
+            val now = SystemClock.elapsedRealtime()
+            entries.entries.removeAll { it.value <= now }
+            return entries.keys.toSet()
+        }
+
+        private fun excludeProfile(videoId: String, profileId: String) {
+            Log.w("JukeboxRepo", "stream client $profileId excluded for $videoId (10m)")
+            PlaybackDiagnostics.log("client excluded video=$videoId profile=$profileId")
+            excludedByVideo.getOrPut(videoId) { ConcurrentHashMap() }[profileId] =
+                SystemClock.elapsedRealtime() + STREAM_EXCLUDE_MS
+        }
+
+        private fun rememberMinted(url: String, videoId: String, profileId: String) {
+            if (mintedStreams.size >= MAX_MINTED_STREAMS) mintedStreams.clear()
+            mintedStreams[url] = MintedStream(videoId, profileId)
+        }
+
+        /**
+         * googlevideo refused [url] mid-fetch (Echo's InnerTubeXResolver.onRefused):
+         * exclude the client that minted it for this track, drop cached copies of
+         * the URL so the next resolve mints a fresh one, and refresh the remote
+         * cipher config.
+         */
+        fun onStreamRefused(url: String, videoIdHint: String? = null): String? {
+            var refused = mintedStreams.remove(url)
+            if (refused == null && !videoIdHint.isNullOrBlank()) {
+                // The hint can be a stale URL from the loader retrying after a fresh
+                // URL was minted for the same video: only attribute it when the
+                // refused URL names the same client family as the minted profile.
+                val refusedClient = Uri.parse(url).getQueryParameter("c")
+                val match = mintedStreams.entries.firstOrNull {
+                    it.value.videoId == videoIdHint &&
+                        (refusedClient == null || it.value.profileId.startsWith(refusedClient))
+                }
+                if (match != null) {
+                    mintedStreams.remove(match.key)
+                    refused = match.value
+                }
+            }
+            if (refused == null) return null
+            excludeProfile(refused.videoId, refused.profileId)
+            streamUrlCache.entries
+                .filter { it.value.url == url }
+                .forEach { streamUrlCache.remove(it.key) }
+            // Headers stay keyed by this URL: the player can retry the same URL
+            // while a fresh one is being resolved, and dropping them turns that
+            // retry into a header-mismatch 403.
+            cipherRefresher?.invoke()
+            return refused.videoId
+        }
+
         private val streamUrlCache = ConcurrentHashMap<String, CachedStreamUrl>()
 
         /**
@@ -1183,7 +2133,65 @@ class SearchRepository {
         private fun cacheKey(videoId: String, quality: AudioQuality) = "${quality.name}|$videoId"
 
         /** Headers for a resolved URL, or empty when it was not minted by us. */
-        fun headersForUri(uri: String): Map<String, String> = headersByUrl[uri].orEmpty()
+        fun headersForUri(uri: String): Map<String, String> =
+            headersByUrl[uri] ?: fallbackMediaHeaders(uri)
+
+        /**
+         * Echo's PlayerClient.forStreamUrl fallback: when minted headers are
+         * gone (process restart), dress the fetch as the client named in the
+         * URL's `c=`/`cver=` params — googlevideo compares request headers
+         * against the minting client. googlevideo URLs only; anything else
+         * (addon/CDN) gets no invented headers.
+         */
+        private fun fallbackMediaHeaders(url: String): Map<String, String> {
+            if (!url.contains("googlevideo.com")) return emptyMap()
+            val name = runCatching { Uri.parse(url).getQueryParameter("c") }
+                .getOrNull()?.uppercase()
+            val version = runCatching { Uri.parse(url).getQueryParameter("cver") }.getOrNull()
+            val webUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+            val iosUa = "com.google.ios.youtube/21.26.4 " +
+                "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+            val (ua, origin) = when {
+                name?.startsWith("IOS") == true ->
+                    if (version == "21.29.1") {
+                        "com.google.ios.youtube/21.29.1 " +
+                            "(iPhone16,2; U; CPU iOS 18_5 like Mac OS X;)" to null
+                    } else iosUa to null
+                name == "ANDROID_VR" ->
+                    if (version == "1.43.32") {
+                        "com.google.android.apps.youtube.vr.oculus/1.43.32 " +
+                            "(Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)" to null
+                    } else {
+                        "com.google.android.apps.youtube.vr.oculus/1.65.10 " +
+                            "(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip" to null
+                    }
+                name == "ANDROID_MUSIC" ->
+                    "com.google.android.apps.youtube.music/8.39.42 " +
+                        "(Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002) gzip" to null
+                name?.startsWith("ANDROID") == true ->
+                    "com.google.android.youtube/21.26.364 " +
+                        "(Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip" to null
+                name?.startsWith("TVHTML5") == true ->
+                    "Mozilla/5.0(SMART-TV; Linux; Tizen 4.0.0.2) AppleWebkit/605.1.15 " +
+                        "(KHTML, like Gecko) SamsungBrowser/9.2 TV Safari/605.1.15" to
+                        "https://www.youtube.com"
+                name == "WEB_REMIX" -> webUa to "https://music.youtube.com"
+                name?.startsWith("WEB") == true || name == "MWEB" ->
+                    webUa to "https://www.youtube.com"
+                name == "VISIONOS" ->
+                    "com.google.ios.youtube/1.02 (Macintosh; Intel Mac OS X 10_15_4) " +
+                        "AppleWebKit/605.1.15 (KHTML, like Gecko)" to null
+                else -> iosUa to null
+            }
+            return buildMap {
+                put("User-Agent", ua)
+                origin?.let {
+                    put("Origin", it)
+                    put("Referer", "$it/")
+                }
+            }
+        }
 
         /**
          * Headers for a videoId regardless of rendition. Kept for callers that
@@ -1241,50 +2249,127 @@ class SearchRepository {
         val key = cacheKey(videoId, chosen)
         streamUrlCache[key]?.takeIf { it.expiresAtMs > System.currentTimeMillis() }
             ?.let { return@withContext it.url }
-        try {
-            val stream = extractor.extract(
-                videoId = videoId,
-                // InnerTubeX defaults allow Hls and Sabr. Both come back through
-                // `audioUrl` as something ExoPlayer cannot open here — an .m3u8
-                // manifest (no HLS module on the classpath) or the placeholder
-                // "sabr://<videoId>" — and the player went silently to 0:00.
-                // Disabling both makes the client fallback return a direct
-                // progressive googlevideo URL or fail loudly. Echo ships this
-                // exact configuration.
-                hints = ContentHints(wantVideo = false)
-                    .withStreamCapabilities(allowHls = false, allowSabr = false),
-                audioQuality = chosen,
-            )
-            // Belt and braces: anything that is not a direct http(s) URL would
-            // die inside the player as another silent 0:00 — fail here instead.
-            val url = stream?.audioUrl?.takeIf { it.startsWith("http") }
-            if (stream != null && url == null) {
-                Log.w(
-                    "SearchRepository",
-                    "non-progressive stream for $videoId (client=${stream.clientName})"
-                )
-                return@withContext null
-            }
-            url?.also {
-                // The extractor reports the URL's real lifetime; the old fixed 3h
-                // assumption outlived some URLs, which then failed with 403.
-                val expiresAtMs =
-                    (stream.expiresAt?.toEpochMilliseconds()
-                        ?: System.currentTimeMillis() + STREAM_URL_TTL_MS) - EXPIRY_MARGIN_MS
-                streamUrlCache[key] = CachedStreamUrl(
-                    url = it,
-                    headers = stream.headers,
-                    expiresAtMs = expiresAtMs
-                )
-                headersByUrl[it] = stream.headers
-            }
-        } catch (e: Exception) {
-            // Swallowing to null is fine (callers decide), but silently doing it
-            // made download failures undiagnosable — log the real reason.
-            Log.w("SearchRepository", "getAudioStreamUrl failed for $videoId", e)
-            null
+        var resolved: String? = null
+        val excludedProfiles = excludedProfilesFor(videoId).toMutableSet()
+        // Echo parity: sync the session onto the extractor tube per resolve
+        // (it may have been refreshed since the tube was built), and fetch a
+        // fresh visitorData when there is none — a missing/stale visitor id
+        // draws UNPLAYABLE from every client.
+        if (YtCookieStore.visitorData.isNullOrBlank()) {
+            runCatching { YtCookieStore.refreshVisitorData() }
         }
+        tube.cookie = YtCookieStore.cookie.takeIf { it.isNotEmpty() }
+        tube.visitorData = YtCookieStore.visitorData
+        PlaybackDiagnostics.log(
+            "resolve start video=$videoId quality=$chosen excluded=$excludedProfiles " +
+                "vd=${YtCookieStore.visitorData?.length ?: -1} " +
+                "sapisid=${YtCookieStore.hasSapisid()}"
+        )
+        // Echo resolves ONCE per play: the extractor walks its client
+        // catalog internally, exclusions carry refused clients (10 min), and
+        // the player-level resolve-on-error (PlayerViewModel, max 3 with
+        // exponential delay) handles a failed resolve. Repeated extracts
+        // here only hammer YouTube and deepen throttle windows.
+        repeat(1) { attempt ->
+            if (resolved != null) return@repeat
+            try {
+                val stream = extractor.extract(
+                    videoId = videoId,
+                    // InnerTubeX defaults allow Hls and Sabr. Both come back through
+                    // `audioUrl` as something ExoPlayer cannot open here — an .m3u8
+                    // manifest (no HLS module on the classpath) or the placeholder
+                    // "sabr://<videoId>" — and the player went silently to 0:00.
+                    // Disabling both makes the client fallback return a direct
+                    // progressive googlevideo URL or fail loudly. Echo ships this
+                    // exact configuration.
+                    hints = ContentHints()
+                        .withStreamCapabilities(
+                            allowHls = false,
+                            allowSabr = false,
+                            allowBoundedRange = true
+                        ),
+                    excludedClients = excludedProfiles,
+                    audioQuality = chosen,
+                    clientPlaybackNonce = generateClientPlaybackNonce(),
+                )
+                // Belt and braces: anything that is not a direct http(s) URL would
+                // die inside the player as another silent 0:00 — fail here instead.
+                val url = stream?.audioUrl?.takeIf { it.startsWith("http") }
+                // Echo's guard: a SABR bootstrap is not a playable direct URL
+                // for this engine — reject the mint (and client) outright.
+                if (stream != null && stream.sabrBootstrap != null) {
+                    excludedProfiles += stream.profileId
+                    excludeProfile(videoId, stream.profileId)
+                    PlaybackDiagnostics.log(
+                        "sabr rejected video=$videoId client=${stream.clientName} " +
+                            "profile=${stream.profileId}"
+                    )
+                } else if (stream != null && url == null) {
+                    excludedProfiles += stream.profileId
+                    excludeProfile(videoId, stream.profileId)
+                    Log.w(
+                        "SearchRepository",
+                        "non-progressive stream for $videoId (client=${stream.clientName}) attempt=$attempt"
+                    )
+                } else if (url != null) {
+                    // No mint-time probe: Echo's validateStatus is dead code
+                    // on its playback path (InnerTubeXResolver never probes;
+                    // catalog ordering + bounded-range carry whole-file
+                    // clients, and refusals are handled mid-playback via
+                    // onStreamRefused instead of burning clients at mint).
+                    // The extractor reports the URL's real lifetime; the old
+                    // fixed 3h assumption outlived some URLs, which then 403'd.
+                    val expiresAtMs =
+                        (stream.expiresAt?.toEpochMilliseconds()
+                            ?: System.currentTimeMillis() + STREAM_URL_TTL_MS) - EXPIRY_MARGIN_MS
+                    streamUrlCache[key] = CachedStreamUrl(
+                        url = url,
+                        headers = stream.headers,
+                        expiresAtMs = expiresAtMs
+                    )
+                    headersByUrl[url] = stream.headers
+                    rememberMinted(url, videoId, stream.profileId)
+                    PlaybackDiagnostics.log(
+                        "mint ok video=$videoId client=${stream.clientName} " +
+                            "profile=${stream.profileId} attempt=$attempt"
+                    )
+                    resolved = url
+                } else {
+                    PlaybackDiagnostics.log(
+                        "extract null video=$videoId attempt=$attempt (all clients refused/unavailable)"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Swallowing to null is fine (callers decide), but silently doing it
+                // made download failures undiagnosable — log the real reason.
+                Log.w("SearchRepository", "getAudioStreamUrl failed for $videoId (attempt=$attempt)", e)
+                PlaybackDiagnostics.log(
+                    "extract failed video=$videoId attempt=$attempt " +
+                        "err=${e.javaClass.simpleName}: ${e.message}"
+                )
+            }
+        }
+        if (resolved == null) {
+            // Whole resolve failed (cold process, stale cipher config, dead
+            // catalog): refresh the remote cipher config so the caller's
+            // retry mints against current player transforms instead of
+            // failing identically (Echo forceRefreshForVideo equivalent).
+            PlaybackDiagnostics.log("resolve FAILED video=$videoId -> cipher refresh + visitor rotate")
+            cipherRefresher?.invoke()
+            // Echo's BotDetectionMitigator design: a whole-resolve failure
+            // rotates the guest visitorData once, so the player-level retry
+            // mints under a fresh identity instead of the flagged one.
+            runCatching { YtCookieStore.refreshVisitorData() }
+                .onSuccess { PlaybackDiagnostics.log("visitor rotated: chars=${it?.length ?: -1}") }
+                .onFailure { PlaybackDiagnostics.log("visitor rotate failed: ${it.message}") }
+        }
+        resolved
     }
+
+    /** Headers captured when [getAudioStreamUrl] minted [url]; empty if none. */
+    fun streamHeadersFor(url: String): Map<String, String> = headersByUrl[url].orEmpty()
 
     suspend fun getRelatedSongs(videoId: String): List<SearchResult> = withContext(Dispatchers.IO) {
         try {

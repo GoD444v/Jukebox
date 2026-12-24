@@ -23,5 +23,9 @@ data class PlayHistoryEntity(
     val artist: String,
     val thumbnailUrl: String? = null,
     /** Epoch millis of the play. */
-    val playedAt: Long = System.currentTimeMillis()
+    val playedAt: Long = System.currentTimeMillis(),
+    /** Track length when known at play time (0 = unknown, older rows). Stats resolves it live. */
+    val durationMs: Long = 0L,
+    /** Album the song was played from, when the row carried one (Stats albums grouping). */
+    val albumBrowseId: String = ""
 )

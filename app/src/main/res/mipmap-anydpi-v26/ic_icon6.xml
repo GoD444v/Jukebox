@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive (API 26+) version of icon 6 (Vibrant Coral Listener): the rounded-square
+     coral tile (76% of the visible mask diameter, corners inside the mask circle) sits
+     centred on a matching pink-to-red gradient that fills the whole background, so the
+     icon fills the launcher circle with pink instead of a black ring around the tile. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_icon6_bg" />
+    <foreground android:drawable="@drawable/ic_icon_foreground_clear" />
+</adaptive-icon>

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +56,11 @@ import jukebox.music.data.listen.UserLeftPayload
 import jukebox.music.data.listen.ApproveJoinPayload
 import jukebox.music.data.listen.RejectJoinPayload
 import jukebox.music.data.listen.JoinRequestPayload
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.TextGrey
 
@@ -64,6 +70,7 @@ fun ListenTogetherScreen(
     syncManager: SyncManager,
     onBack: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     var roomCode by remember { mutableStateOf(syncManager.roomCode) }
     var joinCode by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
@@ -186,25 +193,35 @@ fun ListenTogetherScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(top = 16.dp, start = 16.dp, end = 16.dp, bottom = 16.dp)
+            // The floating bars overlay the bottom of the screen: without
+            // this the Leave button sat behind the mini player/nav bar and
+            // could not be tapped.
+            .padding(
+                top = 16.dp,
+                start = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + jukebox.music.ui.components.LocalBarsBottomPadding.current
+            )
     ) {
         // Back button — chunky 3D Vox style
         Box(
             modifier = Modifier.clickable(onClick = onBack)
         ) {
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 4.dp, y = 4.dp)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                )
+            }
             Box(
                 modifier = Modifier
-                    .offset(x = 4.dp, y = 4.dp)
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-            )
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(12.dp)),
+                    .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.primary))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -254,8 +271,8 @@ fun ListenTogetherScreen(
                         .fillMaxWidth()
                         .height(48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -282,21 +299,23 @@ fun ListenTogetherScreen(
                             )
                         }
                 ) {
+                    if (!glassOn) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .offset(x = 4.dp, y = 4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.outline)
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .offset(x = 4.dp, y = 4.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.outline)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.tertiary)
-                            .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                            .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                             .padding(vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -330,8 +349,8 @@ fun ListenTogetherScreen(
                         .fillMaxWidth()
                         .height(48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -367,21 +386,23 @@ fun ListenTogetherScreen(
                         }
                     }
             ) {
+                if (!glassOn) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .offset(x = 4.dp, y = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .offset(x = 4.dp, y = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.outline)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.secondary)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.secondary))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -402,6 +423,53 @@ fun ListenTogetherScreen(
                 fontSize = 24.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
+
+            // QR invite (Laya-style generate-only): encodes the join deep
+            // link; scanning it with the camera app opens Jukebox here.
+            if (roomCode?.isNotBlank() == true) {
+                Spacer(modifier = Modifier.height(14.dp))
+                val qrBitmap = remember(roomCode) {
+                    runCatching {
+                        val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
+                            "jukebox://listen/$roomCode",
+                            com.google.zxing.BarcodeFormat.QR_CODE,
+                            512, 512
+                        )
+                        val bmp = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+                        for (x in 0 until 512) {
+                            for (y in 0 until 512) {
+                                bmp.setPixel(
+                                    x, y,
+                                    if (matrix.get(x, y)) android.graphics.Color.BLACK
+                                    else android.graphics.Color.WHITE
+                                )
+                            }
+                        }
+                        bmp
+                    }.getOrNull()
+                }
+                if (qrBitmap != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(android.graphics.Color.WHITE.let { androidx.compose.ui.graphics.Color(it) })
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
+                            .padding(12.dp)
+                    ) {
+                        androidx.compose.foundation.Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "QR code to join room $roomCode",
+                            modifier = Modifier.size(180.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "Scan to join this room",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -441,7 +509,7 @@ fun ListenTogetherScreen(
                                 syncManager.removeJoinRequest(request.userId)
                             }
                             .clip(RoundedCornerShape(8.dp))
-                            .border(2.dp, BorderBlack, RoundedCornerShape(8.dp))
+                            .border(if (glassOn) GlassEdgeWidth else 2.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text("APPROVE", fontSize = 12.sp, fontWeight = FontWeight.Black)
@@ -458,7 +526,7 @@ fun ListenTogetherScreen(
                                 syncManager.removeJoinRequest(request.userId)
                             }
                             .clip(RoundedCornerShape(8.dp))
-                            .border(2.dp, BorderBlack, RoundedCornerShape(8.dp))
+                            .border(if (glassOn) GlassEdgeWidth else 2.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text("DENY", fontSize = 12.sp, fontWeight = FontWeight.Black)
@@ -475,8 +543,8 @@ fun ListenTogetherScreen(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.secondary)
-                            .border(2.dp, BorderBlack, RoundedCornerShape(8.dp)),
+                            .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(8.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.secondary))
+                            .border(if (glassOn) GlassEdgeWidth else 2.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(8.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -506,21 +574,23 @@ fun ListenTogetherScreen(
                         users = emptyList()
                     }
             ) {
+                if (!glassOn) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .offset(x = 4.dp, y = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .offset(x = 4.dp, y = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.outline)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.primary))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {

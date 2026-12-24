@@ -37,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VolumeUp
@@ -75,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
+import jukebox.music.data.AppSettings
 import jukebox.music.data.HomePrefs
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.data.models.HomeCard
@@ -83,8 +86,15 @@ import jukebox.music.data.db.dao.PinnedPlaylist
 import jukebox.music.data.models.SearchResult
 import jukebox.music.ui.components.AddToPlaylistDialog
 import jukebox.music.ui.components.DownloadAllDialog
+import jukebox.music.ui.components.hiResArtUrl
 import jukebox.music.ui.components.SongInfoDialog
 import jukebox.music.ui.components.SongMenuSheet
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.glassOnColor
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.MintTeal
 import jukebox.music.ui.theme.JukeboxTheme
@@ -103,8 +113,11 @@ fun HomeScreen(
     onBrowseClick: (browseId: String, title: String) -> Unit = { _, _ -> },
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenHistory: () -> Unit = {},
-    onListenTogether: () -> Unit = {}
+    onListenTogether: () -> Unit = {},
+    onOpenPodcasts: () -> Unit = {},
+    onOpenCharts: () -> Unit = {}
 ) {
+    val glassOn = glassEnabled()
     val feed by homeVm.feed.collectAsState()
     val isLoading by homeVm.isLoading.collectAsState()
     val errorMessage by homeVm.errorMessage.collectAsState()
@@ -112,6 +125,9 @@ fun HomeScreen(
     val selectedChip by homeVm.selectedChip.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    // Settings → Playback → Home icons toggles for the top-bar shortcuts.
+    val showPodcastsIcon by AppSettings.showPodcastsHomeIcon.state.collectAsState()
+    val showChartsIcon by AppSettings.showChartsHomeIcon.state.collectAsState()
 
     // Which song the overflow menu, the playlist picker or the info dialog is acting on.
     // Same pattern as SearchScreen: declared out here, not in a list item scope.
@@ -144,6 +160,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.weight(1f)) {
+                    if (!glassOn) {
                     Box(
                         modifier = Modifier
                             .offset(x = 4.dp, y = 4.dp)
@@ -151,16 +168,35 @@ fun HomeScreen(
                             .background(MaterialTheme.colorScheme.outline)
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        Text("Home", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Home", fontWeight = FontWeight.Black, fontSize = 14.sp, color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onTertiary)
+                    }
                     }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.tertiary)
-                            .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                            .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        Text("Home", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Home", fontWeight = FontWeight.Black, fontSize = 14.sp, color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onTertiary)
+                    }
+                }
+                if (showPodcastsIcon) {
+                    IconButton(onClick = onOpenPodcasts) {
+                        Icon(
+                            Icons.Filled.Podcasts,
+                            contentDescription = "Podcasts",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                if (showChartsIcon) {
+                    IconButton(onClick = onOpenCharts) {
+                        Icon(
+                            Icons.Filled.BarChart,
+                            contentDescription = "Charts",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
                 IconButton(onClick = onListenTogether) {
@@ -184,6 +220,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.weight(1f)) {
+                    if (!glassOn) {
                     Box(
                         modifier = Modifier
                             .offset(x = 5.dp, y = 5.dp)
@@ -191,20 +228,39 @@ fun HomeScreen(
                             .background(MaterialTheme.colorScheme.outline)
                             .padding(horizontal = 20.dp, vertical = 10.dp)
                     ) {
-                        Text("Home", color = MaterialTheme.colorScheme.onSurface)
+                        Text("Home", color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onTertiary)
+                    }
                     }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.tertiary)
-                            .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                            .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                             .padding(horizontal = 20.dp, vertical = 10.dp)
                     ) {
                         Text(
                             "Home",
                             fontWeight = FontWeight.Black,
                             fontSize = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onTertiary
+                        )
+                    }
+                }
+                if (showPodcastsIcon) {
+                    IconButton(onClick = onOpenPodcasts) {
+                        Icon(
+                            Icons.Filled.Podcasts,
+                            contentDescription = "Podcasts",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                if (showChartsIcon) {
+                    IconButton(onClick = onOpenCharts) {
+                        Icon(
+                            Icons.Filled.BarChart,
+                            contentDescription = "Charts",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -234,6 +290,7 @@ fun HomeScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Box {
+                    if (!glassOn) {
                     Box(
                         modifier = Modifier
                             .offset(x = 4.dp, y = 4.dp)
@@ -243,18 +300,19 @@ fun HomeScreen(
                     ) {
                         Text("Loading...", color = BorderBlack)
                     }
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.tertiary)
-                            .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                            .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                             .padding(horizontal = 24.dp, vertical = 12.dp)
                     ) {
                         Text(
                             "Loading your feed...",
                             fontWeight = FontWeight.Black,
                             fontSize = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onTertiary
                         )
                     }
                 }
@@ -270,7 +328,9 @@ fun HomeScreen(
                 val currentFeed = feed!!
                 val lazyListState = rememberLazyListState()
                 val horizontalMode = HomePrefs.horizontalScrollLayout
-                val heroSection = if (horizontalMode) currentFeed.sections.firstOrNull { sec -> sec.cards.any { it.isSong } } else null
+                // QuickPicks hero is songs only: videos/podcasts carry a
+                // videoId too, so isSong alone let them headline the carousel.
+                val heroSection = if (horizontalMode) currentFeed.sections.firstOrNull { sec -> sec.cards.any { it.isPlayableSong } } else null
                 LaunchedEffect(lazyListState) {
                     snapshotFlow { lazyListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
                         .collect { last ->
@@ -287,6 +347,9 @@ fun HomeScreen(
                 ) {
                 LazyColumn(
                     state = lazyListState,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        bottom = 24.dp + jukebox.music.ui.components.LocalBarsBottomPadding.current
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -374,7 +437,7 @@ fun HomeScreen(
                     if (heroSection != null) {
                         item(key = "quickpicks-hero") {
                             QuickPicksHeroCarousel(
-                                cards = heroSection.cards,
+                                cards = heroSection.cards.filter { it.isPlayableSong },
                                 vm = vm,
                                 onMore = { card ->
                                     menuFor = SearchResult(card.videoId, card.title, card.subtitle, card.thumbnailUrl)
@@ -426,6 +489,39 @@ fun HomeScreen(
                                                 onMore = {
                                                     menuFor = SearchResult(card.videoId, card.title, card.subtitle, card.thumbnailUrl)
                                                 }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (section.cards.any {
+                                    it.pageType.contains("PLAYLIST", ignoreCase = true) ||
+                                        section.title.contains("playlist", ignoreCase = true)
+                                }) {
+                                // Playlist sections go 2 rows deep in horizontal
+                                // mode (Laya/Echo), instead of one long row.
+                                item(key = "hgrid2-$sectionIndex") {
+                                    LazyHorizontalGrid(
+                                        rows = GridCells.Fixed(2),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                            start = 4.dp, end = 12.dp, top = 4.dp, bottom = 8.dp
+                                        ),
+                                        modifier = Modifier.fillMaxWidth().height(404.dp)
+                                    ) {
+                                        items(section.cards, key = { card -> "hp-$sectionIndex-" + card.videoId.ifBlank { card.browseId + card.title } }) { card ->
+                                            HorizontalFeedCard(
+                                                card = card,
+                                                isPlaying = card.isSong && card.videoId == vm.currentVideoId,
+                                                onPlay = if (card.isSong) {
+                                                    { vm.playYouTubeSong(card.videoId, card.title, card.subtitle, card.thumbnailUrl) }
+                                                } else null,
+                                                onBrowse = if (!card.isSong && card.browseId.isNotBlank()) {
+                                                    { onBrowseClick(card.browseId, card.title) }
+                                                } else null,
+                                                onMore = if (card.isSong) {
+                                                    { menuFor = SearchResult(card.videoId, card.title, card.subtitle, card.thumbnailUrl) }
+                                                } else null
                                             )
                                         }
                                     }
@@ -621,12 +717,14 @@ private fun MyPlaylistRow(
     onRename: (String) -> Unit,
     onDelete: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(16.dp)
     var menuOpen by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
 
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -634,12 +732,13 @@ private fun MyPlaylistRow(
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
                 .clickable(onClick = onOpen)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -650,7 +749,7 @@ private fun MyPlaylistRow(
                     .size(52.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MintTeal)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(14.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (!cover.isNullOrBlank()) {
@@ -689,7 +788,10 @@ private fun MyPlaylistRow(
             }
 
             Box {
-                IconButton(onClick = { menuOpen = true }) {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.then(if (glassEnabled()) Modifier.lightweightGlassSurface(CircleShape) else Modifier)
+                ) {
                     Icon(
                         Icons.Filled.MoreVert,
                         contentDescription = "More options for ${entry.playlist.name}",
@@ -788,6 +890,7 @@ internal fun SectionBanner(
     isFirst: Boolean,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    val glassOn = glassEnabled()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -795,6 +898,7 @@ internal fun SectionBanner(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(modifier = Modifier.weight(1f)) {
+            if (!glassOn) {
             Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -808,21 +912,22 @@ internal fun SectionBanner(
                 title,
                 fontWeight = FontWeight.Black,
                 fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onTertiary
             )
         }
+            }
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.tertiary)
-                .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                 .padding(horizontal = 14.dp, vertical = 7.dp)
         ) {
             Text(
                 title,
                 fontWeight = FontWeight.Black,
                 fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onTertiary
             )
         }
         }
@@ -842,6 +947,7 @@ private fun SpeedDialRow(
     pinned: List<PinnedPlaylist>,
     onOpen: (Long) -> Unit
 ) {
+    val glassOn = glassEnabled()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -853,6 +959,7 @@ private fun SpeedDialRow(
             val shape = RoundedCornerShape(16.dp)
             Box {
                 // The 4dp offset shadow, the app's card primitive.
+                if (!glassOn) {
                 Box(
                     modifier = Modifier
                         .offset(x = 4.dp, y = 4.dp)
@@ -860,11 +967,12 @@ private fun SpeedDialRow(
                         .clip(shape)
                         .background(MaterialTheme.colorScheme.outline)
                 )
+                }
                 Row(
                     modifier = Modifier
                         .clip(shape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(3.dp, BorderBlack, shape)
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(shape) else Modifier.background(MaterialTheme.colorScheme.surface))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
                         .clickable { onOpen(p.playlistId) }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -919,7 +1027,10 @@ private fun SectionMenu(
     }
     if (songs.isEmpty()) return
     Box {
-        IconButton(onClick = { open = true }) {
+        IconButton(
+            onClick = { open = true },
+            modifier = Modifier.then(if (glassEnabled()) Modifier.lightweightGlassSurface(CircleShape) else Modifier)
+        ) {
             Icon(
                 Icons.Filled.MoreVert,
                 contentDescription = "Section options",
@@ -993,8 +1104,10 @@ private fun FeedRow(
     onBrowse: (() -> Unit)?,
     onMore: (() -> Unit)? = null
 ) {
+    val glassOn = glassEnabled()
     Box {
         // Side-extrusion 3D shadow
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -1003,16 +1116,17 @@ private fun FeedRow(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(76.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = if (isPlaying) glassIndicatorTint() else null) else Modifier.background(
                     if (isPlaying) MaterialTheme.colorScheme.tertiary
                     else MaterialTheme.colorScheme.surface
-                )
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                ))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .then(
                     when {
                         onPlay != null -> Modifier.clickable(onClick = onPlay)
@@ -1029,7 +1143,7 @@ private fun FeedRow(
                     .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MintTeal)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(12.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (card.thumbnailUrl.isBlank()) {
@@ -1052,14 +1166,16 @@ private fun FeedRow(
                     fontWeight = FontWeight.Black,
                     fontSize = 14.sp,
                     maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary
+                    else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.basicMarquee()
                 )
                 Text(
                     text = card.subtitle,
                     fontSize = 12.sp,
                     maxLines = 1,
-                    color = TextGrey(),
+                    color = if (glassOn && isPlaying) glassOnColor().copy(alpha = 0.72f) else if (isPlaying) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f)
+                    else TextGrey(),
                     modifier = Modifier.basicMarquee()
                 )
             }
@@ -1068,11 +1184,15 @@ private fun FeedRow(
             // on every card duplicated the tap target and crowded the row.
             // Its own tap target, so opening the menu does not also start playback.
             if (onMore != null) {
-                IconButton(onClick = onMore) {
+                IconButton(
+                    onClick = onMore,
+                    modifier = Modifier.then(if (glassEnabled()) Modifier.lightweightGlassSurface(CircleShape) else Modifier)
+                ) {
                     Icon(
                         Icons.Filled.MoreVert,
                         contentDescription = "More options for ${card.title}",
-                        tint = MaterialTheme.colorScheme.onSurface
+                        tint = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary
+                        else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -1094,10 +1214,12 @@ private fun CardLetter(title: String) {
 /** VoxMusic filter chip � same look as the Search screen's. Shared with onboarding + settings. */
 @Composable
 internal fun HomeFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val glassOn = glassEnabled()
     val bgColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-    val textColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val textColor = if (glassOn && selected) glassOnColor() else if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
 
     Box(modifier = Modifier.clickable(onClick = onClick)) {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 3.dp, y = 3.dp)
@@ -1107,11 +1229,12 @@ internal fun HomeFilterChip(label: String, selected: Boolean, onClick: () -> Uni
         ) {
             Text(label, fontWeight = FontWeight.Black, fontSize = 13.sp, color = BorderBlack)
         }
+        }
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .background(bgColor)
-                .border(2.5.dp, BorderBlack, RoundedCornerShape(12.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = if (selected) glassIndicatorTint() else null) else Modifier.background(bgColor))
+                .border(if (glassOn) GlassEdgeWidth else 2.5.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Text(label, fontWeight = FontWeight.Black, fontSize = 13.sp, color = textColor)
@@ -1122,12 +1245,14 @@ internal fun HomeFilterChip(label: String, selected: Boolean, onClick: () -> Uni
 /** The old empty-state card, now the failure state: note + reason + a Retry button. */
 @Composable
 private fun ErrorCard(message: String, onRetry: () -> Unit) {
+    val glassOn = glassEnabled()
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box {
+                if (!glassOn) {
                 Box(
                     modifier = Modifier
                         .offset(x = 4.dp, y = 4.dp)
@@ -1142,17 +1267,18 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
                         modifier = Modifier.size(48.dp)
                     )
                 }
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.secondary)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(20.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(20.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.secondary))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(20.dp))
                         .padding(32.dp)
                     ) {
                     Icon(
                         Icons.Filled.MusicNote,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(48.dp)
                     )
                 }
@@ -1172,6 +1298,7 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(16.dp))
             Box(modifier = Modifier.clickable(onClick = onRetry)) {
+                if (!glassOn) {
                 Box(
                     modifier = Modifier
                         .offset(x = 3.dp, y = 3.dp)
@@ -1181,18 +1308,19 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
                 ) {
                     Text("Retry", fontWeight = FontWeight.Black, fontSize = 14.sp, color = BorderBlack)
                 }
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.primary))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                         .padding(horizontal = 24.dp, vertical = 10.dp)
                 ) {
                     Text(
                         "Retry",
                         fontWeight = FontWeight.Black,
                         fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onPrimary
                     )
                 }
             }
@@ -1207,6 +1335,7 @@ private fun QuickPicksHeroCarousel(
     vm: PlayerViewModel,
     onMore: (HomeCard) -> Unit
 ) {
+    val glassOn = glassEnabled()
     if (cards.isEmpty()) return
     val distinct = cards.distinctBy { it.videoId.ifBlank { it.title } }
     val pagerState = rememberPagerState(pageCount = { distinct.size })
@@ -1233,6 +1362,7 @@ private fun QuickPicksHeroCarousel(
                 .padding(4.dp)
         ) {
             // 3D shadow
+            if (!glassOn) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -1240,12 +1370,13 @@ private fun QuickPicksHeroCarousel(
                     .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.outline)
             )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(20.dp))
+                    .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(20.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(20.dp))
                     .combinedClickable(
                         onClick = {
                             if (!card.isSong) return@combinedClickable
@@ -1255,10 +1386,18 @@ private fun QuickPicksHeroCarousel(
                     )
             ) {
                 if (card.thumbnailUrl.isNotBlank()) {
+                    // Big hero card = full width: ask for the hi-res variant
+                    // (Echo's resize(1200)) instead of stretching the stored
+                    // ~544px thumbnail across ~1240px, which read as blur.
+                    // A failed hi-res request falls back to the stored URL.
+                    var heroUrl by remember(card.videoId, card.thumbnailUrl) {
+                        mutableStateOf(hiResArtUrl(card.thumbnailUrl) ?: card.thumbnailUrl)
+                    }
                     AsyncImage(
-                        model = card.thumbnailUrl,
+                        model = heroUrl,
                         contentDescription = card.title,
                         contentScale = ContentScale.Crop,
+                        onError = { heroUrl = card.thumbnailUrl },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -1306,7 +1445,7 @@ private fun QuickPicksHeroCarousel(
                             .size(32.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.onSurface)
-                            .border(2.dp, BorderBlack, CircleShape),
+                            .border(if (glassOn) GlassEdgeWidth else 2.dp, if (glassOn) GlassEdgeColor else BorderBlack, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -1336,7 +1475,9 @@ private fun HorizontalSongRow(
     onPlay: () -> Unit,
     onMore: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     Box(modifier = Modifier.width(260.dp)) {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1344,12 +1485,13 @@ private fun HorizontalSongRow(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(16.dp))
-                .background(if (isPlaying) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = if (isPlaying) glassIndicatorTint() else null) else Modifier.background(if (isPlaying) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onPlay)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1359,7 +1501,7 @@ private fun HorizontalSongRow(
                     .size(52.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MintTeal)
-                    .border(2.5.dp, BorderBlack, RoundedCornerShape(14.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 2.5.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (card.thumbnailUrl.isBlank()) {
@@ -1380,22 +1522,29 @@ private fun HorizontalSongRow(
                     fontWeight = FontWeight.Black,
                     fontSize = 14.sp,
                     maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary
+                    else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.basicMarquee()
                 )
                 Text(
                     card.subtitle,
                     fontSize = 12.sp,
                     maxLines = 1,
-                    color = TextGrey(),
+                    color = if (glassOn && isPlaying) glassOnColor().copy(alpha = 0.72f) else if (isPlaying) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f)
+                    else TextGrey(),
                     modifier = Modifier.basicMarquee()
                 )
             }
-            IconButton(onClick = onMore, modifier = Modifier.size(36.dp)) {
+            IconButton(
+                onClick = onMore,
+                modifier = Modifier.size(36.dp)
+                    .then(if (glassEnabled()) Modifier.lightweightGlassSurface(CircleShape) else Modifier)
+            ) {
                 Icon(
                     Icons.Filled.MoreVert,
                     contentDescription = "More options for ${card.title}",
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary
+                    else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1411,8 +1560,10 @@ private fun HorizontalFeedCard(
     onBrowse: (() -> Unit)?,
     onMore: (() -> Unit)?
 ) {
+    val glassOn = glassEnabled()
     // Outer padding so the 4dp offset shadow is not clipped by the LazyRow cell.
     Box(modifier = Modifier.width(150.dp).padding(bottom = 5.dp, end = 5.dp)) {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1420,12 +1571,13 @@ private fun HorizontalFeedCard(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(if (isPlaying) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = if (isPlaying) glassIndicatorTint() else null) else Modifier.background(if (isPlaying) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .then(
                     when {
                         onPlay != null -> Modifier.clickable(onClick = onPlay)
@@ -1441,7 +1593,7 @@ private fun HorizontalFeedCard(
                     .height(120.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MintTeal)
-                    .border(2.dp, BorderBlack, RoundedCornerShape(10.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 2.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (card.thumbnailUrl.isBlank()) {
@@ -1461,20 +1613,22 @@ private fun HorizontalFeedCard(
                 fontWeight = FontWeight.Black,
                 fontSize = 12.sp,
                 maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary
+                else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.basicMarquee()
             )
             Text(
                 card.subtitle,
                 fontSize = 10.sp,
                 maxLines = 1,
-                color = TextGrey(),
+                color = if (glassOn && isPlaying) glassOnColor().copy(alpha = 0.72f) else if (isPlaying) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f)
+                else TextGrey(),
                 modifier = Modifier.basicMarquee()
             )
             if (onMore != null) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     IconButton(onClick = onMore, modifier = Modifier.size(24.dp)) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(14.dp))
                     }
                 }
             }

@@ -29,15 +29,35 @@ import kotlinx.serialization.json.contentOrNull
  * matches the stored session; nothing refreshes mid-flight.
  */
 object YtSession {
-    fun httpClient(): HttpClient = HttpClient(OkHttp) {
-        install(HttpTimeout) {
-            requestTimeoutMillis = 30_000
-            connectTimeoutMillis = 10_000
+    // One client per process: reuses OkHttp's connection pool and DNS lookups
+    // across Home, Search, Playlists and the extractor instead of paying a
+    // new TLS handshake on every repository instance. The app restarts on
+    // login/logout, so session-carrying tubes never need a fresh client.
+    private val sharedClient: HttpClient by lazy {
+        HttpClient(OkHttp) {
+            install(HttpTimeout) {
+                requestTimeoutMillis = 30_000
+                connectTimeoutMillis = 15_000
+                socketTimeoutMillis = 20_000
+            }
+            install(ContentNegotiation) {
+                // Echo parity: innertube requests must not carry explicit
+                // nulls (YouTube answers some clients UNPLAYABLE for them).
+                json(Json {
+                    ignoreUnknownKeys = true
+                    explicitNulls = false
+                    encodeDefaults = true
+                })
+            }
         }
-        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     }
 
+    fun httpClient(): HttpClient = sharedClient
+
     fun tubeOn(client: HttpClient): InnerTube = InnerTube(client).apply {
+        // Echo's resolver pins US/EN: client-catalog filtering is locale-aware
+        // and the device locale (en_IN) rejected the pre-signed clients.
+        locale = com.metrolist.innertubex.models.YouTubeLocale(gl = "US", hl = "en")
         cookie = YtCookieStore.cookie.takeIf { it.isNotEmpty() }
         visitorData = YtCookieStore.visitorData
         dataSyncId = YtCookieStore.dataSyncId
@@ -46,6 +66,12 @@ object YtSession {
 
     /** Session tube on its own client. */
     fun tube(): InnerTube = tubeOn(httpClient())
+
+    /** Fresh visitorData from YouTube (innertubex fetch), or null on failure. */
+    suspend fun fetchFreshVisitorData(): String? = runCatching {
+        tubeWith(YtCookieStore.cookie, YtCookieStore.visitorData, YtCookieStore.dataSyncId)
+            .fetchFreshVisitorData()
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 
     private fun tubeWith(cookie: String, visitorData: String?, dataSyncId: String?): InnerTube =
         InnerTube(httpClient()).apply {

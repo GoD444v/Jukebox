@@ -14,9 +14,20 @@ data class HomeCard(
     val browseId: String = "",
     val params: String = "",
     /** MUSIC_PAGE_TYPE_* when known; consumed by search grouping. */
-    val pageType: String = ""
+    val pageType: String = "",
+    /** True for YouTube Music podcast episodes so resume progress is tracked. */
+    val isPodcastEpisode: Boolean = false,
+    /**
+     * True when the card is a YouTube *video* (musicVideoType set and not
+     * ATV), not a song — the parser drops this flag when it copies a
+     * SearchResult into a HomeCard unless it is passed through, which is
+     * how videos used to slip into the song-only hero carousel.
+     */
+    val isVideoSong: Boolean = false
 ) {
     val isSong: Boolean get() = videoId.isNotBlank()
+    /** Playable song (not a video, not a podcast episode) — hero/picks only. */
+    val isPlayableSong: Boolean get() = isSong && !isVideoSong && !isPodcastEpisode
 }
 
 /** A titled row of cards, e.g. "Trending" or "New albums and singles". */

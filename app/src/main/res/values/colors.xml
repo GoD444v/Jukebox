@@ -7,4 +7,7 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="icon4_bg">#FF4A2A8F</color>
+    <color name="icon5_bg">#FF101014</color>
+    <color name="icon6_bg">#FFD81B60</color>
 </resources>

@@ -20,12 +20,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistRemove
@@ -37,14 +41,23 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RingVolume
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +68,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import jukebox.music.data.BlockedSongs
+import jukebox.music.data.Odesli
+import jukebox.music.data.PlaybackDiagnostics
+import jukebox.music.data.db.JukeboxDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import jukebox.music.data.export.AudioExport
 import jukebox.music.data.models.SearchResult
 import jukebox.music.ui.theme.BorderBlack
@@ -121,9 +139,26 @@ fun SongMenuSheet(
     // Player-only equalizer entry. Exists only when the equalizer is enabled in
     // Home preferences, so the row follows the same switch the old header
     // button did — and the file's null-means-not-offered rule.
-    onOpenEqualizer: (() -> Unit)? = null
+    onOpenEqualizer: (() -> Unit)? = null,
+    // Player-only Ambient mode entry (moved out of the player top row).
+    onOpenAmbient: (() -> Unit)? = null,
+    // Player-only per-song lyrics offset (Echo's clock menu action).
+    onAdjustLyricsOffset: (() -> Unit)? = null,
+    // Player-only lyrics provider switch (Laya's row): opens the picker.
+    onLyricsProvider: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    // Laya's "Remove from history": the row only exists when this song
+    // actually has play-history rows, so the count is resolved up front.
+    var historyCount by remember(song.videoId) { mutableStateOf(0) }
+    LaunchedEffect(song.videoId) {
+        historyCount = if (song.videoId.isBlank()) 0 else runCatching {
+            JukeboxDatabase.getDatabase(context.applicationContext)
+                .playHistoryDao().countFor(song.videoId)
+        }.getOrDefault(0)
+    }
     ChunkyWindow(
         title = song.title.ifBlank { "Song options" },
         onDismissRequest = onDismiss
@@ -134,8 +169,8 @@ fun SongMenuSheet(
                 .heightIn(max = 420.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            SheetHeader(song)
-
+            // No inner header: the window title already names the song, and
+            // a second title/artist block (with thumbnail) duplicated it.
             // Transport and sharing.
             if (onToggleShuffle != null) {
                 MenuItem(if (shuffleOn) "Shuffle on" else "Shuffle off", Icons.Filled.Shuffle, onToggleShuffle)
@@ -163,9 +198,26 @@ fun SongMenuSheet(
             if (onOpenEqualizer != null) {
                 MenuItem("Equalizer", Icons.Filled.Equalizer, onOpenEqualizer)
             }
+            if (onOpenAmbient != null) {
+                MenuItem("Ambient mode", Icons.Filled.Fullscreen, onOpenAmbient)
+            }
+            if (onAdjustLyricsOffset != null) {
+                MenuItem("Adjust lyrics offset", Icons.Filled.Schedule, onAdjustLyricsOffset)
+            }
+            if (onLyricsProvider != null) {
+                MenuItem("Lyrics provider", Icons.Filled.Lyrics, onLyricsProvider)
+            }
             MenuItem("Start radio", Icons.Filled.Radio, onStartRadio)
             MenuItem("Add to playlist", Icons.Filled.PlaylistAdd, onAddToPlaylist)
             MenuItem("Share", Icons.Filled.Share, onShare)
+            if (song.videoId.length == 11) {
+                MenuItem("Share everywhere", Icons.Filled.Share, {
+                    onDismiss()
+                    // Own scope inside Odesli: this sheet's scope dies with
+                    // the dismiss below, which is what made the row a no-op.
+                    Odesli.shareAsync(context, song)
+                })
+            }
             MenuItem("Listen Together", Icons.Filled.Person, onListenTogether)
 
             HorizontalDivider(
@@ -194,6 +246,23 @@ fun SongMenuSheet(
                     onRemoveFromPlaylist,
                     destructive = true
                 )
+            }
+            // Laya's history row: only when the song has plays recorded.
+            // Delete runs to completion before the dismiss, so the menu's
+            // own scope cannot cancel it mid-write.
+            if (historyCount > 0) {
+                MenuItem("Remove from history", Icons.Filled.History, onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            JukeboxDatabase.getDatabase(context.applicationContext)
+                                .playHistoryDao().deleteForVideo(song.videoId)
+                        }
+                        launch(Dispatchers.Main) {
+                            historyCount = 0
+                            onDismiss()
+                        }
+                    }
+                }, destructive = true)
             }
 
             HorizontalDivider(
@@ -233,7 +302,35 @@ fun SongMenuSheet(
             if (allowNavigation && song.artist.isNotBlank()) MenuItem("View artist", Icons.Filled.Person, onViewArtist)
             if (allowNavigation && song.title.isNotBlank()) MenuItem("View album", Icons.Filled.Album, onViewAlbum)
             MenuItem("Song info", Icons.Filled.Info, onShowInfo)
+            // Ringtone + Song DNA need a playable YouTube song: a stream to
+            // trim and a videoId for the watch page. Local files keep their
+            // own hold-menu ringtone (LocalSongsScreen); browse/playlist
+            // cards have no videoId to work with. The windows themselves are
+            // hosted once at the app root (SongToolsState), so setting the
+            // target here is the whole wiring.
+            if (song.videoId.isNotBlank() && !song.videoId.startsWith("local:")) {
+                MenuItem("Set as Ringtone", Icons.Filled.RingVolume, onClick = {
+                    SongToolsState.ringtoneTarget = song
+                    onDismiss()
+                })
+                MenuItem("Song DNA", Icons.Filled.Science, onClick = {
+                    SongToolsState.dnaTarget = song
+                    onDismiss()
+                })
+            }
             if (song.videoId.isNotBlank()) MenuItem("Refetch", Icons.Filled.Refresh, onRefetch)
+            // Laya's "Copy log": the persistent playback diagnostics, so a
+            // bug report can carry the evidence without a live logcat capture.
+            MenuItem("Copy log", Icons.Filled.BugReport, onClick = {
+                val log = PlaybackDiagnostics.tail(500)
+                if (log.isBlank()) {
+                    android.widget.Toast.makeText(context, "No playback log yet", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(log))
+                    android.widget.Toast.makeText(context, "Playback log copied", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                onDismiss()
+            })
             // Block flips to Unblock in place, the way the download row flips — the
             // song is filtered out of the lists this menu lives on the moment it is
             // blocked, so a flip (not a disappearing row) is what keeps the undo
@@ -257,42 +354,6 @@ fun SongMenuSheet(
     }
 }
 
-@Composable
-private fun SheetHeader(song: SearchResult) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AsyncImage(
-            model = song.thumbnailUrl.takeIf { it.isNotBlank() },
-            contentDescription = null,
-            modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MintTeal)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                song.title,
-                fontWeight = FontWeight.Black,
-                fontSize = 15.sp,
-                maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                song.artist,
-                fontSize = 13.sp,
-                maxLines = 1,
-                // Same value TextGrey() now returns, written out so this line needs no
-                // import for a secondary label.
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-            )
-        }
-    }
-}
 
 @Composable
 private fun MenuItem(
@@ -306,6 +367,12 @@ private fun MenuItem(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
+    // Dark-glass menu (inside ChunkyWindow): white icon in a translucent
+    // rounded square with a thin light rim, like Echo's overflow menu.
+    val darkMenu = LocalDarkGlassMenu.current
+    val glassOn = glassEnabled()
+    val iconBox = if (darkMenu || glassOn) 40.dp else 32.dp
+    val iconShape = RoundedCornerShape(if (darkMenu || glassOn) 12.dp else 10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -316,17 +383,27 @@ private fun MenuItem(
     ) {
         Box(
             modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .border(2.dp, BorderBlack, RoundedCornerShape(10.dp))
+                .size(iconBox)
+                .clip(iconShape)
+                .then(
+                    if (glassOn) Modifier.lightweightGlassSurface(iconShape)
+                    else Modifier.background(if (darkMenu) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                )
+                .border(
+                    if (glassOn) GlassEdgeWidth
+                    else if (darkMenu) 1.dp else 2.dp,
+                    if (glassOn) GlassEdgeColor
+                    else if (darkMenu) Color.White.copy(alpha = 0.45f) else BorderBlack,
+                    iconShape
+                )
         ) {
             Icon(
                 icon,
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier
-                    .size(32.dp)
-                    .padding(4.dp)
+                    .size(iconBox)
+                    .padding(if (darkMenu) 9.dp else 4.dp)
             )
         }
         Spacer(modifier = Modifier.width(14.dp))

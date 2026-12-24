@@ -24,6 +24,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,8 +39,17 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
+import jukebox.music.player.VisualizerTap
+import jukebox.music.data.KatePlayerPrefs
+import kotlin.math.roundToInt
+import kotlin.math.floor
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +78,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,6 +87,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -151,12 +164,51 @@ fun PlayerBackdrop(
             )
         )
         PlayerBackgroundStyle.APPLE_MUSIC -> AppleMusicBackdrop(artUrl, modifier)
-        PlayerBackgroundStyle.LIQUID_GLASS -> LiquidGlassBackdrop(artUrl, compact, modifier)
     }
 }
 
 /** The app content layer glass surfaces sample from; set by MainActivity. */
 val LocalLiquidBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+/**
+ * Full-screen backdrop for dialogs opened over that screen (player menus
+ * blur the whole player, not just its artwork). Falls back to
+ * [LocalLiquidBackdrop] when unset.
+ */
+val LocalDialogBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+/** True inside dark-glass menus (ChunkyWindow), so shared bits drop their black borders/shadows. */
+val LocalDarkGlassMenu = staticCompositionLocalOf { false }
+
+/**
+ * Dark scheme for menu/dialog content (Echo image-1 style): white text on
+ * dark plum surfaces, whatever the app theme. Accents (primary/secondary/
+ * tertiary) pass through so coloured controls keep their palette colours.
+ */
+@Composable
+fun darkMenuColorScheme(): androidx.compose.material3.ColorScheme =
+    MaterialTheme.colorScheme.copy(
+        background = Color(0xFF171118),
+        surface = Color(0xFF211826),
+        onBackground = Color.White,
+        onSurface = Color.White,
+        onSurfaceVariant = Color.White.copy(alpha = 0.72f),
+        surfaceVariant = Color(0xFF2B2133),
+        surfaceContainerLowest = Color(0xFF171118),
+        surfaceContainerLow = Color(0xFF211826),
+        surfaceContainer = Color(0xFF2B2133),
+        surfaceContainerHigh = Color(0xFF362A42),
+        surfaceContainerHighest = Color(0xFF423350),
+        surfaceBright = Color(0xFF211826),
+        surfaceDim = Color(0xFF171118),
+        outline = Color.White.copy(alpha = 0.28f),
+        outlineVariant = Color.White.copy(alpha = 0.18f),
+        error = Color(0xFFFF8A80)
+    )
+
+/** Bottom inset occupied by the floating bars (mini player + nav), so scroll
+ *  content can pad past them (Echo's player-aware window insets). */
+val LocalBarsBottomPadding = staticCompositionLocalOf { 0.dp }
 
 /**
  * True liquid glass over the captured app backdrop: saturation lift plus
@@ -168,27 +220,54 @@ val LocalLiquidBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 @Composable
 fun Modifier.liquidGlassSurface(
     shape: Shape,
+    surfaceTint: Color? = null,
+    // Legacy slider-era parameters, kept so older call sites keep compiling;
+    // Laya's glass is fixed (one switch), so none of these are consulted.
     blurDp: Float = 8f,
     edgeEffects: Boolean = true,
-    tintAlpha: Float = 0.4f
+    tintAlpha: Float = 0.4f,
+    backdropOverride: LayerBackdrop? = null,
+    darkTint: Boolean = false,
+    saturation: Float = 1.5f
 ): Modifier {
-    val backdrop = LocalLiquidBackdrop.current
+    val backdrop = backdropOverride ?: LocalLiquidBackdrop.current
     if (backdrop == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
-    val tint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+    // Laya's "reduce dynamic blur": the surface fills solid instead of
+    // sampling — one answer here so every glass surface obeys it.
+    if (jukebox.music.data.AppSettings.reduceDynamicBlur.value) {
+        val solidTint = surfaceTint ?: if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+            Color(0xFFFAFAFA)
+        } else {
+            Color(0xFF121212)
+        }
+        return this.clip(shape).background(solidTint, shape)
+            .border(GlassEdgeWidth, GlassEdgeColor, shape)
+    }
+    // Laya's LiquidGlass (impin2rex/Laya, GPL-3.0), constants fixed:
+    // saturation 1 + 0.5*vibrancy(1.0) = 1.5, blur 8dp, lens height/amount
+    // 0.5 * 48dp = 24dp with depth + chromatic aberration, surface opacity
+    // 0.4 over a theme-adaptive tint (FAFAFA light / 121212 dark), kyant
+    // default highlight + shadow. Deviation: Laya records/processes its
+    // backdrop at 1/3 resolution (backdropScale, vendored kyant not in the
+    // published 2.0.x), which softens the sampling; recording full-res at
+    // the same nominal 8dp/24dp read visibly more smeared than Laya's bars,
+    // so the radii are scaled down here to land on Laya's perceived clarity.
+    val themeTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
         Color(0xFFFAFAFA)
     } else {
         Color(0xFF121212)
     }
+    val tint = surfaceTint ?: themeTint.copy(alpha = 0.4f)
     val density = LocalDensity.current
-    val blurPx = with(density) { blurDp.dp.toPx() }
-    val lensPx = with(density) { 24.dp.toPx() }
+    val blurPx = with(density) { 5.dp.toPx() }
+    val lensPx = with(density) { 12.dp.toPx() }
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
             colorControls(saturation = 1.5f)
             backdropBlur(blurPx)
-            if (edgeEffects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 lens(
                     refractionHeight = lensPx,
                     refractionAmount = lensPx,
@@ -197,9 +276,121 @@ fun Modifier.liquidGlassSurface(
                 )
             }
         },
-        highlight = if (edgeEffects) ({ Highlight.Default }) else null,
-        shadow = if (edgeEffects) ({ Shadow.Default }) else null,
-        onDrawSurface = { drawRect(tint.copy(alpha = tintAlpha), size = size) }
+        highlight = ({ Highlight.Default }),
+        shadow = ({ Shadow.Default }),
+        onDrawSurface = {
+            drawRect(tint, size = size)
+        }
+    )
+}
+
+/** Laya's glass hairline: retained on floating bars even with glass drawn. */
+val GlassEdgeWidth = 0.5.dp
+val GlassEdgeColor = Color.White.copy(alpha = 0.10f)
+
+/**
+ * The one app-wide glass gate: master switch on + RenderEffect-capable +
+ * a backdrop was captured. When this is true, chunky Vox styling (3dp ink
+ * borders, offset extrusion shadows, flat bright fills) is OFF everywhere
+ * and surfaces become liquid glass instead.
+ */
+@Composable
+fun glassEnabled(): Boolean = PlayerAppearancePrefs.liquidEverywhere &&
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+    LocalLiquidBackdrop.current != null
+
+/**
+ * Glass selection/indicator tint (Laya's glassIndicatorColor, brightened for
+ * dark theme so the selected pill reads as clear glass, not a black hole):
+ * white at half strength in light theme, white at 15% in dark.
+ */
+@Composable
+fun glassIndicatorTint(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color.White.copy(alpha = 0.5f)
+    else Color.White.copy(alpha = 0.15f)
+
+/**
+ * Strong menu tint (0.8) so artwork behind a glass menu reads as frosted
+ * blur, not a second sharp thumbnail — matching how the calm
+ * Listening-activity dialog frosts over a dark page.
+ */
+@Composable
+fun glassMenuTint(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFFFAFAFA).copy(alpha = 0.8f)
+    else Color(0xFF121212).copy(alpha = 0.8f)
+
+/** Content colour on a glass indicator surface (Laya's glassContentColor). */
+@Composable
+fun glassOnColor(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color.Black else Color.White
+
+/**
+ * Hairline edge for a floating bar that is NOT glass (Laya's barEdgeColor):
+ * faint dark line on a light theme (so a white bar reads on a white page),
+ * faint white on dark.
+ */
+@Composable
+fun barEdgeColor(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color.Black.copy(alpha = 0.08f)
+    else GlassEdgeColor
+
+/**
+ * Laya's nav-bar glass tint: in a dark theme the default dark glass over a
+ * near-black page is a hole with no edge, so a faint white frosts the bar
+ * grey instead (Laya also gates this on its colour-background setting;
+ * Jukebox has no equivalent pref, so dark theme alone decides).
+ */
+@Composable
+fun glassBarTint(): Color? =
+    if (MaterialTheme.colorScheme.surface.luminance() <= 0.5f) Color.White.copy(alpha = 0.22f) else null
+
+/**
+ * Laya's `lightweightLiquidGlass`: same translucent tint, directional rim
+ * and hairline as [liquidGlassSurface], but NO backdrop capture — for
+ * surfaces that live INSIDE the recorded backdrop layer (all page content),
+ * where sampling would create a RenderNode cycle and crash HWUI with a
+ * stack overflow. Real sampling glass is only for floating bars composed
+ * outside the recorded layer (nav bar, mini player, player sheet, dialogs).
+ */
+@Composable
+fun Modifier.lightweightGlassSurface(
+    shape: Shape,
+    surfaceTint: Color? = null,
+): Modifier {
+    val themeTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+        Color(0xFFFAFAFA)
+    } else {
+        Color(0xFF121212)
+    }
+    val tint = surfaceTint ?: themeTint.copy(alpha = 0.4f)
+    return clip(shape)
+        .background(tint, shape)
+        .liquidGlassRim(shape)
+        .border(GlassEdgeWidth, GlassEdgeColor, shape)
+}
+
+/**
+ * Just the rim of liquid glass (Laya's `liquidGlassRim`): the directional
+ * highlight for a control that keeps its own fill — the player circles. No
+ * backdrop capture, so it costs a stroke. Laya draws kyant's
+ * Highlight.Default via HighlightElement; the published kyant build marks
+ * that internal (Laya's vendored fork exposes it), so we stroke the same
+ * top-lit gradient ourselves.
+ */
+@Composable
+fun Modifier.liquidGlassRim(shape: Shape): Modifier = drawWithContent {
+    drawContent()
+    val outline = shape.createOutline(size, layoutDirection, this)
+    drawOutline(
+        outline = outline,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.55f),
+                Color.White.copy(alpha = 0.10f),
+                Color.White.copy(alpha = 0.22f),
+            )
+        ),
+        style = Stroke(width = 0.75.dp.toPx()),
     )
 }
 
@@ -280,6 +471,44 @@ private fun rememberArtworkColors(artUrl: String?): ArtworkColors {
         )
     }
     return colors
+}
+
+/**
+ * The cover's own dominant colour, or null until the artwork has loaded and
+ * been sampled. Used to tint the classic player's title plate to match the
+ * sleeve instead of the fixed palette yellow.
+ */
+@Composable
+internal fun rememberArtworkAccentOrNull(artUrl: String?): Color? {
+    val context = LocalPlatformContext.current
+    var accent by remember(artUrl) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(artUrl) {
+        accent = null
+        if (artUrl.isNullOrBlank()) return@LaunchedEffect
+        val image = runCatching {
+            val result = SingletonImageLoader.get(context).execute(
+                ImageRequest.Builder(context).data(artUrl).size(160).build()
+            )
+            (result as? SuccessResult)?.image as? BitmapImage
+        }.getOrNull() ?: return@LaunchedEffect
+        val bitmap = if (image.bitmap.config == Bitmap.Config.HARDWARE) {
+            runCatching { image.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+        } else {
+            image.bitmap
+        } ?: return@LaunchedEffect
+        val palette = withContext(Dispatchers.Default) {
+            suspendCancellableCoroutine<Palette?> { cont ->
+                Palette.from(bitmap).clearFilters().generate { p ->
+                    if (cont.isActive) cont.resume(p)
+                }
+            }
+        } ?: return@LaunchedEffect
+        val rgb = palette.vibrantSwatch?.rgb
+            ?: palette.lightVibrantSwatch?.rgb
+            ?: palette.dominantSwatch?.rgb
+        accent = rgb?.let { Color(it) }
+    }
+    return accent
 }
 
 private fun accentFrom(
@@ -392,14 +621,18 @@ private fun AppleMusicBackdrop(artUrl: String?, modifier: Modifier = Modifier) {
     // Echo's Apple Music layer: a full-screen blurred copy of the cover, with a
     // sharp copy occupying the top 68% that dissolves into it. The foreground
     // still has Jukebox's framed cover and yellow plate; this is only the paint.
-    // maxresdefault is the crispest Echo layer, but YouTube only generates it
-    // for some videos. Keep the mqdefault URL as a real fallback instead of
-    // letting a 404 leave the top 68% empty and turn Apple Music into Blur.
-    var sharpModel by remember(artUrl) { mutableStateOf(sharpArtUrl(artUrl) ?: artUrl) }
+    // The sharp copy asks for the hi-res variant first (Echo's resize(1200):
+    // ytimg -> maxresdefault, lh3 -> =w1200-h1200) and on error walks the
+    // ytimg ladder maxres -> hq720 -> hqdefault instead of dropping straight
+    // to 480px — that jump is what turned the big artwork to mush on every
+    // video with no maxres. The blurred halo underneath is blurred 150dp
+    // anyway, so it keeps the always-generated hqdefault sibling.
+    var sharpModel by remember(artUrl) { mutableStateOf(hiResArtUrl(artUrl) ?: artUrl) }
+    val blurModel = remember(artUrl) { hqArtUrl(artUrl) ?: artUrl }
     Box(modifier.background(background)) {
         if (!artUrl.isNullOrBlank()) {
             SubcomposeAsyncImage(
-                model = artUrl,
+                model = blurModel,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -426,7 +659,14 @@ private fun AppleMusicBackdrop(artUrl: String?, modifier: Modifier = Modifier) {
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onError = {
-                    if (sharpModel != artUrl) sharpModel = artUrl
+                    // Walk one rung at a time (maxres -> hq720 -> hqdefault);
+                    // a failed non-ytimg hi-res request (e.g. lh3 =w1200)
+                    // steps down to the smaller CDN size, then to the URL
+                    // as passed, instead of dead-ending on the failed model.
+                    val next = ytimgFallbackUrl(sharpModel)
+                        ?: hiResArtUrl(sharpModel, 500)?.takeIf { it != sharpModel }
+                        ?: artUrl?.takeIf { it != sharpModel }
+                    if (next != null) sharpModel = next
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -477,172 +717,63 @@ private fun AppleMusicBackdrop(artUrl: String?, modifier: Modifier = Modifier) {
     }
 }
 
-/** Best-resolution sibling of a YouTube thumbnail, for the sharp Echo layer. */
-private fun sharpArtUrl(url: String?): String? = when {
-    url.isNullOrBlank() -> null
-    "/mqdefault." in url -> url.replace("/mqdefault.", "/maxresdefault.")
-    "/hqdefault." in url -> url.replace("/hqdefault.", "/maxresdefault.")
-    "/sddefault." in url -> url.replace("/sddefault.", "/maxresdefault.")
-    else -> url
-}
-
 /**
- * Echo's mesh recipe: the cover at 1.7x, saturation 1.8, in three blurred
- * counter-rotating copies over black. Painted behind the Liquid Glass
- * full player (Echo runs the same branch for its Live Mesh style).
+ * Echo's `resize()` for big surfaces: ask the thumbnail CDN for its large
+ * variant instead of stretching the stored ~544px (or 480px) URL to a
+ * full-width hero. ytimg requests become `maxresdefault` (the fallback
+ * ladder below handles the videos that have none), googleusercontent
+ * `=w…` suffixes become `=w1200-h1200`, yt3.ggpht `=s…` becomes `s1200`.
+ * Unknown hosts pass through untouched. Internal so the player and the
+ * Home hero can share it — and so tests can pin it.
  */
-@Composable
-private fun MeshArtBackdrop(artUrl: String?, modifier: Modifier) {
-    val colors = rememberArtworkColors(artUrl)
-    val motion = rememberMotionEnabled()
-    val transition = rememberInfiniteTransition(label = "meshArt")
-    val anchorRaw by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = -360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(80000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "anchorRotation"
-    )
-    val fastRaw by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(40000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "fastRotation"
-    )
-    val slowRaw by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(60000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "slowRotation"
-    )
-    val anchorRotation = if (motion) anchorRaw else 0f
-    val fastRotation = if (motion) fastRaw else 0f
-    val slowRotation = if (motion) slowRaw else 0f
-
-    Box(modifier.background(Color.Black)) {
-        AnimatedContent(
-            targetState = artUrl,
-            transitionSpec = { fadeIn(tween(1500)) togetherWith fadeOut(tween(1500)) },
-            label = "meshArt"
-        ) { url ->
-            if (!url.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = 1.7f
-                            scaleY = 1.7f
-                        }
-                ) {
-                    val matrix = remember {
-                        ColorMatrix().apply { setToSaturation(1.8f) }
-                    }
-                    val filter = remember(matrix) { ColorFilter.colorMatrix(matrix) }
-                    SubcomposeAsyncImage(
-                        model = url,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        colorFilter = filter,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .blur(100.dp)
-                            .graphicsLayer { rotationZ = anchorRotation },
-                        loading = {},
-                        error = {}
-                    )
-                    SubcomposeAsyncImage(
-                        model = url,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        colorFilter = filter,
-                        alignment = Alignment.TopStart,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .blur(120.dp)
-                            .graphicsLayer {
-                                rotationZ = fastRotation
-                                alpha = 0.6f
-                            },
-                        loading = {},
-                        error = {}
-                    )
-                    SubcomposeAsyncImage(
-                        model = url,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        colorFilter = filter,
-                        alignment = Alignment.BottomEnd,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .blur(120.dp)
-                            .graphicsLayer {
-                                rotationZ = slowRotation
-                                alpha = 0.5f
-                            },
-                        loading = {},
-                        error = {}
-                    )
-                }
-            } else {
-                Canvas(Modifier.fillMaxSize()) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            listOf(colors.a, colors.b, colors.deep)
-                        )
-                    )
-                }
-            }
-        }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.20f)))
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f))
-                    )
-                )
+internal fun hiResArtUrl(url: String?, size: Int = 1200): String? {
+    if (url.isNullOrBlank()) return null
+    if (url.contains("i.ytimg.com")) {
+        val targetQuality = if (size >= 1200) "maxresdefault.jpg" else "hqdefault.jpg"
+        return url.replace(
+            Regex("(default|mqdefault|hqdefault|sddefault|maxresdefault|hq720)\\.jpg"),
+            targetQuality
         )
     }
+    if (url.contains("googleusercontent.com") && url.contains("=w")) {
+        val baseUrl = url.split("=w")[0]
+        val px = if (size >= 1000) 1200 else 500
+        return "$baseUrl=w$px-h$px"
+    }
+    if (url.contains("yt3.ggpht.com")) {
+        val baseUrl = url.substringBefore('=')
+        return "$baseUrl=s$size"
+    }
+    "https://lh\\d\\.googleusercontent\\.com/.*".toRegex().matchEntire(url)?.let {
+        val px = if (size >= 1000) 1200 else 500
+        return "${url.split("=")[0]}=w$px-h$px"
+    }
+    return url
 }
 
 /**
- * Liquid Glass backdrop, Echo-style. Full player: the mesh recipe —
- * the cover at 1.7x, saturation pushed to 1.8, in three counter-rotating
- * blurred copies over black (colour, not drawn panes: the glass itself
- * lives on the mini-player bar and the poster controls, sampling real
- * backdrop). Compact (mini player paint under the glass surface): a
- * vertical palette wash under a black 0.20 veil.
+ * Echo's thumbnail ladder: the NEXT variant to try when one is missing —
+ * maxres/sd → hq720 (same 16:9 frame, still sharp) → hqdefault (480px,
+ * always generated, visibly soft). Stepping through hq720 instead of
+ * jumping straight to hqdefault is what keeps covers crisp on the many
+ * videos that have no maxres. Null for non-ytimg URLs / end of ladder.
  */
-@Composable
-private fun LiquidGlassBackdrop(artUrl: String?, compact: Boolean, modifier: Modifier) {
-    val background = MaterialTheme.colorScheme.background
-    val colors = rememberArtworkColors(artUrl)
-    val motion = rememberMotionEnabled()
-
-    if (compact) {
-        Box(modifier.background(background)) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        listOf(colors.a, colors.b, colors.deep)
-                    )
-                )
-            }
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.20f)))
-        }
-        return
+internal fun ytimgFallbackUrl(url: String?): String? {
+    if (url.isNullOrBlank() || !url.contains("ytimg.com")) return null
+    val path = url.substringBefore('?')
+    val next = when {
+        path.endsWith("/maxresdefault.jpg") || path.endsWith("/sddefault.jpg") -> "hq720.jpg"
+        path.endsWith("/hq720.jpg") -> "hqdefault.jpg"
+        else -> return null
     }
+    return path.substringBeforeLast('/') + "/" + next
+}
 
-    MeshArtBackdrop(artUrl, modifier)
+/** The always-generated hqdefault sibling, for layers that are blurred anyway. */
+private fun hqArtUrl(url: String?): String? {
+    if (url.isNullOrBlank() || !url.contains("ytimg.com")) return url
+    val path = url.substringBefore('?')
+    return path.substringBeforeLast('/') + "/hqdefault.jpg"
 }
 
 /**
@@ -660,12 +791,23 @@ fun JukeboxSeekSlider(
     isPlaying: Boolean = false,
     accent: Color = MaterialTheme.colorScheme.primary,
     enabled: Boolean = true,
-    // Nothing player style: solid elapsed line, dotted remainder, filled
-    // accent thumb — Echo's NothingDottedSeekbar paint on this same drag logic.
     dotted: Boolean = false,
-    onValueChangeFinished: () -> Unit = {}
+    onValueChangeFinished: () -> Unit = {},
+    // Kate port: lyric-line markers as 0..1 fractions of the track.
+    markers: List<Float> = emptyList()
 ) {
-    if (style == PlayerSliderStyle.DEFAULT && !dotted) {
+    KatePlayerPrefs.version
+    val thumbKind = KatePlayerPrefs.seekThumb
+    val thicknessScale = when (KatePlayerPrefs.seekThickness) {
+        KatePlayerPrefs.SIZE_SMALL -> 0.6f
+        KatePlayerPrefs.SIZE_LARGE -> 1.8f
+        else -> 1f
+    }
+    val kateExtrasActive = thumbKind != KatePlayerPrefs.THUMB_CIRCLE ||
+        KatePlayerPrefs.seekThickness != KatePlayerPrefs.SIZE_MEDIUM ||
+        KatePlayerPrefs.seekColor != KatePlayerPrefs.SEEK_COLOR_ACCENT ||
+        KatePlayerPrefs.seekLyricMarkers
+    if (style == PlayerSliderStyle.DEFAULT && !dotted && !kateExtrasActive) {
         Slider(
             value = value,
             onValueChange = onValueChange,
@@ -686,154 +828,348 @@ fun JukeboxSeekSlider(
 
     val wavy = style == PlayerSliderStyle.WAVY || style == PlayerSliderStyle.SQUIGGLY
     val squiggly = style == PlayerSliderStyle.SQUIGGLY
-    val maxAmplitude = if (squiggly) 2.4f else 3.2f
+    // Kate squiggle sizes apply only once touched (non-medium); medium keeps
+    // Jukebox's legacy wave so existing setups are pixel-identical.
+    val squiggleAmpDp = if (squiggly && KatePlayerPrefs.squiggleHeight != KatePlayerPrefs.SIZE_MEDIUM) {
+        when (KatePlayerPrefs.squiggleHeight) {
+            KatePlayerPrefs.SIZE_SMALL -> 2.5f
+            KatePlayerPrefs.SIZE_LARGE -> 6.5f
+            else -> 4f
+        }
+    } else if (squiggly) 2.4f else 3.2f
+    val wavelengthDp = if (squiggly && KatePlayerPrefs.squiggleLength != KatePlayerPrefs.SIZE_MEDIUM) {
+        when (KatePlayerPrefs.squiggleLength) {
+            KatePlayerPrefs.SIZE_SMALL -> 16f
+            KatePlayerPrefs.SIZE_LARGE -> 44f
+            else -> 26f
+        }
+    } else if (squiggly) 17f else 34f
+    val phaseMs = if (squiggly && KatePlayerPrefs.squiggleSpeed != KatePlayerPrefs.SIZE_MEDIUM) {
+        val cps = when (KatePlayerPrefs.squiggleSpeed) {
+            KatePlayerPrefs.SIZE_SMALL -> 0.45f
+            KatePlayerPrefs.SIZE_LARGE -> 1.4f
+            else -> 0.8f
+        }
+        (1000f / cps).toInt()
+    } else if (squiggly) 1350 else 1900
+
     val amplitude by animateFloatAsState(
-        targetValue = if (isPlaying && wavy && motion) maxAmplitude else 0f,
+        targetValue = if (isPlaying && wavy && motion) squiggleAmpDp else 0f,
         animationSpec = tween(260, easing = LinearEasing),
         label = "seekWaveAmplitude"
     )
-    val phase = if (wavy && isPlaying && motion) {
-        val transition = rememberInfiniteTransition(label = "seekWave")
-        // Hold the State, not the Float: reading .value inside Canvas draw keeps
-        // the 60fps wave out of composition and invalidates only the draw pass.
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                tween(if (squiggly) 1350 else 1900, easing = LinearEasing)
-            ),
-            label = "seekWavePhase"
-        )
-    } else null
+    // Persistent phase (Kate pattern): advances only while playing, so
+    // pausing freezes the wave in place instead of snapping to sin(0).
+    var wavePhase by remember { mutableStateOf(0f) }
+    LaunchedEffect(isPlaying, wavy, motion, phaseMs) {
+        if (isPlaying && wavy && motion) {
+            var last = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                val dtMs = (now - last) / 1_000_000f
+                last = now
+                wavePhase = (wavePhase + dtMs / phaseMs * (2f * PI).toFloat()) % (2f * PI).toFloat()
+            }
+        }
+    }
+    val phase = wavePhase
 
-    val stroke = if (style == PlayerSliderStyle.SLIM) 2.5.dp else 4.dp
+    val baseStroke = if (style == PlayerSliderStyle.SLIM) 2.5.dp else 4.dp
+    val stroke = baseStroke * thicknessScale
     val thumbRadius = if (style == PlayerSliderStyle.SLIM) 5.5.dp else 7.dp
-    val trackHeight = if (style == PlayerSliderStyle.SLIM) 38.dp else 44.dp
+    val trackHeight = when (style) {
+        PlayerSliderStyle.WAVEFORM -> 44.dp
+        PlayerSliderStyle.PILL, PlayerSliderStyle.SQUIGGLY -> 36.dp
+        PlayerSliderStyle.SLIM -> 38.dp
+        else -> 44.dp
+    }
     val inactive = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
     val dottedInk = MaterialTheme.colorScheme.onSurface
     val dottedRest = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     val thumbFill = MaterialTheme.colorScheme.surface
+    val markerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+    val fillColor = when (KatePlayerPrefs.seekColor) {
+        KatePlayerPrefs.SEEK_COLOR_CUSTOM -> Color(KatePlayerPrefs.seekCustomColor)
+        else -> accent
+    }
+    val fillBrush = if (KatePlayerPrefs.seekColor == KatePlayerPrefs.SEEK_COLOR_GRADIENT) {
+        Brush.horizontalGradient(listOf(accent, shiftedHue(accent)))
+    } else null
 
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(trackHeight)
-            .semantics {
-                contentDescription = "Seek"
-                progressBarRangeInfo = ProgressBarRangeInfo(shown, valueRange, 0)
-                if (enabled) {
-                    setProgress { target ->
-                        onValueChange(target.coerceIn(valueRange.start, valueRange.endInclusive))
-                        onValueChangeFinished()
-                        true
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val widthDp = maxWidth
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(trackHeight)
+                .semantics {
+                    contentDescription = "Seek"
+                    progressBarRangeInfo = ProgressBarRangeInfo(shown, valueRange, 0)
+                    if (enabled) {
+                        setProgress { target ->
+                            onValueChange(target.coerceIn(valueRange.start, valueRange.endInclusive))
+                            onValueChangeFinished()
+                            true
+                        }
                     }
                 }
-            }
-            .pointerInput(enabled, valueRange.start, valueRange.endInclusive, thumbRadius) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val inset = thumbRadius.toPx()
-                    val usable = (size.width.toFloat() - inset * 2f).coerceAtLeast(1f)
-                    fun positionToValue(x: Float): Float {
-                        val f = ((x - inset) / usable).coerceIn(0f, 1f)
-                        return valueRange.start +
-                            (valueRange.endInclusive - valueRange.start) * f
-                    }
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var latest = positionToValue(down.position.x)
-                    dragValue = latest
-                    down.consume()
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        latest = positionToValue(change.position.x)
+                .pointerInput(enabled, valueRange.start, valueRange.endInclusive, thumbRadius) {
+                    if (!enabled) return@pointerInput
+                    awaitEachGesture {
+                        val inset = thumbRadius.toPx()
+                        val usable = (size.width.toFloat() - inset * 2f).coerceAtLeast(1f)
+                        fun positionToValue(x: Float): Float {
+                            val f = ((x - inset) / usable).coerceIn(0f, 1f)
+                            return valueRange.start +
+                                (valueRange.endInclusive - valueRange.start) * f
+                        }
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var latest = positionToValue(down.position.x)
+                        var completed = false
                         dragValue = latest
-                        change.consume()
+                        down.consume()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                completed = true
+                                break
+                            }
+                            latest = positionToValue(change.position.x)
+                            dragValue = latest
+                            change.consume()
+                        }
+                        // A lost pointer (parent scroll/system cancel) is not
+                        // a completed scrub: revert without seeking.
+                        if (completed) {
+                            onValueChange(latest)
+                            onValueChangeFinished()
+                        }
+                        dragValue = null
                     }
-                    onValueChange(latest)
-                    onValueChangeFinished()
-                    dragValue = null
+                }
+        ) {
+            val phaseValue = phase
+            val strokePx = stroke.toPx()
+            val thumbPx = thumbRadius.toPx()
+            val left = thumbPx
+            val right = size.width - thumbPx
+            val centerY = size.height / 2f
+            val endX = left + (right - left) * fraction
+            // Filled drawing helper honouring gradient/custom colour modes.
+            fun drawFilledLine(x1: Float, x2: Float, y: Float, w: Float) {
+                if (fillBrush != null) {
+                    drawLine(brush = fillBrush, start = Offset(x1, y), end = Offset(x2, y), strokeWidth = w, cap = StrokeCap.Round)
+                } else {
+                    drawLine(color = fillColor, start = Offset(x1, y), end = Offset(x2, y), strokeWidth = w, cap = StrokeCap.Round)
                 }
             }
-    ) {
-        val phaseValue = phase?.value ?: 0f
-        val strokePx = stroke.toPx()
-        val thumbPx = thumbRadius.toPx()
-        val left = thumbPx
-        val right = size.width - thumbPx
-        val centerY = size.height / 2f
-        val endX = left + (right - left) * fraction
 
-        if (dotted) {
-            // Solid elapsed line in ink; discrete dots for the remainder, kept
-            // clear of the thumb so the playhead reads as one red dot on a line.
-            if (endX > left) {
-                drawLine(
-                    color = dottedInk,
-                    start = Offset(left, centerY),
-                    end = Offset(endX, centerY),
-                    strokeWidth = strokePx,
-                    cap = StrokeCap.Round
+            if (KatePlayerPrefs.seekLyricMarkers && markers.isNotEmpty()) {
+                markers.forEach { f ->
+                    if (f in 0f..1f) {
+                        drawCircle(
+                            color = markerColor,
+                            radius = 1.2.dp.toPx(),
+                            center = Offset(left + (right - left) * f, centerY - strokePx - 3.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            when {
+                dotted -> {
+                    if (endX > left) {
+                        drawLine(
+                            color = dottedInk,
+                            start = Offset(left, centerY),
+                            end = Offset(endX, centerY),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    val dotR = 1.4.dp.toPx()
+                    val spacing = 7.dp.toPx()
+                    var x = endX + thumbPx + dotR * 2f
+                    while (x <= right) {
+                        drawCircle(color = dottedRest, radius = dotR, center = Offset(x, centerY))
+                        x += spacing
+                    }
+                    drawCircle(color = accent, radius = thumbPx, center = Offset(endX, centerY))
+                }
+                wavy -> {
+                    val wavelength = wavelengthDp.dp.toPx()
+                    val amplitudePx = amplitude.dp.toPx()
+                    val step = 2.dp.toPx().coerceAtLeast(1f)
+                    val wavePath = androidx.compose.ui.graphics.Path()
+                    var wx = left
+                    while (wx <= right) {
+                        val y = centerY +
+                            sin(((wx - left) / wavelength) * (2f * PI).toFloat() + phaseValue) *
+                            amplitudePx
+                        if (wx == left) wavePath.moveTo(wx, y) else wavePath.lineTo(wx, y)
+                        wx += step
+                    }
+                    drawPath(wavePath, color = inactive, style = Stroke(strokePx, cap = StrokeCap.Round))
+                    clipRect(left = 0f, top = 0f, right = endX, bottom = size.height) {
+                        if (fillBrush != null) {
+                            drawPath(wavePath, brush = fillBrush, style = Stroke(strokePx, cap = StrokeCap.Round))
+                        } else {
+                            drawPath(wavePath, color = fillColor, style = Stroke(strokePx, cap = StrokeCap.Round))
+                        }
+                    }
+                }
+                style == PlayerSliderStyle.PILL -> {
+                    val pillStroke = (size.height * 0.42f * thicknessScale).coerceAtLeast(strokePx)
+                    drawLine(
+                        color = inactive,
+                        start = Offset(left, centerY),
+                        end = Offset(right, centerY),
+                        strokeWidth = pillStroke,
+                        cap = StrokeCap.Round
+                    )
+                    drawFilledLine(left, endX, centerY, pillStroke)
+                }
+                style == PlayerSliderStyle.DOTS -> {
+                    drawLine(
+                        color = inactive,
+                        start = Offset(left, centerY),
+                        end = Offset(right, centerY),
+                        strokeWidth = strokePx.coerceAtMost(2.dp.toPx()),
+                        cap = StrokeCap.Round
+                    )
+                    drawFilledLine(left, endX, centerY, strokePx)
+                    val dotR = 1.6.dp.toPx()
+                    val spacing = 9.dp.toPx()
+                    var dx = endX + thumbPx + dotR * 2f
+                    while (dx <= right) {
+                        drawCircle(color = inactive, radius = dotR, center = Offset(dx, centerY))
+                        dx += spacing
+                    }
+                }
+                style == PlayerSliderStyle.WAVEFORM -> {
+                    // Deterministic pseudo-peaks (Kate computes real peaks per
+                    // track; upgrade path: WaveformStore.fromAudioFile).
+                    val barCount = if (KatePlayerPrefs.seekWaveDensity == KatePlayerPrefs.DENSITY_CHUNKY) 36 else 96
+                    val slot = (right - left) / barCount
+                    val barWidth = (slot * if (KatePlayerPrefs.seekWaveDensity == KatePlayerPrefs.DENSITY_CHUNKY) 0.55f else 0.66f).coerceAtLeast(1f)
+                    val mirrored = KatePlayerPrefs.seekWaveShape == KatePlayerPrefs.WAVE_MIRRORED
+                    for (i in 0 until barCount) {
+                        val peak = pseudoPeak(i)
+                        val filled = left + slot * i <= endX
+                        val color = if (filled) fillColor else inactive
+                        val brushToUse = if (filled) fillBrush else null
+                        val cx = left + slot * i + slot / 2f
+                        if (mirrored) {
+                            val h = (peak * size.height * 0.42f).coerceAtLeast(barWidth / 2f)
+                            if (brushToUse != null) {
+                                drawLine(brush = brushToUse, start = Offset(cx, centerY - h), end = Offset(cx, centerY + h), strokeWidth = barWidth, cap = StrokeCap.Round)
+                            } else {
+                                drawLine(color = color, start = Offset(cx, centerY - h), end = Offset(cx, centerY + h), strokeWidth = barWidth, cap = StrokeCap.Round)
+                            }
+                        } else {
+                            val h = (peak * size.height * 0.85f).coerceAtLeast(barWidth / 2f)
+                            if (brushToUse != null) {
+                                drawLine(brush = brushToUse, start = Offset(cx, size.height - h), end = Offset(cx, size.height), strokeWidth = barWidth, cap = StrokeCap.Round)
+                            } else {
+                                drawLine(color = color, start = Offset(cx, size.height - h), end = Offset(cx, size.height), strokeWidth = barWidth, cap = StrokeCap.Round)
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    drawLine(
+                        color = inactive,
+                        start = Offset(left, centerY),
+                        end = Offset(right, centerY),
+                        strokeWidth = strokePx,
+                        cap = StrokeCap.Round
+                    )
+                    drawFilledLine(left, endX, centerY, strokePx)
+                }
+            }
+
+            // Thumb (the dotted branch already drew its filled thumb above).
+            if (!dotted) {
+                when (thumbKind) {
+                    KatePlayerPrefs.THUMB_HIDDEN -> Unit
+                    KatePlayerPrefs.THUMB_LINE -> {
+                        val lineH = size.height * 0.62f
+                        drawRoundRect(
+                            color = accent,
+                            topLeft = Offset(endX - 1.5.dp.toPx(), centerY - lineH / 2f),
+                            size = Size(3.dp.toPx(), lineH),
+                            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                        )
+                    }
+                    else -> {
+                        drawCircle(
+                            color = thumbFill,
+                            radius = thumbPx,
+                            center = Offset(endX, centerY)
+                        )
+                        drawCircle(
+                            color = accent,
+                            radius = thumbPx,
+                            center = Offset(endX, centerY),
+                            style = Stroke(if (style == PlayerSliderStyle.SLIM) 2.dp.toPx() else 3.dp.toPx())
+                        )
+                    }
+                }
+            }
+        }
+
+        if (KatePlayerPrefs.seekBubble && dragValue != null) {
+            val bubbleMs = shown.toLong()
+            val totalSec = (bubbleMs / 1000L).coerceAtLeast(0L)
+            val label = "%d:%02d".format(totalSec / 60, totalSec % 60)
+            var bubbleSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+            val bubbleW = with(androidx.compose.ui.platform.LocalDensity.current) { bubbleSize.width.toDp() }
+            val bubbleX = (widthDp * fraction - bubbleW / 2).coerceIn(0.dp, (widthDp - bubbleW).coerceAtLeast(0.dp))
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .onSizeChanged { bubbleSize = it }
+                    .offset(x = bubbleX - (widthDp / 2 - bubbleW / 2), y = (-30).dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(2.dp, BorderBlack, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            val dotR = 1.4.dp.toPx()
-            val spacing = 7.dp.toPx()
-            var x = endX + thumbPx + dotR * 2f
-            while (x <= right) {
-                drawCircle(color = dottedRest, radius = dotR, center = Offset(x, centerY))
-                x += spacing
-            }
-            drawCircle(color = accent, radius = thumbPx, center = Offset(endX, centerY))
-        } else if (wavy) {
-            val wavelength = (if (squiggly) 17.dp else 34.dp).toPx()
-            val amplitudePx = amplitude.dp.toPx()
-            val step = 2.dp.toPx().coerceAtLeast(1f)
-            val wave = androidx.compose.ui.graphics.Path()
-            var x = left
-            while (x <= right) {
-                val y = centerY +
-                    sin(((x - left) / wavelength) * (2f * PI).toFloat() + phaseValue) *
-                    amplitudePx
-                if (x == left) wave.moveTo(x, y) else wave.lineTo(x, y)
-                x += step
-            }
-            drawPath(wave, color = inactive, style = Stroke(strokePx, cap = StrokeCap.Round))
-            clipRect(left = 0f, top = 0f, right = endX, bottom = size.height) {
-                drawPath(wave, color = accent, style = Stroke(strokePx, cap = StrokeCap.Round))
-            }
-        } else {
-            drawLine(
-                color = inactive,
-                start = Offset(left, centerY),
-                end = Offset(right, centerY),
-                strokeWidth = strokePx,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = accent,
-                start = Offset(left, centerY),
-                end = Offset(endX, centerY),
-                strokeWidth = strokePx,
-                cap = StrokeCap.Round
-            )
-        }
-
-        // The dotted branch already drew its filled thumb above.
-        if (!dotted) {
-            drawCircle(
-                color = thumbFill,
-                radius = thumbPx,
-                center = Offset(endX, centerY)
-            )
-            drawCircle(
-                color = accent,
-                radius = thumbPx,
-                center = Offset(endX, centerY),
-                style = Stroke(if (style == PlayerSliderStyle.SLIM) 2.dp.toPx() else 3.dp.toPx())
-            )
         }
     }
+}
+
+/** Deterministic pseudo-random peak in (0.12..1) for waveform bars. */
+private fun pseudoPeak(index: Int): Float {
+    val s = sin(index * 127.1 + 311.7) * 43758.5453
+    val frac = (s - floor(s)).toFloat()
+    return 0.12f + 0.88f * frac
+}
+
+
+/** Kate button presets in Jukebox chunky terms: shape/border/shadow geometry. */
+fun chunkyButtonShape(preset: String, size: androidx.compose.ui.unit.Dp): RoundedCornerShape =
+    when (preset) {
+        KatePlayerPrefs.BUTTON_MINIMAL -> RoundedCornerShape(10.dp)
+        KatePlayerPrefs.BUTTON_SHARP -> RoundedCornerShape(4.dp)
+        KatePlayerPrefs.BUTTON_ROUNDED -> RoundedCornerShape(24.dp)
+        KatePlayerPrefs.BUTTON_PILL -> RoundedCornerShape(size / 2)
+        KatePlayerPrefs.BUTTON_BOLD -> RoundedCornerShape(12.dp)
+        else -> RoundedCornerShape(16.dp)
+    }
+
+fun chunkyButtonBorderWidth(preset: String): androidx.compose.ui.unit.Dp = when (preset) {
+    KatePlayerPrefs.BUTTON_MINIMAL -> 1.5.dp
+    KatePlayerPrefs.BUTTON_BOLD -> 4.5.dp
+    else -> 3.dp
 }
 
 /**
@@ -849,29 +1185,48 @@ fun ChunkyPlayButton(
     fill: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
-    shadowOffset: Dp = 4.dp
+    shadowOffset: Dp = 4.dp,
+    // Which surface's glass toggle governs this button: the full player by
+    // default; the mini player passes its own capsule state so its play
+    // button follows the Mini toggle, not the Player one.
+    glassSurface: Boolean = PlayerAppearancePrefs.liquidPlayer
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    KatePlayerPrefs.version
+    val preset = KatePlayerPrefs.buttonPreset
+    // Liquid glass everywhere: frosted glass circle sampling the backdrop
+    // behind the player (Echo-style), no chunky paint/border/shadow.
+    val glass = PlayerAppearancePrefs.liquidEverywhere && glassSurface &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+        LocalLiquidBackdrop.current != null
+    val shape: androidx.compose.ui.graphics.Shape =
+        if (glass) androidx.compose.foundation.shape.CircleShape else chunkyButtonShape(preset, size)
+    val effectiveShadow = if (glass || preset == KatePlayerPrefs.BUTTON_MINIMAL) 0.dp else shadowOffset
     Box(modifier.size(size)) {
-        Box(
-            modifier = Modifier
-                .offset(x = shadowOffset, y = shadowOffset)
-                .size(size)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glass) {
+            Box(
+                modifier = Modifier
+                    .offset(x = effectiveShadow, y = effectiveShadow)
+                    .size(size)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         IconButton(
             onClick = onClick,
             modifier = Modifier
                 .size(size)
                 .clip(shape)
-                .background(fill)
-                .border(3.dp, BorderBlack, shape)
+                .then(
+                    // App-wide glass: player circles are full glass surfaces.
+                    if (glass) Modifier.liquidGlassSurface(shape)
+                        .border(GlassEdgeWidth, GlassEdgeColor, shape)
+                    else Modifier.background(fill).border(chunkyButtonBorderWidth(preset), BorderBlack, shape)
+                )
         ) {
             Icon(
                 imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = if (playing) "Pause" else "Play",
-                tint = contentColor,
+                tint = if (glass) MaterialTheme.colorScheme.onSurface else contentColor,
                 modifier = Modifier.size((size * 0.44f).coerceAtLeast(20.dp))
             )
         }
@@ -885,6 +1240,8 @@ fun ChunkyPlayButton(
  */
 @Composable
 fun rememberMotionEnabled(): Boolean {
+    // The in-app Reduce animations toggle wins over the system switch.
+    if (jukebox.music.data.AppSettings.reduceAnimations.value) return false
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(systemAnimationsEnabled(context)) }
     DisposableEffect(context) {
@@ -901,6 +1258,29 @@ fun rememberMotionEnabled(): Boolean {
         onDispose { context.contentResolver.unregisterContentObserver(observer) }
     }
     return enabled
+}
+
+/**
+ * Animated cover art (Laya's living artwork): a slow zoom pulse on the
+ * player's sleeve while playing. Graphics-layer only, so the image itself
+ * never recomposes; off when paused, when Reduce animations is on, or when
+ * the setting is disabled.
+ */
+@Composable
+fun Modifier.animatedCoverArt(playing: Boolean): Modifier {
+    if (!playing || !jukebox.music.data.AppSettings.animatedCoverArt.value) return this
+    if (!rememberMotionEnabled()) return this
+    val transition = rememberInfiniteTransition(label = "coverArtPulse")
+    val scale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse),
+        label = "coverArtScale"
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
 }
 
 private fun systemAnimationsEnabled(context: Context): Boolean = try {

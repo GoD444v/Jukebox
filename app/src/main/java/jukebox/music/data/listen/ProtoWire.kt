@@ -23,6 +23,8 @@ import kotlinx.serialization.json.put
  * unchanged against both dialects.
  */
 object ProtoWire {
+    private const val MAX_DECOMPRESSED_BYTES = 8 * 1024 * 1024
+
 
     // --- Envelope decode ---
 
@@ -57,6 +59,7 @@ object ProtoWire {
                     val (len, j) = readVarint(data, i)
                     i = j
                     val size = len.toInt()
+                    require(size >= 0 && size <= data.size - i) { "bad length" }
                     val chunk = data.copyOfRange(i, i + size)
                     i += size
                     when (((tag shr 3) and 0x1F).toInt()) {
@@ -172,7 +175,19 @@ object ProtoWire {
     }
 
     private fun gunzip(data: ByteArray): ByteArray? = runCatching {
-        GZIPInputStream(ByteArrayInputStream(data)).use { it.readBytes() }
+        // Cap decompressed size: frames come from a third-party server, and
+        // an unbounded readBytes() is a one-frame OOM (zip-bomb) vector.
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        GZIPInputStream(ByteArrayInputStream(data)).use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (out.size() + read > MAX_DECOMPRESSED_BYTES) return null
+                out.write(buffer, 0, read)
+            }
+        }
+        out.toByteArray()
     }.getOrNull()
 
     /** Send-side envelope: gzip-compress when it actually helps. */
@@ -344,6 +359,7 @@ object ProtoWire {
                     val (len, j) = readVarint(data, i)
                     i = j
                     val size = len.toInt()
+                    require(size >= 0 && size <= data.size - i) { "bad length" }
                     fields.add(field to ProtoValue.Bytes(data.copyOfRange(i, i + size)))
                     i += size
                 }

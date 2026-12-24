@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive (API 26+) version of icon 2. -->
+<!-- Adaptive (API 26+) version of icon 2 (Glass Finish): the frosted white swirl is baked
+     into the full-bleed background at 76% of the visible mask diameter, the same size as
+     the Liquid Glass and Metal Finish swirls, centred on its outer-arc circle
+     concentric with the launcher mask on black. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_icon2_art" />
+    <background android:drawable="@drawable/ic_icon2_bg" />
     <foreground android:drawable="@drawable/ic_icon_foreground_clear" />
 </adaptive-icon>

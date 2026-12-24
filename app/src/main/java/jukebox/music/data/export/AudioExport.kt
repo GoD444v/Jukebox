@@ -1,7 +1,12 @@
 package jukebox.music.data.export
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ContentValues
+import android.content.Intent
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -9,7 +14,10 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import androidx.media3.common.MediaItem
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
 import androidx.media3.common.MimeTypes
 import androidx.media3.container.MdtaMetadataEntry
 import androidx.media3.datasource.DefaultDataSource
@@ -22,8 +30,13 @@ import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.Transformer
 import jukebox.music.JukeboxApplication
 import jukebox.music.data.download.JukeboxDownloads
+import jukebox.music.data.LyricsRepository
 import jukebox.music.data.models.SearchResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -68,6 +81,30 @@ object AudioExport {
     private val active = CopyOnWriteArraySet<Transformer>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Live export jobs, so the notification's Cancel action can stop them. */
+    private val exportJobs = CopyOnWriteArraySet<Job>()
+
+    /** Cancels every running export (notification action; Echo has the same). */
+    fun cancelExports() {
+        exportJobs.forEach { it.cancel() }
+    }
+
+    private fun track(job: Job): Job {
+        exportJobs.add(job)
+        job.invokeOnCompletion { exportJobs.remove(job) }
+        return job
+    }
+
+    /** Stage timing for export diagnostics (JukeboxExport tag). */
+    private suspend inline fun <T> timed(stage: String, block: suspend () -> T): T {
+        val t0 = System.currentTimeMillis()
+        try {
+            return block()
+        } finally {
+            Log.i("JukeboxExport", "$stage ${System.currentTimeMillis() - t0}ms")
+        }
+    }
+
     private const val EXPORT_CHANNEL_ID = "jukebox_exports"
     private const val EXPORT_NOTIFICATION_ID = 2010
 
@@ -104,15 +141,20 @@ object AudioExport {
             return
         }
         onStatus("Preparing ${format.label} export…")
-        scope.launch {
-            val saved = prepareAndSave(app, song, format)
-            onMain {
-                onStatus(
-                    if (saved != null) "Saved to $saved"
-                    else "Export failed"
-                )
+        track(scope.launch {
+            try {
+                val saved = prepareAndSave(app, song, format)
+                onMain {
+                    onStatus(
+                        if (saved != null) "Saved to $saved"
+                        else "Export failed"
+                    )
+                }
+            } catch (e: CancellationException) {
+                onMain { onStatus("Export cancelled") }
+                throw e
             }
-        }
+        })
     }
 
     /**
@@ -129,9 +171,11 @@ object AudioExport {
         song: SearchResult,
         format: Format
     ): String? {
-        if (!JukeboxDownloads.isDownloaded(song.videoId)) {
+        val already = JukeboxDownloads.isDownloaded(song.videoId)
+        Log.i("JukeboxExport", "prepare start format=$format video=${song.videoId} downloaded=$already")
+        if (!already) {
             notifyProgress(app, format, 0, 0, "Downloading for export…")
-            if (!downloadAndWait(song)) {
+            if (!timed("downloadWait") { downloadAndWait(song) }) {
                 cancelProgress(app)
                 return null
             }
@@ -144,6 +188,18 @@ object AudioExport {
 
     /** Which container a batch export writes. */
     enum class Format(val label: String) { M4A("m4a"), MP3("MP3") }
+
+    /**
+     * A temp copy of a completed download's bytes, for callers outside export
+     * (ringtone making). Null when the song is not downloaded. The returned
+     * file is in cacheDir; callers own deleting it.
+     */
+    suspend fun cachedFile(context: Context, videoId: String): File? =
+        if (JukeboxDownloads.isDownloaded(videoId)) {
+            copyFromCache(context.applicationContext, videoId)
+        } else {
+            null
+        }
 
     /**
      * Saves every song in a playlist as a file, one at a time.
@@ -168,7 +224,8 @@ object AudioExport {
         }
         val app = context.applicationContext
         onStatus("Saving ${songs.size} songs as ${format.label}…")
-        scope.launch {
+        track(scope.launch {
+          try {
             var saved = 0
             var failed = 0
             songs.forEachIndexed { index, song ->
@@ -193,7 +250,12 @@ object AudioExport {
                     }
                 )
             }
-        }
+          } catch (e: CancellationException) {
+            cancelProgress(app)
+            onMain { onStatus("Export cancelled") }
+            throw e
+          }
+        })
     }
 
     /**
@@ -216,16 +278,55 @@ object AudioExport {
 
     private suspend fun saveM4a(app: Context, song: SearchResult): String? {
         val source = withContext(Dispatchers.IO) {
-            runCatching { copyFromCache(app, song.videoId) }.getOrNull()
+            try {
+                copyFromCache(app, song.videoId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
         } ?: return null
         // Fetched before the muxer runs and applied after it: Media3's in-app MP4
         // muxer can write mdta keys but has no API for `covr`, which is where
         // Android and car players look for a cover. Null just means no art.
-        val cover = withContext(Dispatchers.IO) { CoverArt.fetch(song) }
+        val cover = timed("coverFetch") { withContext(Dispatchers.IO) { CoverArt.fetch(song) } }
+        val exportLyrics = timed("lyricsProbe") { withContext(Dispatchers.IO) { cachedLyricsText(app, song) } }
         val outDir = File(app.cacheDir, "exports").apply { mkdirs() }
         val out = File(outDir, "${safeName(song)}.m4a")
         out.delete()
-        val completed = withContext(Dispatchers.Main) {
+        // Fast path: a cached MP4/AAC download needs no re-encode at all — copy
+        // the bytes and patch the iTunes-style tags/cover in with Mp4Artwork,
+        // the same embedding the slow path applies after muxing. Only the
+        // container/codec is verified; anything else (Opus/WebM) still goes
+        // through the Transformer below.
+        val mp4Aac = cover != null && withContext(Dispatchers.IO) { isMp4Aac(source) }
+        Log.i("JukeboxExport", "m4a fastCandidate=$mp4Aac cover=${cover != null} coverBytes=${cover?.bytes?.size} lyricsChars=${exportLyrics.length}")
+        if (mp4Aac) {
+            // Only publish the copy when the tag patch actually landed: a
+            // container the patcher refuses (fragmented MP4) would otherwise
+            // ship untagged, and players then show whatever art MediaStore
+            // cached for the folder/generic album — e.g. an earlier MP3's cover.
+            val embedded = withContext(Dispatchers.IO) {
+                runCatching {
+                    source.copyTo(out, overwrite = true)
+                    Mp4Artwork.embed(out, cover, song.title, song.artist, exportLyrics, albumName(song).orEmpty())
+                }.getOrDefault(false)
+            }
+            Log.i("JukeboxExport", "m4a fast embed ok=$embedded")
+            if (embedded) {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { publish(app, out, song, "m4a", "audio/mp4") }.getOrNull()
+                }
+                withContext(Dispatchers.IO) {
+                    source.delete()
+                    out.delete()
+                }
+                return saved
+            }
+            out.delete()
+        }
+        Log.i("JukeboxExport", "m4a transformer starting (source=${source.length()}B)")
+        val completed = timed("transformer") { withContext(Dispatchers.Main) {
             suspendCancellableCoroutine<Boolean> { continuation ->
                 var transformer: Transformer? = null
                 val listener = object : Transformer.Listener {
@@ -269,13 +370,14 @@ object AudioExport {
                     out.absolutePath
                 )
             }
-        }
+        } }
+        Log.i("JukeboxExport", "m4a transformer completed=$completed out=${out.length()}B")
         val saved = if (completed) {
             withContext(Dispatchers.IO) {
                 if (cover != null) {
                     // A failed patch is not a failed export: the untagged m4a still
                     // plays, and refusing to save it would lose the download too.
-                    Mp4Artwork.embed(out, cover, song.title, song.artist)
+                    Mp4Artwork.embed(out, cover, song.title, song.artist, exportLyrics, albumName(song).orEmpty())
                 }
                 runCatching { publish(app, out, song, "m4a", "audio/mp4") }.getOrNull()
             }
@@ -291,14 +393,45 @@ object AudioExport {
 
     private suspend fun saveMp3(app: Context, song: SearchResult): String? {
         val source = withContext(Dispatchers.IO) {
-            runCatching { copyFromCache(app, song.videoId) }.getOrNull()
+            try {
+                copyFromCache(app, song.videoId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
         } ?: return null
-        val cover = withContext(Dispatchers.IO) { CoverArt.fetch(song) }
+        val cover = timed("coverFetch") { withContext(Dispatchers.IO) { CoverArt.fetch(song) } }
+        val exportLyrics = timed("lyricsProbe") { withContext(Dispatchers.IO) { cachedLyricsText(app, song) } }
         val outDir = File(app.cacheDir, "exports").apply { mkdirs() }
         val out = File(outDir, "${safeName(song)}.mp3")
         out.delete()
         val encoded = withContext(Dispatchers.IO) {
-            runCatching { encodeToMp3(source, out, song, cover) }.isSuccess && out.length() > 0L
+            // Native ffmpeg first (seconds); pure-Java LAME only as fallback.
+            // Cancellation must survive both attempts: runCatching would
+            // otherwise swallow it and start the slow path after a cancel.
+            val fast = try {
+                timed("ffmpegEncode") { encodeToMp3Fast(source, out, song, cover, exportLyrics) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+            if (fast && out.length() > 0L) {
+                true
+            } else {
+                out.delete()
+                val ctx = currentCoroutineContext()
+                Log.w("JukeboxExport", "ffmpeg path failed/empty, falling back to pure-Java LAME")
+                try {
+                    timed("javaLameFallback") { encodeToMp3(source, out, song, cover, exportLyrics) { ctx[Job]?.isActive ?: true } }
+                    out.length() > 0L
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    false
+                }
+            }
         }
         val saved = if (encoded) {
             withContext(Dispatchers.IO) {
@@ -327,12 +460,18 @@ object AudioExport {
                     ).apply { description = "Saving songs as MP3/m4a files" }
                 )
             }
+            val cancelIntent = PendingIntent.getBroadcast(
+                app, 0,
+                Intent(app, ExportCancelReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val builder = androidx.core.app.NotificationCompat.Builder(app, EXPORT_CHANNEL_ID)
                 .setSmallIcon(jukebox.music.R.drawable.ic_notification)
                 .setContentTitle("Saving ${format.label} files")
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
             // total = 0 means the work has no countable steps yet (a single export
             // that may still be downloading), so the bar spins instead of claiming
             // a determinate 0%.
@@ -351,6 +490,81 @@ object AudioExport {
     }
 
     /**
+     * True when [file] is already MP4-wrapped AAC, so an .m4a export is a copy
+     * plus tag patch instead of a decode/re-encode round trip.
+     */
+    private fun isMp4Aac(file: File): Boolean {
+        val head = ByteArray(12)
+        val read = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(0)
+        if (read < 12) return false
+        if (!head.slice(4..7).toByteArray().contentEquals("ftyp".toByteArray(Charsets.ISO_8859_1))) {
+            return false
+        }
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            (0 until extractor.trackCount).any { index ->
+                when (extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)) {
+                    "audio/mp4a-latm", "audio/aac" -> true
+                    else -> false
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
+    /**
+     * Native MP3 encode via ffmpeg-kit (libmp3lame), Echo's export engine.
+     * Frames are encoded headerless (`-id3v2_version 0`) and our own ID3v2.3
+     * header — the jump3r path's tested tagging — is prepended afterwards, so
+     * the delivered file is tagged identically either way.
+     */
+    private suspend fun encodeToMp3Fast(
+        source: File,
+        out: File,
+        song: SearchResult,
+        cover: CoverArt.Image?,
+        lyrics: String = ""
+    ): Boolean {
+        // Must END in .mp3: ffmpeg infers the muxer from the output extension,
+        // and ".frames" made it fail before encoding a single frame (which then
+        // silently fell back to the minutes-long pure-Java LAME path).
+        val frames = File(out.parentFile, out.name.removeSuffix(".mp3") + ".frames.mp3")
+        frames.delete()
+        val ok = suspendCancellableCoroutine<Boolean> { continuation ->
+            val args = arrayOf(
+                "-y", "-i", source.absolutePath,
+                "-vn", "-codec:a", "libmp3lame", "-b:a", "192k",
+                "-id3v2_version", "0", "-write_xing", "0",
+                frames.absolutePath
+            )
+            val session = FFmpegKit.executeWithArgumentsAsync(args) { completed ->
+                val done = ReturnCode.isSuccess(completed.returnCode) && frames.length() > 0L
+                if (!done) {
+                    Log.w("JukeboxExport", "ffmpeg failed rc=${completed.returnCode} frames=${frames.length()}B tail=${completed.output?.takeLast(400)}")
+                }
+                if (continuation.isActive) continuation.resume(done)
+            }
+            continuation.invokeOnCancellation {
+                runCatching { FFmpegKit.cancel(session.sessionId) }
+            }
+        }
+        if (!ok) {
+            frames.delete()
+            return false
+        }
+        FileOutputStream(out).use { stream ->
+            Mp3Encoder.writeId3v23(stream, song.title, song.artist, cover, lyrics, albumName(song).orEmpty())
+            frames.inputStream().use { it.copyTo(stream) }
+        }
+        frames.delete()
+        return true
+    }
+
+    /**
      * Decode -> ID3 header -> LAME frames -> flush, all streamed into [out].
      * The header goes first because the frame stream is written as it is
      * produced, so the tags and cover are known before the first frame either way.
@@ -359,10 +573,12 @@ object AudioExport {
         source: File,
         out: File,
         song: SearchResult,
-        cover: CoverArt.Image?
+        cover: CoverArt.Image?,
+        lyrics: String = "",
+        isActive: () -> Boolean = { true }
     ) {
         FileOutputStream(out).use { stream ->
-            Mp3Encoder.writeId3v23(stream, song.title, song.artist, cover)
+            Mp3Encoder.writeId3v23(stream, song.title, song.artist, cover, lyrics, albumName(song).orEmpty())
             var encoder: Mp3Encoder? = null
             try {
                 PcmDecoder.decode(
@@ -371,6 +587,9 @@ object AudioExport {
                         encoder = Mp3Encoder(channels, sampleRate)
                     }
                 ) { left, right, samples ->
+                    // The Java LAME loop is blocking; poll the job here so the
+                    // notification's Cancel stops a fallback encode promptly.
+                    if (!isActive()) throw CancellationException("Export cancelled")
                     val active = encoder ?: error("The download produced no audio")
                     stream.write(active.encode(left, right, samples))
                 }
@@ -383,6 +602,37 @@ object AudioExport {
     }
 
     /**
+     * Per-song album tag for exports. A single exported song has no real album;
+     * using its title keeps MediaStore's album-art cache (keyed by album) from
+     * serving one export's cover on another, and matches in embedded tags.
+     */
+    private fun albumName(song: SearchResult): String? =
+        song.title.ifBlank { song.artist }.ifBlank { null }
+
+    /**
+     * Lyrics text to embed in an export, from the on-device cache only (never a
+     * network fetch — that would slow every export). Synced lines are rendered
+     * as LRC timestamps so players that parse a lyrics field show them timed;
+     * plain lyrics embed as-is. Empty when nothing is cached for this song.
+     */
+    private suspend fun cachedLyricsText(app: Context, song: SearchResult): String {
+        val hit = runCatching {
+            LyricsRepository { File(app.cacheDir, "lyrics") }
+                .cachedLyrics(song.title, song.artist, song.videoId)
+        }.getOrNull() ?: return ""
+        return if (hit.isSynced) {
+            hit.lines.joinToString("\n") { line ->
+                val totalSec = line.timeMs / 1000
+                "[%02d:%02d.%02d]%s".format(
+                    totalSec / 60, totalSec % 60, (line.timeMs % 1000) / 10, line.text
+                )
+            }
+        } else {
+            hit.plainText.ifBlank { hit.lines.joinToString("\n") { it.text } }
+        }
+    }
+
+    /**
      * Copies the downloaded bytes out of the Media3 cache.
      *
      * `setKey(videoId)` is what makes this a cache hit: downloads are stored
@@ -391,7 +641,8 @@ object AudioExport {
      * source. The export only runs for completed downloads, so the upstream
      * source (which would need googlevideo headers) is never used.
      */
-    private fun copyFromCache(app: Context, videoId: String): File? {
+    private suspend fun copyFromCache(app: Context, videoId: String): File? {
+        val copyT0 = System.currentTimeMillis()
         val out = File(app.cacheDir, "export-$videoId.src")
         val dataSource = CacheDataSource.Factory()
             .setCache(JukeboxApplication.getDownloadCache())
@@ -407,6 +658,7 @@ object AudioExport {
             out.outputStream().use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val read = dataSource.read(buffer, 0, buffer.size)
                     if (read == -1) break
                     output.write(buffer, 0, read)
@@ -416,6 +668,7 @@ object AudioExport {
         } finally {
             runCatching { dataSource.close() }
         }
+        Log.i("JukeboxExport", "copyFromCache ${System.currentTimeMillis() - copyT0}ms bytes=$total video=$videoId")
         if (total <= 0L) {
             out.delete()
             return null
@@ -443,6 +696,10 @@ object AudioExport {
                 // so they carry the same title and artist as the embedded tags.
                 if (song.title.isNotBlank()) put(MediaStore.Audio.Media.TITLE, song.title)
                 if (song.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, song.artist)
+                // Per-song album: with no album tag every export lands in the
+                // shared "<unknown>" album, whose cached art (e.g. from an
+                // earlier MP3 export) then shows on unrelated m4a files.
+                albumName(song)?.let { put(MediaStore.Audio.Media.ALBUM, it) }
                 durationMs(out)?.let { put(MediaStore.Audio.Media.DURATION, it) }
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
@@ -460,6 +717,7 @@ object AudioExport {
                 runCatching { resolver.delete(uri, null, null) }
                 throw t
             }
+            Log.i("JukeboxExport", "publish done -> Music/Jukebox/$fileName")
             return "Music/Jukebox/$fileName"
         }
         // Before Android 10 there is no scoped MediaStore write, and asking for
@@ -469,6 +727,7 @@ object AudioExport {
         dir.mkdirs()
         val dest = File(dir, fileName)
         out.copyTo(dest, overwrite = true)
+        Log.i("JukeboxExport", "publish done -> $dest")
         return dest.absolutePath
     }
 
@@ -511,5 +770,12 @@ object AudioExport {
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block()
         else Handler(Looper.getMainLooper()).post(block)
+    }
+}
+
+/** Notification action target: cancels every running export. */
+class ExportCancelReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+        AudioExport.cancelExports()
     }
 }

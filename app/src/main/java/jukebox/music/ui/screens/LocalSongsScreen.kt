@@ -1,12 +1,20 @@
 package jukebox.music.ui.screens
 
 import android.Manifest
+import android.app.Activity
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,17 +41,22 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.RingVolume
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.foundation.text.KeyboardActions
@@ -54,7 +67,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -80,14 +95,22 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil3.compose.SubcomposeAsyncImage
 import jukebox.music.data.HiddenLocalSongs
+import jukebox.music.data.PlayerAppearancePrefs
 import jukebox.music.data.LocalMusicRepository
 import jukebox.music.data.LocalSongScanSummary
 import jukebox.music.data.db.entities.LocalSong
 import jukebox.music.ui.components.ChunkyWindow
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.SunnyYellow
 import jukebox.music.viewmodel.PlayerViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.media3.common.Player
 
 private const val SORT_KEY = "local_sort_type"
@@ -149,6 +172,98 @@ fun LocalSongsScreen(
     // var cannot smart-cast, and every layer below branches on it.
     val mode = browseMode
 
+    // Vox's per-song actions, reached from the long-press (hold) menu — the
+    // rows stay dot-free. Share and Set as Ringtone fire straight from the
+    // menu; Edit Tags, Information and Delete open screen-level windows, so
+    // they survive list recycling and only one can be open at a time.
+    var editSong by remember { mutableStateOf<LocalSong?>(null) }
+    var infoSong by remember { mutableStateOf<LocalSong?>(null) }
+    var songToDelete by remember { mutableStateOf<LocalSong?>(null) }
+
+    suspend fun removeDeletedSong(song: LocalSong) {
+        repo.deleteSongRow(context, song.filePath)
+        // Take the deleted file out of the queue too, highest index first so
+        // each removal leaves the lower indices valid. removeFromQueue
+        // repairs history and stops playback if the queue empties.
+        val videoId = "local:" + song.filePath
+        playerVm.queueList
+            .mapIndexedNotNull { i, item -> i.takeIf { item.videoId == videoId } }
+            .sortedDescending()
+            .forEach { playerVm.removeFromQueue(it) }
+        library = library.filterNot { it.filePath == song.filePath }
+    }
+
+    fun finishDelete(song: LocalSong, ok: Boolean) {
+        if (ok) {
+            scope.launch {
+                removeDeletedSong(song)
+                Toast.makeText(context, "Song deleted successfully", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(
+                context, "Failed to delete song (or cancelled)", Toast.LENGTH_SHORT
+            ).show()
+        }
+        songToDelete = null
+    }
+
+    // Android 11+ requires the system confirm dialog (createDeleteRequest)
+    // before another app's media file can be deleted; the result lands here.
+    val deleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val song = songToDelete
+        if (song != null) {
+            finishDelete(song, result.resultCode == Activity.RESULT_OK)
+        }
+    }
+
+    fun requestDelete(song: LocalSong) {
+        songToDelete = song
+        val uri = Uri.parse(song.filePath)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val launched = runCatching {
+                val sender = MediaStore.createDeleteRequest(
+                    context.contentResolver, listOf(uri)
+                ).intentSender
+                deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                true
+            }.getOrDefault(false)
+            if (!launched) {
+                // No system dialog available: fall back to a direct delete.
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.delete(uri, null, null) > 0 }
+                            .getOrDefault(false)
+                    }
+                    finishDelete(song, ok)
+                }
+            }
+        } else {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.delete(uri, null, null) > 0 }
+                        .getOrDefault(false)
+                }
+                finishDelete(song, ok)
+            }
+        }
+    }
+
+    fun saveEditedTags(edited: LocalSong) {
+        scope.launch {
+            val mediaUpdated = repo.updateSongTags(context, edited)
+            library = library.map { if (it.filePath == edited.filePath) edited else it }
+            editSong = null
+            Toast.makeText(
+                context,
+                if (mediaUpdated) "\"${edited.title}\" tags saved"
+                else "\"${edited.title}\" saved in Jukebox",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     // Excluded songs are filtered out of every view below. Reading the store's
     // Compose state is what makes Hide land on screen immediately, without a rescan.
     val hiddenSongs = HiddenLocalSongs.songs
@@ -188,7 +303,13 @@ fun LocalSongsScreen(
         scanning = true
         error = null
         runCatching {
-            repo.scanLocalMusic(context)
+            repo.scanLocalMusic(
+                context,
+                jukebox.music.data.LocalSongScanConfig(
+                    filterNonMusic = jukebox.music.data.AppSettings.filterNonMusicAudio.value,
+                    excludedFolders = jukebox.music.data.AppSettings.excludedLocalFolderSet
+                )
+            )
         }
             .onSuccess { summary = it }
             .onFailure { error = it.message ?: it.javaClass.simpleName }
@@ -466,6 +587,11 @@ fun LocalSongsScreen(
                                     onClick = { playerVm.playLocalSongs(ordered, index, LocalScope) },
                                     onPlayNext = { playerVm.playNext(playerVm.localSongItem(song)) },
                                     onAddToQueue = { playerVm.addToQueue(playerVm.localSongItem(song)) },
+                                    onShare = { shareLocalSong(context, song) },
+                                    onEditTags = { editSong = song },
+                                    onInfo = { infoSong = song },
+                                    onSetRingtone = { setLocalSongRingtone(context, song) },
+                                    onDelete = { songToDelete = song },
                                     onHide = {
                                         HiddenLocalSongs.hide(song)
                                         Toast.makeText(
@@ -536,6 +662,11 @@ fun LocalSongsScreen(
                                             },
                                             onPlayNext = { playerVm.playNext(playerVm.localSongItem(song)) },
                                             onAddToQueue = { playerVm.addToQueue(playerVm.localSongItem(song)) },
+                                            onShare = { shareLocalSong(context, song) },
+                                            onEditTags = { editSong = song },
+                                            onInfo = { infoSong = song },
+                                            onSetRingtone = { setLocalSongRingtone(context, song) },
+                                            onDelete = { songToDelete = song },
                                             onHide = {
                                                 HiddenLocalSongs.hide(song)
                                                 Toast.makeText(
@@ -561,6 +692,24 @@ fun LocalSongsScreen(
         }
         }
     }
+
+    editSong?.let { song ->
+        LocalSongEditTagsDialog(
+            song = song,
+            onDismiss = { editSong = null },
+            onSave = { saveEditedTags(it) }
+        )
+    }
+    infoSong?.let { song ->
+        LocalSongInfoDialog(song = song, onDismiss = { infoSong = null })
+    }
+    songToDelete?.let { song ->
+        LocalSongDeleteDialog(
+            song = song,
+            onDismiss = { songToDelete = null },
+            onConfirm = { requestDelete(song) }
+        )
+    }
 }
 
 
@@ -570,20 +719,23 @@ fun LocalSongsScreen(
  */
 @Composable
 private fun LocalGroupRow(group: LocalGroup, onClick: () -> Unit) {
+    val glassOn = glassEnabled()
     Box {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 3.dp, y = 3.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 3.dp, y = 3.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(14.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -595,14 +747,14 @@ private fun LocalGroupRow(group: LocalGroup, onClick: () -> Unit) {
                     .size(44.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.tertiary)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(10.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     initial(group.name),
                     fontWeight = FontWeight.Black,
                     fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onTertiary
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -635,7 +787,7 @@ private fun LocalGroupList(groups: List<LocalGroup>, onOpenGroup: (String) -> Un
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         // The MiniPlayer floats over the bottom, same as the Songs list.
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp + jukebox.music.ui.components.LocalBarsBottomPadding.current),
         modifier = Modifier.fillMaxSize()
     ) {
         itemsIndexed(groups) { _, group ->
@@ -694,7 +846,9 @@ private fun LocalTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     Box(modifier = modifier) {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -702,12 +856,13 @@ private fun LocalTile(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick)
                 .padding(14.dp)
         ) {
@@ -715,8 +870,8 @@ private fun LocalTile(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(SunnyYellow)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(10.dp)),
+                    .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(10.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(SunnyYellow))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -770,7 +925,9 @@ private fun LocalSearchField(
     placeholder: String,
     keyboard: SoftwareKeyboardController?
 ) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         // 3D extrusion behind the input, the same idiom every card on this screen uses.
         // Without it the search bar sat flat while everything around it was chunky.
         Box(
@@ -780,6 +937,7 @@ private fun LocalSearchField(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 value = query,
@@ -801,7 +959,7 @@ private fun LocalSearchField(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(16.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp)),
                 colors = TextFieldDefaults.colors(
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
@@ -827,26 +985,31 @@ private fun LocalSongRow(
     onClick: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onShare: () -> Unit,
+    onEditTags: () -> Unit,
+    onInfo: () -> Unit,
+    onSetRingtone: () -> Unit,
+    onDelete: () -> Unit,
     onHide: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     var menuOpen by remember { mutableStateOf(false) }
     Box {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 3.dp, y = 3.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 3.dp, y = 3.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(
-                    if (isPlaying) MaterialTheme.colorScheme.secondary
-                    else MaterialTheme.colorScheme.surface
-                )
-                .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(14.dp), surfaceTint = if (isPlaying) glassIndicatorTint() else null) else Modifier.background(if (isPlaying) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
                 // Long-press, not a 3-dot: the reference implementation keeps local
                 // rows clean and puts these actions behind a press-and-hold. The
                 // visible button crowded out the duration on narrow screens.
@@ -861,7 +1024,7 @@ private fun LocalSongRow(
                     .size(44.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.tertiary)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(10.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (song.thumbnailUri.isNotBlank()) {
@@ -870,11 +1033,11 @@ private fun LocalSongRow(
                         contentDescription = song.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
-                        loading = { Text(initial(song.title)) },
-                        error = { Text(initial(song.title)) }
+                        loading = { Text(initial(song.title), color = MaterialTheme.colorScheme.onTertiary) },
+                        error = { Text(initial(song.title), color = MaterialTheme.colorScheme.onTertiary) }
                     )
                 } else {
-                    Text(initial(song.title))
+                    Text(initial(song.title), color = MaterialTheme.colorScheme.onTertiary)
                 }
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -884,19 +1047,22 @@ private fun LocalSongRow(
                     fontWeight = FontWeight.Black,
                     fontSize = 14.sp,
                     maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (isPlaying) MaterialTheme.colorScheme.onTertiary
+                    else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     song.artist,
                     fontSize = 11.sp,
                     maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (isPlaying) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f)
+                    else MaterialTheme.colorScheme.onSurface
                 )
             }
             Text(
                 formatDuration(song.duration),
                 fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (isPlaying) MaterialTheme.colorScheme.onTertiary
+                else MaterialTheme.colorScheme.onSurface
             )
         }
         // Same actions as before, moved behind the long press. A dialog rather
@@ -916,6 +1082,26 @@ private fun LocalSongRow(
                     menuOpen = false
                     onAddToQueue()
                 },
+                onShare = {
+                    menuOpen = false
+                    onShare()
+                },
+                onEditTags = {
+                    menuOpen = false
+                    onEditTags()
+                },
+                onInfo = {
+                    menuOpen = false
+                    onInfo()
+                },
+                onSetRingtone = {
+                    menuOpen = false
+                    onSetRingtone()
+                },
+                onDelete = {
+                    menuOpen = false
+                    onDelete()
+                },
                 onHide = {
                     menuOpen = false
                     onHide()
@@ -925,19 +1111,35 @@ private fun LocalSongRow(
     }
 }
 
-/** The long-press window for a local song: queue actions and the hide switch. */
+/**
+ * The long-press (hold) window for a local song. No 3-dot button lives on
+ * the row itself — pressing and holding is how these actions are reached,
+ * Vox-style. Queue actions first, then Vox's file actions (Share, Edit
+ * Tags, Information, Set as Ringtone), then Hide and the destructive
+ * Delete last.
+ */
 @Composable
 private fun LocalSongMenu(
     title: String,
     onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onShare: () -> Unit,
+    onEditTags: () -> Unit,
+    onInfo: () -> Unit,
+    onSetRingtone: () -> Unit,
+    onDelete: () -> Unit,
     onHide: () -> Unit
 ) {
-    ChunkyWindow(title = title, onDismissRequest = onDismiss) {
+    ChunkyWindow(title = title, onDismissRequest = onDismiss, scrollContent = true) {
         LocalMenuRow("Play next", Icons.Filled.PlaylistPlay, onPlayNext)
         LocalMenuRow("Add to queue", Icons.Filled.QueueMusic, onAddToQueue)
-        LocalMenuRow("Hide from Local", Icons.Filled.VisibilityOff, onHide, danger = true)
+        LocalMenuRow("Share", Icons.Filled.Share, onShare)
+        LocalMenuRow("Edit Tags", Icons.Filled.Edit, onEditTags)
+        LocalMenuRow("Information", Icons.Filled.Info, onInfo)
+        LocalMenuRow("Set as Ringtone", Icons.Filled.RingVolume, onSetRingtone)
+        LocalMenuRow("Hide from Local", Icons.Filled.VisibilityOff, onHide)
+        LocalMenuRow("Delete", Icons.Filled.Delete, onDelete, danger = true)
     }
 }
 
@@ -963,12 +1165,273 @@ private fun LocalMenuRow(
     }
 }
 
+/** MediaStore facts the scanned row does not carry, for Information/Share. */
+private data class LocalTrackInfo(
+    val sizeBytes: Long = 0L,
+    val mimeType: String = "",
+    val year: Int = 0,
+    val track: Int = 0,
+    val dateAddedSeconds: Long = 0L
+)
+
+private fun queryLocalTrackInfo(context: Context, song: LocalSong): LocalTrackInfo {
+    val projection = arrayOf(
+        MediaStore.Audio.Media.SIZE,
+        MediaStore.Audio.Media.MIME_TYPE,
+        MediaStore.Audio.Media.YEAR,
+        MediaStore.Audio.Media.TRACK,
+        MediaStore.Audio.Media.DATE_ADDED
+    )
+    return runCatching {
+        context.contentResolver.query(Uri.parse(song.filePath), projection, null, null, null)
+            ?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use LocalTrackInfo()
+                fun longAt(col: String) = cursor.getColumnIndex(col)
+                    .takeIf { it >= 0 }?.let { cursor.getLong(it) } ?: 0L
+                fun textAt(col: String) = cursor.getColumnIndex(col)
+                    .takeIf { it >= 0 }?.let { cursor.getString(it) }.orEmpty()
+                LocalTrackInfo(
+                    sizeBytes = longAt(MediaStore.Audio.Media.SIZE),
+                    mimeType = textAt(MediaStore.Audio.Media.MIME_TYPE),
+                    year = longAt(MediaStore.Audio.Media.YEAR).toInt(),
+                    track = longAt(MediaStore.Audio.Media.TRACK).toInt(),
+                    dateAddedSeconds = longAt(MediaStore.Audio.Media.DATE_ADDED)
+                )
+            } ?: LocalTrackInfo()
+    }.getOrDefault(LocalTrackInfo())
+}
+
+/** Share sends the MediaStore content URI itself — no FileProvider needed. */
+private fun shareLocalSong(context: Context, song: LocalSong) {
+    val uri = runCatching { Uri.parse(song.filePath) }.getOrNull()
+    if (uri == null) {
+        Toast.makeText(context, "Cannot share this file", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val mime = queryLocalTrackInfo(context, song).mimeType.takeIf { it.isNotBlank() }
+        ?: "audio/*"
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_TITLE, song.title)
+        putExtra(Intent.EXTRA_TEXT, "Check out this song: ${song.title}")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share"))
+}
+
+/**
+ * Set as Ringtone, Vox's flow: writing the default ringtone needs the
+ * "modify system settings" grant, so without it the system settings page
+ * for this app opens and the attempt reports failure rather than lying.
+ */
+private fun setLocalSongRingtone(context: Context, song: LocalSong) {
+    val uri = Uri.parse(song.filePath)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.System.canWrite(context)) {
+        context.startActivity(
+            Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
+                data = Uri.parse("package:" + context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        Toast.makeText(
+            context,
+            "Failed to set ringtone (Permission denied or error)",
+            Toast.LENGTH_SHORT
+        ).show()
+        return
+    }
+    val ok = runCatching {
+        val values = ContentValues().apply {
+            put(MediaStore.Audio.Media.IS_RINGTONE, true)
+        }
+        context.contentResolver.update(uri, values, null, null)
+        RingtoneManager.setActualDefaultRingtoneUri(
+            context, RingtoneManager.TYPE_RINGTONE, uri
+        )
+        true
+    }.getOrDefault(false)
+    Toast.makeText(
+        context,
+        if (ok) "Ringtone set successfully!" else "Failed to set ringtone (Permission denied or error)",
+        Toast.LENGTH_SHORT
+    ).show()
+}
+
+/** Vox's TRACK INFORMATION sheet, built from the row plus a MediaStore query. */
+@Composable
+private fun LocalSongInfoDialog(song: LocalSong, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var info by remember(song.filePath) { mutableStateOf(LocalTrackInfo()) }
+    LaunchedEffect(song.filePath) {
+        info = withContext(Dispatchers.IO) { queryLocalTrackInfo(context, song) }
+    }
+    val format = info.mimeType.substringAfterLast('/', "")
+        .uppercase().takeIf { it.isNotBlank() } ?: "Unknown"
+    val size = if (info.sizeBytes > 0) {
+        "%.2f MB".format(info.sizeBytes / (1024.0 * 1024.0))
+    } else {
+        "Unknown"
+    }
+    val durationSeconds = song.duration / 1000
+    val bitrate = if (info.sizeBytes > 0 && durationSeconds > 0) {
+        "~${(info.sizeBytes * 8) / (durationSeconds * 1000)} kbps"
+    } else {
+        "Unknown"
+    }
+    ChunkyWindow(title = "TRACK INFORMATION", onDismissRequest = onDismiss, scrollContent = true) {
+        LocalInfoRow("TITLE", song.title)
+        LocalInfoRow("ARTIST", song.artist)
+        LocalInfoRow("ALBUM", song.album)
+        LocalInfoRow("ALBUM ARTIST", song.albumArtist.ifBlank { "Unknown" })
+        LocalInfoRow("FORMAT", format)
+        LocalInfoRow("SIZE", size)
+        LocalInfoRow("BITRATE", bitrate)
+        LocalInfoRow("DURATION", formatDuration(song.duration))
+        LocalInfoRow("YEAR", info.year.takeIf { it > 0 }?.toString() ?: "Unknown")
+        LocalInfoRow("TRACK", info.track.takeIf { it > 0 }?.toString() ?: "Unknown")
+        if (info.dateAddedSeconds > 0) {
+            LocalInfoRow("ADDED", formatLocalDate(info.dateAddedSeconds * 1000))
+        }
+        if (song.dateModified > 0) {
+            LocalInfoRow("MODIFIED", formatLocalDate(song.dateModified * 1000))
+        }
+        LocalInfoRow("SOURCE", "Local Storage")
+        LocalInfoRow("FOLDER", song.folderPath.ifBlank { "Unknown" })
+        TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+            Text("Close", fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun LocalInfoRow(label: String, value: String) {
+    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Text(
+            label,
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+        )
+        Text(
+            value,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+private fun formatLocalDate(epochMs: Long): String =
+    java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault())
+        .format(java.util.Date(epochMs))
+
+/** Vox's EDIT TAGS dialog, over the fields Jukebox's local row actually stores. */
+@Composable
+private fun LocalSongEditTagsDialog(
+    song: LocalSong,
+    onDismiss: () -> Unit,
+    onSave: (LocalSong) -> Unit
+) {
+    var title by remember(song.filePath) { mutableStateOf(song.title) }
+    var artist by remember(song.filePath) { mutableStateOf(song.artist) }
+    var album by remember(song.filePath) { mutableStateOf(song.album) }
+    var albumArtist by remember(song.filePath) { mutableStateOf(song.albumArtist) }
+    ChunkyWindow(title = "EDIT TAGS", onDismissRequest = onDismiss, scrollContent = true) {
+        LocalTagField("Title", title) { title = it }
+        Spacer(modifier = Modifier.height(12.dp))
+        LocalTagField("Artist", artist) { artist = it }
+        Spacer(modifier = Modifier.height(12.dp))
+        LocalTagField("Album", album) { album = it }
+        Spacer(modifier = Modifier.height(12.dp))
+        LocalTagField("Album Artist", albumArtist) { albumArtist = it }
+        Spacer(modifier = Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    "CANCEL", fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            TextButton(onClick = {
+                onSave(
+                    song.copy(
+                        title = title.trim().ifBlank { song.title },
+                        artist = artist.trim().ifBlank { song.artist },
+                        album = album.trim().ifBlank { song.album },
+                        albumArtist = albumArtist.trim()
+                    )
+                )
+            }) {
+                Text(
+                    "SAVE", fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalTagField(label: String, value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        label = { Text(label) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+    )
+}
+
+/** Delete confirmation; confirming hands the file to the system delete request. */
+@Composable
+private fun LocalSongDeleteDialog(
+    song: LocalSong,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    ChunkyWindow(title = "Delete song", onDismissRequest = onDismiss) {
+        Text(
+            "\"${song.title}\" will be permanently deleted from this device.",
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    "Cancel", fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            TextButton(onClick = onConfirm) {
+                Text(
+                    "Delete", fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun LocalMessage(
     text: String,
     detail: String? = null,
     action: Pair<String, () -> Unit>? = null
 ) {
+    val glassOn = glassEnabled()
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -992,18 +1455,20 @@ private fun LocalMessage(
                 Spacer(modifier = Modifier.height(14.dp))
                 // PinkButton lives in OnboardingScreen.kt and is private there; this is
                 // the same chunky idiom rather than pulling that file into the dependency.
+                if (!glassOn) {
+                    Box(
+                        modifier = Modifier
+                            .offset(x = 3.dp, y = 3.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .offset(x = 3.dp, y = 3.dp)
+                        .offset(x = if (glassOn) 0.dp else (-3).dp, y = if (glassOn) 0.dp else (-3).dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.outline)
-                )
-                Box(
-                    modifier = Modifier
-                        .offset(x = (-3).dp, y = (-3).dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(14.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.primary))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
                         .clickable(onClick = action.second)
                         .padding(horizontal = 22.dp, vertical = 10.dp)
                 ) {
@@ -1011,7 +1476,9 @@ private fun LocalMessage(
                         action.first,
                         fontWeight = FontWeight.Black,
                         fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        // Under Nothing, primary == onSurface; flip ink to onPrimary.
+                        color = if (PlayerAppearancePrefs.nothingStyle) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }

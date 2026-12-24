@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonChecked
@@ -65,9 +67,16 @@ import jukebox.music.data.DetailPage
 import jukebox.music.data.LikeStore
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.download.JukeboxDownloads
+import jukebox.music.data.YtPlaylistRow
 import jukebox.music.data.auth.AccountLibrary
+import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.data.models.SearchResult
 import jukebox.music.ui.components.AddToPlaylistDialog
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.components.DownloadAllDialog
 import jukebox.music.ui.components.SongMenuSheet
 import jukebox.music.ui.theme.BorderBlack
@@ -94,6 +103,7 @@ fun AlbumDetailScreen(
     onBrowse: (String, String) -> Unit = { _, _ -> },
     onListenTogether: () -> Unit = {}
 ) {
+    val glassOn = glassEnabled()
     val repo = remember { SearchRepository() }
     var page by remember(browseId) { mutableStateOf<DetailPage?>(null) }
     val context = LocalContext.current
@@ -122,11 +132,19 @@ fun AlbumDetailScreen(
     val likedIds by LikeStore.liked.collectAsState()
     val dislikedIds by LikeStore.disliked.collectAsState()
     var lastLikedSnapshot by remember(browseId) { mutableStateOf<Set<String>?>(null) }
+    var lastDislikedSnapshot by remember(browseId) { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(browseId, likedIds, dislikedIds) {
         if (browseId == "FEmusic_liked_videos") {
             val previous = lastLikedSnapshot
             lastLikedSnapshot = likedIds
             if (previous != null && previous != likedIds) {
+                page = repo.getDetail(browseId)
+            }
+        }
+        if (browseId == "jukebox_disliked") {
+            val previousD = lastDislikedSnapshot
+            lastDislikedSnapshot = dislikedIds
+            if (previousD != null && previousD != dislikedIds) {
                 page = repo.getDetail(browseId)
             }
         }
@@ -149,6 +167,15 @@ fun AlbumDetailScreen(
     // The sorted list is computed up here, not inside the Column: the overflow's dialogs
     // sit outside the Column and need the same list the page is showing.
     val current = page
+    // Liked-album write-back (Echo's album bookmark): only on a real album
+    // page whose header carries a playlistId, signed in with sync on.
+    val likedAlbums by AccountLibrary.likedAlbums.collectAsState()
+    val albumLiked = current != null && likedAlbums?.any {
+        it.browseId == browseId || it.title.equals(current.title, ignoreCase = true)
+    } == true
+    val canLikeAlbum = current != null && current.playlistId.isNotBlank() &&
+        !browseId.startsWith("VL") && !browseId.startsWith("FEmusic") &&
+        YtCookieStore.hasSapisid() && AppSettings.youtubeSync.value
     val sortedTracks = remember(current?.tracks, sortType, descending) {
         sortRemoteTracks(current?.tracks.orEmpty(), sortType, descending)
     }
@@ -163,19 +190,21 @@ fun AlbumDetailScreen(
         // opposite corner, so both live on one strip of the screen.
         Row(verticalAlignment = Alignment.CenterVertically) {
         Box {
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 4.dp, y = 4.dp)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                )
+            }
             Box(
                 modifier = Modifier
-                    .offset(x = 4.dp, y = 4.dp)
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-            )
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                    .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.primary))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
@@ -242,33 +271,38 @@ fun AlbumDetailScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Box {
-                    Box(
-                        modifier = Modifier
-                            .offset(x = 4.dp, y = 4.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.outline)
-                            .padding(horizontal = 24.dp, vertical = 12.dp)
-                    ) {
-                        Text("Loading...", color = BorderBlack)
+                    if (!glassOn) {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = 4.dp, y = 4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.outline)
+                                .padding(horizontal = 24.dp, vertical = 12.dp)
+                        ) {
+                            Text("Loading...", color = BorderBlack)
+                        }
                     }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.tertiary)
-                            .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                            .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                             .padding(horizontal = 24.dp, vertical = 12.dp)
                     ) {
                         Text(
                             "Loading...",
                             fontWeight = FontWeight.Black,
                             fontSize = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onTertiary
                         )
                     }
                 }
             }
 
             else -> LazyColumn(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    bottom = 24.dp + jukebox.music.ui.components.LocalBarsBottomPadding.current
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -279,7 +313,36 @@ fun AlbumDetailScreen(
                         vm = vm,
                         browseScope = browseScope,
                         tracks = sortedTracks,
-                        browseId = browseId
+                        browseId = browseId,
+                        albumLiked = albumLiked,
+                        onToggleAlbumLike = if (canLikeAlbum) {
+                            {
+                                val target = !albumLiked
+                                pageScope.launch {
+                                    if (repo.setAlbumLiked(current.playlistId, target)) {
+                                        AccountLibrary.setLikedAlbum(
+                                            YtPlaylistRow(
+                                                browseId = browseId,
+                                                title = current.title.ifBlank { title },
+                                                subtitle = current.subtitle,
+                                                thumbnailUrl = current.thumbnailUrl
+                                            ),
+                                            target
+                                        )
+                                        Toast.makeText(
+                                            pageContext,
+                                            if (target) "Album saved to your library" else "Album removed from your library",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        AccountLibrary.noteSyncError("Couldn't update liked albums — check connection")
+                                        Toast.makeText(pageContext, "Couldn't update your library — try again", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        }
                     )
                 }
                 if (sortedTracks.isEmpty()) {
@@ -514,25 +577,30 @@ private fun DetailHeader(
     vm: PlayerViewModel,
     browseScope: String,
     tracks: List<jukebox.music.data.models.SearchResult>,
-    browseId: String
+    browseId: String,
+    albumLiked: Boolean = false,
+    onToggleAlbumLike: (() -> Unit)? = null
 ) {
+    val glassOn = glassEnabled()
     val context = LocalContext.current
     Row(modifier = Modifier.fillMaxWidth()) {
         // Artwork: side-extrusion 3D shadow + 3dp border
         Box {
-            Box(
-                modifier = Modifier
-                    .offset(x = 5.dp, y = 5.dp)
-                    .size(150.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-            )
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 5.dp, y = 5.dp)
+                        .size(150.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(150.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.surface)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(20.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (page.thumbnailUrl.isBlank()) {
@@ -607,6 +675,14 @@ private fun DetailHeader(
                             onClick = { sharePlaylist(context, page.title.ifBlank { fallbackTitle }, browseId) },
                             modifier = Modifier.weight(1f)
                         )
+                        if (onToggleAlbumLike != null) {
+                            VoxPillButton(
+                                icon = if (albumLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                accent = if (albumLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                onClick = onToggleAlbumLike,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -740,7 +816,9 @@ private fun TrackRow(
     onPlay: () -> Unit,
     onShowMenu: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -749,16 +827,14 @@ private fun TrackRow(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(76.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(
-                    if (isPlaying) MaterialTheme.colorScheme.tertiary
-                    else MaterialTheme.colorScheme.surface
-                )
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = if (isPlaying) glassIndicatorTint() else null) else Modifier.background(if (isPlaying) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onPlay)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -768,7 +844,7 @@ private fun TrackRow(
                     .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.secondary)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(12.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (track.thumbnailUrl.isBlank()) {
@@ -808,7 +884,10 @@ private fun TrackRow(
             // Overflow menu. Same sheet the search and playlist rows use, so a song's menu
             // behaves identically wherever it appears. Its own IconButton means opening it
             // does not also trigger the row's play.
-            IconButton(onClick = onShowMenu) {
+            IconButton(
+                onClick = onShowMenu,
+                modifier = Modifier.then(if (glassEnabled()) Modifier.lightweightGlassSurface(CircleShape) else Modifier)
+            ) {
                 Icon(
                     Icons.Filled.MoreVert,
                     contentDescription = "More options for ${track.title}",

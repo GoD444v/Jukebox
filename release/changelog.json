@@ -1,55 +1,77 @@
 {
-  "description": "Jukebox 2.1.0 rebrands the app and moves it to the jukebox.music application ID, adds an Apple Music-inspired player with ten word-by-word lyric styles, plus an in-app update checker and a website download funnel.",
+  "description": "Jukebox 2.5.0 — our biggest update yet — is the first release under the new name: the Nothing player style, a full lyrics overhaul with a Laya-style provider picker, the six original themes, glass and dynamic color, a proper Local songs hold menu, YouTube ringtone making, Song DNA, a sleep timer, QR room invites, Stats achievement badges, and a much richer Song info. It also carries an apology about the v2.0.0 signing key (see Signing).",
   "image": "",
   "changelog": [
     {
-      "title": "Rebrand",
+      "title": "Signing — an apology",
       "items": [
-        "Nebula is now Jukebox across the app, website, documentation, and release metadata",
-        "New application ID: jukebox.music",
-        "The v2.0.0 APK remains the legacy Nebula build and is not updated in place"
+        "We're sorry: v2.0.0 was signed with an Android debug key that we failed to back up, and that key is lost. No future build can sign over the v2.0.0 install, so Android treats 2.5.0 as a new app — back up, uninstall the old build, then install.",
+        "The debug key is backed up now: a public, debug-only copy is committed in the repository (keystore/debug.keystore, checksum + fingerprints documented), and the debug build type signs with it, so debug builds are reproducible from source.",
+        "Release builds still sign with a separate private release key kept outside the repository and never committed."
       ]
     },
     {
-      "title": "Player",
+      "title": "Player & lyrics",
       "items": [
-        "Apple Music Inspired player: a softened artwork wash behind the existing chunky Jukebox controls",
-        "Player background style (Default / Apple Music) and button colors (Default / Primary / Tertiary)",
-        "Wavy seek bar and a wavy play/pause stamp, both settling when system animations are off",
-        "Hide volume slider option; the hardware stream keeps its current level"
+        "Nothing theme and its player style, plus the Apple Music-inspired player: artwork wash, wavy seek bar, wavy play/pause stamp, player background/button/slider styles, hide-volume-slider switch",
+        "Fullscreen lyrics: Modern naming, syllable joining, gradient and romanization (Korean Revised Romanization), position/blur/auto-scroll, highlight window, Re-sync fixes",
+        "Ten word-by-word lyric styles (None, Fade, Glow, Slide, Karaoke, Apple Music, Apple Music V2, Vivi Music, Lyrics V2, MetroLyrics) with style/font/highlight customization and an on-device English translation option",
+        "New lyrics providers and a provider registry with priorities and on/off toggles; lyric lag and provider fixes throughout"
       ]
     },
     {
-      "title": "Lyrics",
+      "title": "Lyrics picker & providers",
       "items": [
-        "Ten word-by-word styles: None, Fade, Glow, Slide, Karaoke, Apple Music, Apple Music V2 (Letter by Letter), Vivi Music (Fluid), Lyrics V2 (Fluid), and MetroLyrics",
-        "Slide adds a short line entrance; MetroLyrics uses a hard offset ink shadow",
-        "Player waves and the Slide entrance stop when system animations are off; word fills stay tied to playback time"
+        "Provider picker rebuilt to Laya's behaviour: one automatic race per song, priority-ordered rows with FOUND / FETCHING / NOT_FOUND / NOT_FETCHED states, tap-to-fetch that keeps the sheet open until that provider actually becomes current, no re-probe when the sheet opens, and NOT_FOUND rows that cannot be requested twice. SimpMusic and Megalobiz are hidden, as in Laya.",
+        "Provider fixes: Bini identify → ISRC shared with lrc.red, Genius plain user agent, Portato on the QQ QRC endpoint with a QRC parser, KuGou hash-first lookup (song hash → lyrics hash → download), a YouTube captions provider, LyricsPlus/YouLyPlus sharing one in-flight race, cleaned search names, and a canonical-artist fallback for junk queue artists."
+      ]
+    },
+    {
+      "title": "Look, sleep & rooms",
+      "items": [
+        "Glass surfaces on lyrics/player cards with a reduce-dynamic-blur option, and Material You dynamic color from the wallpaper in place of the picked palette.",
+        "Sleep timer in the player: stop after the current track or after a chosen time, with a live countdown and an End shortcut.",
+        "QR code invite for listen-together rooms (generate-only; encodes the room join link).",
+        "Stats page achievement badges earned from the play history (play milestones, listening hours, day streaks, night/early-bird and explorer/loyal-fan badges)."
+      ]
+    },
+    {
+      "title": "Themes",
+      "items": [
+        "Six original themes added (Classic, Cyberpunk, Sunset, Mono, AMOLED, Midnight); the look-alike Jukebox copies of Cyberpunk and Midnight were removed — saved choices under the old ids open the originals instead",
+        "Every theme picker dot now shows two colours, and the selected theme is marked with a black check",
+        "Black text now stays readable on yellow/lime accents across Home, Search, Local, dialogs and the player"
+      ]
+    },
+    {
+      "title": "Local music",
+      "items": [
+        "Press and hold any Local song for its menu: Play next, Add to queue, Share, Edit Tags, Information, Set as Ringtone, Hide from Local, Delete — no per-row dots needed",
+        "The playing song is highlighted in lime on Home, in Search results, and in Local (was sky blue in Local)",
+        "From a playlist or album page, the bottom-bar tabs switch tabs again instead of leaving the page stuck on screen"
+      ]
+    },
+    {
+      "title": "Ringtone & Song DNA",
+      "items": [
+        "Set any YouTube song as ringtone: trimmer with live preview, presets, and selections up to 5 minutes; the clip is cut for real and saved to system Ringtones, then chosen in the system picker",
+        "Song DNA: track overview, artist card with bio, credits (performers, writers, producers, label, release date) parsed from official descriptions, and the song's story when one exists",
+        "Song info shows the full description, upload date, subscribers, and likes/dislikes alongside the stream stats"
+      ]
+    },
+    {
+      "title": "Downloads, export & library",
+      "items": [
+        "Faster downloads and export from every song menu; real MP3 export with title/artist tags and cover art, plus .m4a export",
+        "Playlist management polish: rename, delete, sort, remove/add songs, save a local copy, bulk download",
+        "Faster first load of the offline library at app start and sharper local artwork"
       ]
     },
     {
       "title": "Updates",
       "items": [
-        "Checks GitHub Releases at startup and from Settings",
-        "Stable and beta channels, with the exact announced tag pinned through the website",
-        "Release notes parsed from changelog.json, with the release body as a fallback",
-        "What's New shown once after an update, plus an optional update notification"
-      ]
-    },
-    {
-      "title": "Download",
-      "items": [
-        "Update prompts open the official website instead of downloading inside the app",
-        "The website shows a 30-second ad gate before handing off to GitHub Releases",
-        "The website resolves the APK for the pinned release tag, so beta users stay on beta"
-      ]
-    },
-    {
-      "title": "Compatibility",
-      "items": [
-        "jukebox.music is a new app identity, so Android installs it alongside nebula.music",
-        "App data from the old package is not migrated automatically; use backup and restore",
-        "Publish the new build with a release key and keep it backed up before distributing"
+        "The app checks GitHub Releases at startup and from Settings (stable and beta channels); What's New is shown once after an update",
+        "Update prompts open the official website with the exact release tag pinned; the app never downloads or installs an APK silently"
       ]
     }
   ]

@@ -26,10 +26,64 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.Jukebox" />
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:theme="@style/Theme.Jukebox">
+            <!-- Song/playlist/artist links tapped anywhere (Echo's filters):
+                 music.youtube.com/watch?v=…, youtu.be/<id>, playlist/channel/
+                 browse/search links open Jukebox (chooser, or directly when
+                 set as the default handler — google.com domains cannot be
+                 verified app links, so no autoVerify). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="youtube.com" />
+                <data android:host="m.youtube.com" />
+                <data android:host="www.youtube.com" />
+                <data android:host="music.youtube.com" />
+                <data android:pathPrefix="/watch" />
+                <data android:pathPrefix="/v/" />
+                <data android:pathPrefix="/embed/" />
+                <data android:pathPrefix="/shorts/" />
+                <data android:pathPrefix="/playlist" />
+                <data android:pathPrefix="/channel/" />
+                <data android:pathPrefix="/user/" />
+                <data android:pathPrefix="/c/" />
+                <data android:pathPrefix="/browse/" />
+                <data android:pathPrefix="/search" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="youtu.be" />
+                <data android:pathPrefix="/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vnd.youtube" />
+                <data android:scheme="vnd.youtube.launch" />
+            </intent-filter>
+            <!-- Share-to-Jukebox: appears in other apps' share sheets; the
+                 first URL in the shared text is opened like a tapped link. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- The LAUNCHER intent lives on the aliases, not on the activity: enabling one
              alias (Settings -> App icon) is what swaps the icon at runtime. Icon 1 is
-             the default (enabled="true"); the other two start disabled. -->
+             the default (enabled="true"); the others start disabled. Alias 3 is legacy:
+             it carried the removed Retro icon, is not offered in the picker, and now
+             points at Glass Finish so upgraders who had it enabled keep a working icon. -->
         <activity-alias
             android:name=".LauncherIcon1"
             android:enabled="true"
@@ -60,7 +114,59 @@
             android:name=".LauncherIcon3"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_icon3"
+            android:icon="@mipmap/ic_icon2"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherIcon4"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon4"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherIcon5"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon5"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherIcon6"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon6"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherIcon7"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon7"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -87,6 +193,10 @@
         <!-- The app updater's WorkManager worker runs foregrounded for long
              downloads. WorkManager owns this service, so its dataSync type has
              to be merged in here or lint blocks the release build. -->
+        <!-- Export notification Cancel action lands here. -->
+        <receiver
+            android:name=".data.export.ExportCancelReceiver"
+            android:exported="false" />
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"

@@ -143,7 +143,7 @@ object AiLyricsTranslator {
         if (dir == null) return null
         val encoded = runCatching { URLEncoder.encode(cacheKey, "UTF-8") }.getOrNull() ?: return null
         val safe = if (encoded.length <= 100) encoded else encoded.take(100) + "_" + cacheKey.hashCode().toString(16)
-        return File(dir, "${safe}_${config.lang}_${config.mode}.json")
+        return File(dir, "${safe}_${config.lang}_${config.mode}_${config.model.hashCode().toString(16)}.json")
     }
 
     private suspend fun translateChat(lines: List<String>, config: Config): List<String> {
@@ -206,7 +206,11 @@ object AiLyricsTranslator {
                     ?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
                     ?.get("content")?.jsonPrimitive?.contentOrNull
             }.getOrNull() ?: error("Unexpected AI response")
-            parseChatContent(singleContent, 1)?.firstOrNull() ?: single
+            // An unparseable reply must fail the whole batch (and cache
+            // nothing) instead of caching the original line as its own
+            // "translation" forever.
+            parseChatContent(singleContent, 1)?.firstOrNull()
+                ?: error("Unparseable translation response")
         }
     }
 

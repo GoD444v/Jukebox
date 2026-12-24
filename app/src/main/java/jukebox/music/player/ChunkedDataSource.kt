@@ -1,210 +1,254 @@
 package jukebox.music.player
 
+// Bounded-range data source adapted from Echo (GPL-3.0): Echo's
+// ChunkedDataSource with its resolver-refusal reporting and PlayerClient
+// range sizing inlined for Jukebox's header-injecting factory chain.
+
 import android.net.Uri
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import java.io.IOException
+import java.io.InterruptedIOException
 
 /**
- * Reads an http stream as a sequence of bounded range requests instead of one
- * open-ended GET.
+ * Fetches a stream as a run of bounded ranges instead of one open-ended read.
  *
- * googlevideo paces a continuous response down to roughly playback speed — ask
- * for a whole track in one request and it arrives at about 15kB/s, barely ahead
- * of the rate it is being consumed. Ask for the same bytes as bounded ranges
- * and each one is served at line rate. That is the difference between a
- * download that finishes in seconds and one that sits at 99% for minutes.
+ * googlevideo paces a continuous response down to roughly playback speed: ask for a whole track in
+ * one request and it arrives at about 15kB/s, barely ahead of the rate it is being consumed at. Ask
+ * for the same bytes as bounded ranges and each one is served at line rate — measured on the same
+ * track, over the same connection, seconds apart:
+ * ```
+ *   GET (unbounded)               15.5 kB/s
+ *   Range: bytes=0-2097151         5.7 MB/s
+ * ```
  *
- * Deliberately a DataSource and not a MediaSource: it sits UNDER DefaultDataSource,
- * so it only ever sees what that routes to http/https. A local `content://` song
- * passes straight through untouched.
+ * That is the difference between a player that can build a buffer and one that can only just keep
+ * up, and it is why a stall never recovers into a cushion: there is no spare bandwidth to catch up
+ * with.
  *
- * When the URL carries googlevideo's own `clen` parameter (the total length),
- * the stream is bounded exactly: the last chunk asks only for what is left and a
- * range that ends early is retried, then reported as truncation instead of
- * being mistaken for the end of the song. That mistake used to save a cut-off
- * download as complete.
+ * [AudioCache] already fetches this way — it is why read-ahead can put a whole track on disk in the
+ * time between songs. This puts the player's own reads on the same footing, which matters for the
+ * track being listened to right now: read-ahead deliberately never touches it (Media3 locks a cache
+ * entry to one writer), so without this it is the one track that always streams throttled.
+ *
+ * Transparent to everything above it.
+ * [CacheDataSource][androidx.media3.datasource.cache.CacheDataSource] sees one continuous stream of
+ * the length it asked for. Bounded requests are split too, so no caller can exceed
+ * [PlayerClient.rangeBytesFor].
  */
-internal class ChunkedDataSource(
-    private val upstream: DataSource,
-    private val chunkSize: Long
+@UnstableApi
+class ChunkedDataSource(
+  private val upstream: DataSource,
+  private val chunkBytes: Long,
+  /** Playback-only: told the refused video so it can mint a fresh URL at once. */
+  private val onRefused: ((String) -> Unit)? = null,
 ) : DataSource {
 
-    private var spec: DataSpec? = null
-    private var bytesReadTotal = 0L
-    private var bytesRemaining = C.LENGTH_UNSET.toLong()
-    private var chunkRemaining = 0L
-    private var open = false
+  private var baseSpec: DataSpec? = null
+  private var position = 0L
+  private var bytesRemaining = 0L
+  private var chunkRemaining = 0L
+  private var chunkOpen = false
+  private var rangeBytes = chunkBytes
 
-    override fun addTransferListener(transferListener: TransferListener) =
-        upstream.addTransferListener(transferListener)
+  /** Set when the request can't be improved on, and is simply forwarded. */
+  private var passthrough = false
 
-    override fun open(dataSpec: DataSpec): Long {
-        spec = dataSpec
-        bytesReadTotal = 0
-        chunkRemaining = 0
-        bytesRemaining = ChunkWindow.remaining(
-            requestedLength = dataSpec.length,
-            declaredTotal = declaredTotal(dataSpec.uri),
-            position = dataSpec.position
+  override fun addTransferListener(transferListener: TransferListener) {
+    upstream.addTransferListener(transferListener)
+  }
+
+  /**
+   * The total size has to be known up front, or there is no way to say where the last range ends.
+   * Every progressive googlevideo URL carries it as `clen`, which costs nothing to read; anything
+   * else is forwarded as-is.
+   */
+  override fun open(dataSpec: DataSpec): Long {
+    baseSpec = dataSpec
+    position = dataSpec.position
+
+    val total = dataSpec.uri.getQueryParameter("clen")?.toLongOrNull()
+    if (total == null) {
+      passthrough = true
+      chunkOpen = true
+      // Reported, not just thrown. Nothing but googlevideo carries `clen`,
+      // so every module stream comes through this branch — and this was
+      // the one open in the app whose refusal was neither logged nor
+      // handed anywhere. A dead Tidal URL surfaced as a bare
+      // ExoPlaybackException with not one line naming the server that
+      // produced it or the status it produced.
+      try {
+        return upstream.open(dataSpec)
+      } catch (e: Exception) {
+        if (e !is InterruptedIOException) {
+          // `host` is null exactly when the URL was too broken to
+          // parse, which is the case most in need of naming — so fall
+          // back to the string itself rather than logging "null".
+          val who = dataSpec.uri.host ?: dataSpec.uri.toString().take(120)
+          android.util.Log.w(TAG, "$who refused the stream: ${e.message}")
+          report(dataSpec, e)
+        }
+        throw e
+      }
+    }
+
+    passthrough = false
+    val end =
+      if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
+        total
+      } else {
+        minOf(total, position + dataSpec.length)
+      }
+    bytesRemaining = (end - position).coerceAtLeast(0L)
+    rangeBytes = minOf(chunkBytes, rangeBytesFor(dataSpec.uri))
+    if (bytesRemaining > 0) openChunk()
+    return bytesRemaining
+  }
+
+  private fun openChunk() {
+    val length = minOf(rangeBytes, bytesRemaining)
+    val base = requireNotNull(baseSpec)
+    val spec = base.buildUpon().setPosition(position).setLength(length).build()
+    try {
+      upstream.open(spec)
+    } catch (e: Exception) {
+      // Which client minted the URL is the first thing worth knowing when
+      // a range is refused, and it isn't recoverable from anywhere else by
+      // the time this surfaces as a playback error. A cancelled read-ahead
+      // arrives here too and means nothing — see [AudioCache.prefetchQueue].
+      if (e !is InterruptedIOException) {
+        android.util.Log.w(
+          TAG,
+          "range $position-${position + length - 1} refused for " +
+            "${spec.uri.getQueryParameter("c")}: ${e.message}",
         )
-        open = true
-        if (bytesRemaining != 0L) openChunk()
-        return bytesRemaining
+        // This is the only place a refusal of the *real* fetch is seen.
+        // Left here it is just a failed track; handed back, it is the
+        // one piece of evidence that retiring the client rests on.
+        report(spec, e)
+      }
+      throw e
     }
+    chunkRemaining = length
+    chunkOpen = true
+  }
 
-    /**
-     * googlevideo's total byte count, or [ChunkWindow.LENGTH_UNSET] when the URL is
-     * not one of its progressive streams. Reading a query parameter costs nothing
-     * and is the only way to know where the last chunk ends.
-     */
-    private fun declaredTotal(uri: Uri): Long =
-        uri.getQueryParameter("clen")?.toLongOrNull() ?: ChunkWindow.LENGTH_UNSET
-
-    private fun openChunk() {
-        val current = spec ?: throw IOException("open() was never called")
-        val length = ChunkWindow.length(chunkSize, bytesRemaining)
-        if (length <= 0L) {
-            chunkRemaining = 0
-            return
-        }
-        upstream.open(
-            current.buildUpon()
-                .setPosition(ChunkWindow.position(current.position, bytesReadTotal))
-                .setLength(length)
-                .build()
-        )
-        chunkRemaining = length
+  /**
+   * Hands a refusal back to whoever minted the URL that was refused.
+   *
+   * [StreamResolver] sorts out whether the URL was one of its own — see
+   * [InnerTubeXResolver.onRefused]. Anything that isn't a refusal, or isn't from a client it
+   * models, costs nothing here.
+   */
+  private fun report(spec: DataSpec, e: Exception) {
+    if (e is HttpDataSource.InvalidResponseCodeException) {
+      android.util.Log.w(TAG, "refused: ${spec.uri.host} ${e.message}")
+      val videoId =
+        jukebox.music.data.SearchRepository.onStreamRefused(spec.uri.toString(), spec.key)
+      if (videoId != null) onRefused?.invoke(videoId)
     }
+  }
 
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (!open) throw IllegalStateException("read() before open()")
-        if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
-        if (chunkRemaining == 0L) {
-            upstream.close()
-            openChunk()
-        }
+  override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+    if (passthrough) return upstream.read(buffer, offset, length)
+    if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
 
-        var read = readOnce(buffer, offset, length)
-        if (read != C.RESULT_END_OF_INPUT) {
-            consume(read)
-            return read
-        }
-
-        // A range that ends early is re-opened for the part that did not arrive.
-        // Three empty ranges in a row is a truncated stream, not the end of the
-        // track: reporting END_OF_INPUT there would let a cut-off download be
-        // saved as complete, and made playback silently skip to the next song
-        // after the first range.
-        repeat(MAX_EMPTY_RANGES) {
-            upstream.close()
-            chunkRemaining = 0
-            openChunk()
-            read = readOnce(buffer, offset, length)
-            if (read != C.RESULT_END_OF_INPUT) {
-                consume(read)
-                return read
-            }
-        }
-        if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
-            throw StreamTruncatedException(
-                "Stream ended early: $bytesRemaining bytes missing after $MAX_EMPTY_RANGES empty ranges"
-            )
-        }
-        return C.RESULT_END_OF_INPUT
-    }
-
-    private fun consume(read: Int) {
-        bytesReadTotal += read
-        if (bytesRemaining != C.LENGTH_UNSET.toLong()) bytesRemaining -= read
+    // A range that ends early is re-opened for the part that didn't
+    // arrive, which is also how the step to the next range happens. The
+    // attempt limit is what stops a server that has decided to send
+    // nothing from spinning here forever.
+    repeat(MAX_EMPTY_RANGES) {
+      if (chunkRemaining == 0L) {
+        closeChunk()
+        openChunk()
+      }
+      val read = upstream.read(buffer, offset, minOf(length.toLong(), chunkRemaining).toInt())
+      if (read != C.RESULT_END_OF_INPUT) {
+        position += read
         chunkRemaining -= read
+        bytesRemaining -= read
+        return read
+      }
+      chunkRemaining = 0L
     }
-
-    private fun readOnce(buffer: ByteArray, offset: Int, length: Int): Int =
-        try {
-            upstream.read(buffer, offset, length)
-        } catch (_: IOException) {
-            // A connection reset mid-chunk is transient; losing the rest of the song
-            // over it is exactly what this class exists to prevent. Re-open the same
-            // window once and let a second failure surface to the player as an error.
-            upstream.close()
-            chunkRemaining = 0
-            openChunk()
-            upstream.read(buffer, offset, length)
-        }
-
-    /** The stream kept returning empty ranges while bytes were still owed. */
-    class StreamTruncatedException(message: String) : IOException(message)
-
-    override fun getUri(): Uri? = upstream.uri
-
-    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
-
-    override fun close() {
-        open = false
-        bytesRemaining = 0
-        chunkRemaining = 0
-        upstream.close()
+    // Ranges kept coming back empty with bytes still owed: that is a truncated stream, not the
+    // end of it. Reporting END_OF_INPUT here would let a cut-off download be saved as complete,
+    // and made playback silently skip to the next song after the first range (~1 minute).
+    // Retire the client that minted this URL too, so the refreshed URL comes from another one
+    // instead of stalling at the same place again.
+    baseSpec?.let {
+      android.util.Log.w(TAG, "truncated stream: ${it.uri.host}")
+      val videoId =
+        jukebox.music.data.SearchRepository.onStreamRefused(it.uri.toString(), it.key)
+      if (videoId != null) onRefused?.invoke(videoId)
     }
+    throw StreamTruncatedException(
+      "Stream ended early: $bytesRemaining bytes missing after $MAX_EMPTY_RANGES empty ranges"
+    )
+  }
 
-    private companion object {
-        /** Enough to ride out a truncated range, not enough to hang on a dead one. */
-        const val MAX_EMPTY_RANGES = 3
+  /** The stream kept returning empty ranges while bytes were still owed. */
+  class StreamTruncatedException(message: String) : IOException(message)
+
+  private fun closeChunk() {
+    if (chunkOpen) {
+      upstream.close()
+      chunkOpen = false
     }
+  }
+
+  override fun getUri(): Uri? = upstream.uri ?: baseSpec?.uri
+
+  override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+
+  override fun close() {
+    closeChunk()
+    baseSpec = null
+    bytesRemaining = 0L
+    chunkRemaining = 0L
+  }
+
+  private companion object {
+    const val TAG = "ChunkedDataSource"
+
+    /** Per-client bounded-range size (Echo PlayerClient): TVHTML5_SIMPLY and
+     *  ANDROID_VR must be fetched in 512 KiB ranges or googlevideo refuses
+     *  them; everything else 1 MiB. Non-googlevideo hosts are unbounded. */
+    fun rangeBytesFor(uri: Uri): Long =
+      rangeBytesForStream(uri.host, uri.getQueryParameter("c"))
+
+    /** Enough to ride out a truncated range, not enough to hang on a dead one. */
+    const val MAX_EMPTY_RANGES = 3
+  }
+
+  /** Wraps [upstream]'s sources so everything opened through it is ranged. */
+  class Factory(
+    private val upstream: DataSource.Factory,
+    private val chunkBytes: Long,
+    private val onRefused: ((String) -> Unit)? = null,
+  ) : DataSource.Factory {
+    override fun createDataSource(): DataSource =
+      ChunkedDataSource(upstream.createDataSource(), chunkBytes, onRefused)
+  }
 }
 
-/**
- * Where a chunk starts and how much it may cover.
- *
- * Split out of [ChunkedDataSource] because the arithmetic is the part that is
- * wrong in ways nothing else catches: an offset that is one byte short skips a
- * byte (an audible click mid-song) and one that is too large truncates the track.
- * It is a pure object so a plain JVM unit test can pin it — building a real
- * `DataSpec` needs `android.net.Uri`, which no unit test can construct.
- */
-internal object ChunkWindow {
-
-    /** Media3's own "no length known" marker, restated so this file has no Media3 import. */
-    const val LENGTH_UNSET = -1L
-
-    /**
-     * Bytes the next chunk may cover. Never more than [chunkSize], and never more
-     * than the caller still wants — a 0 means the requested range is satisfied and
-     * reading must stop rather than open one more request.
-     */
-    fun length(chunkSize: Long, bytesRemaining: Long): Long =
-        if (bytesRemaining == LENGTH_UNSET) chunkSize else minOf(chunkSize, bytesRemaining)
-
-    /** Absolute offset of the next chunk: the caller's start plus everything served. */
-    fun position(specPosition: Long, bytesReadTotal: Long): Long = specPosition + bytesReadTotal
-
-    /**
-     * How many bytes this stream still owes.
-     *
-     * A caller-supplied length wins: Media3 already knows the range it wants.
-     * Otherwise googlevideo's `clen` gives the whole track's size, and the
-     * downloader/media player is told exactly what to expect instead of guessing
-     * from Content-Length on a ranged response.
-     */
-    fun remaining(requestedLength: Long, declaredTotal: Long, position: Long): Long = when {
-        requestedLength != LENGTH_UNSET -> requestedLength
-        declaredTotal >= 0L -> (declaredTotal - position).coerceAtLeast(0L)
-        else -> LENGTH_UNSET
-    }
+/** Per-client bounded-range size, split from [Uri] so plain JVM tests can pin
+ *  it without a real Android runtime. */
+internal fun rangeBytesForStream(host: String?, client: String?): Long {
+  if (!host.orEmpty().endsWith("googlevideo.com")) return Long.MAX_VALUE
+  val name = client?.uppercase(java.util.Locale.ROOT)
+  return if (name == "ANDROID_VR" || name?.startsWith("TVHTML5_SIMPLY") == true) {
+    512L * 1024
+  } else {
+    1024L * 1024
+  }
 }
 
-/** Wraps [this] so every request it serves is a bounded range read. */
-internal fun DataSource.Factory.chunked(chunkSize: Long): DataSource.Factory {
-    // Captured in a local FIRST, and that is the entire point of the line. Writing
-    // `ChunkedDataSource(createDataSource(), chunkSize)` inside the object looks
-    // right and is not: an unqualified call there resolves to the object's OWN
-    // createDataSource, not to this extension receiver, so it recursed forever and
-    // every song play died with a StackOverflowError.
-    val upstream = this
-    return object : DataSource.Factory {
-        override fun createDataSource(): DataSource =
-            ChunkedDataSource(upstream.createDataSource(), chunkSize)
-    }
-}
+/** Jukebox's pre-existing chunked-factory entry point (downloads import it);
+ *  now backed by the Echo bounded-range implementation above. */
+fun DataSource.Factory.chunked(chunkBytes: Long): DataSource.Factory =
+  ChunkedDataSource.Factory(this, chunkBytes)

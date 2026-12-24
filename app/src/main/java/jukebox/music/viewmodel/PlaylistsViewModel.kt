@@ -7,6 +7,10 @@ import jukebox.music.data.PlaylistCsv
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.data.db.JukeboxDatabase
+import jukebox.music.data.auth.YtSession
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.data.db.dao.PlaylistWithCount
 import jukebox.music.data.db.dao.PinnedPlaylist
@@ -160,6 +164,15 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
      * renames and deletes on the local row are replayed remotely.
      * Signed out (or offline): silently stays local-only.
      */
+    private fun toastSyncFailed() {
+        if (!YtCookieStore.hasSapisid()) return
+        android.widget.Toast.makeText(
+            getApplication(),
+            "YouTube sync failed — change kept on this device",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun linkToYouTube(id: Long, name: String) {
         if (!YtCookieStore.hasSapisid()) return
         viewModelScope.launch {
@@ -167,7 +180,7 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
             if (dao.setRemoteId(id, remoteId) <= 0) return@launch
             dao.observeSongs(id).first().forEach { row ->
                 if (!row.videoId.startsWith("local:")) {
-                    repo.addSongToYtPlaylist(remoteId, row.videoId)
+                    if (!repo.addSongToYtPlaylist(remoteId, row.videoId)) toastSyncFailed()
                 }
             }
         }
@@ -185,7 +198,9 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
         if (trimmed.isEmpty()) return@launch
         if (dao.rename(id, trimmed, System.currentTimeMillis()) > 0) {
             dao.getById(id)?.remoteId?.takeIf { it.isNotBlank() }?.let { remoteId ->
-                viewModelScope.launch { repo.renameYtPlaylist(remoteId, trimmed) }
+                viewModelScope.launch {
+                    if (!repo.renameYtPlaylist(remoteId, trimmed)) toastSyncFailed()
+                }
             }
         }
     }
@@ -193,7 +208,9 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(id: Long) = viewModelScope.launch {
         val remoteId = dao.getById(id)?.remoteId
         if (dao.delete(id) > 0 && !remoteId.isNullOrBlank()) {
-            viewModelScope.launch { repo.deleteYtPlaylist(remoteId) }
+            viewModelScope.launch {
+                if (!repo.deleteYtPlaylist(remoteId)) toastSyncFailed()
+            }
         }
     }
 
@@ -329,6 +346,47 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
         all.size
     }
 
+    /**
+     * Spotify playlist link import without any account login: reads the
+     * public embed page's track list, then matches each song on YouTube
+     * Music like the pasted-list import. Best-effort — Spotify can change
+     * the embed format at any time, and failure just imports nothing.
+     */
+    suspend fun importSpotifyPlaylist(name: String, url: String): Int = withContext(Dispatchers.IO) {
+        val id = Regex("(?:playlist/|spotify:playlist:)([A-Za-z0-9]+)").find(url)
+            ?.groupValues?.getOrNull(1) ?: return@withContext 0
+        val html = try {
+            YtSession.httpClient()
+                .get("https://open.spotify.com/embed/playlist/$id") {
+                    header("User-Agent", "Mozilla/5.0 (Linux; Android 13) Jukebox/2.5")
+                }
+                .bodyAsText()
+        } catch (e: Exception) {
+            return@withContext 0
+        }
+        fun unescape(raw: String): String = runCatching {
+            kotlinx.serialization.json.Json.parseToJsonElement("\"$raw\"")
+                .let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content ?: raw }
+        }.getOrDefault(raw)
+        val lines = ArrayList<String>()
+        for (chunk in html.split("\"spotify:track:").drop(1)) {
+            val window = chunk.take(900)
+            val title = Regex("\"title\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+                .find(window)?.groupValues?.getOrNull(1)?.let { unescape(it) }.orEmpty()
+            if (title.isBlank()) continue
+            val artistsPart = window.substringAfter("\"artists\"", "")
+            val artist = Regex("\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+                .find(artistsPart)?.groupValues?.getOrNull(1)?.let { unescape(it) }.orEmpty()
+            lines.add(listOf(artist, title).filter { it.isNotBlank() }.joinToString(" - "))
+            if (lines.size >= 50) break
+        }
+        if (lines.isEmpty()) return@withContext 0
+        val matched = matchLines(SearchRepository(), lines)
+        if (matched.isEmpty()) return@withContext 0
+        createWithSongs(name.ifBlank { "Imported songs" }, matched)
+        matched.size
+    }
+
     private suspend fun matchLines(
         repository: SearchRepository,
         lines: List<String>
@@ -355,6 +413,9 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
      * The SDD ledger lists a `queueItems` here as already shipped. It was not, which is
      * why this is being added rather than called.
      */
+    /** Direct DB read for callers off the UI flow (library search index). */
+    suspend fun playlistsSnapshot(): List<PlaylistWithCount> = dao.getAllWithCount()
+
     suspend fun songsOf(playlistId: Long): List<SearchResult> =
         dao.observeSongs(playlistId).first().map { row ->
             SearchResult(
@@ -408,7 +469,7 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch {
                     addedRows.forEach { row ->
                         if (!row.videoId.startsWith("local:")) {
-                            repo.addSongToYtPlaylist(remoteId, row.videoId)
+                            if (!repo.addSongToYtPlaylist(remoteId, row.videoId)) toastSyncFailed()
                         }
                     }
                 }

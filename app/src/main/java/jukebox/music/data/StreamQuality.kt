@@ -22,6 +22,11 @@ object StreamQuality {
 
     fun forStreaming(context: Context): AudioQuality {
         if (AppSettings.dataSaver.value) return AudioQuality.LOW
+        // YouTube Premium audio: a signed-in Premium account serves 256 kbps
+        // AAC renditions, but only when the extractor is asked for HIGH —
+        // on a free account HIGH just gets the best free rendition, so the
+        // preference is safe to honour unconditionally (best effort).
+        if (AppSettings.ytPremiumAudio.value) return AudioQuality.HIGH
         val option =
             if (isMetered(context)) AppSettings.audioQualityCellular.value
             else AppSettings.audioQualityWifi.value
@@ -33,6 +38,10 @@ object StreamQuality {
     private fun map(option: AudioQualityOption): AudioQuality = when (option) {
         AudioQualityOption.AUTO -> AudioQuality.AUTO
         AudioQualityOption.HIGH -> AudioQuality.HIGH
+        // Lossless is a catalogue preference, not an extractor rendition: it
+        // asks for the highest rendition and lets the source order (lossless
+        // catalogues first when the engine allows) do the rest.
+        AudioQualityOption.LOSSLESS -> AudioQuality.HIGH
         AudioQualityOption.LOW -> AudioQuality.LOW
     }
 

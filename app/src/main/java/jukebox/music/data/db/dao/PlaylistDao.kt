@@ -37,6 +37,18 @@ interface PlaylistDao {
     )
     fun observePlaylists(): Flow<List<PlaylistWithCount>>
 
+    /** One-shot version of [observePlaylists] for callers off the UI flow
+     *  (library search index): the StateFlow can still hold its initial
+     *  empty list if the Playlists tab was never collected this process. */
+    @Query(
+        "SELECT p.*, " +
+            "(SELECT COUNT(*) FROM playlist_songs WHERE playlistId = p.id) AS songCount, " +
+            "(SELECT thumbnailUrl FROM playlist_songs WHERE playlistId = p.id " +
+            "ORDER BY position LIMIT 1) AS coverThumbnailUrl " +
+            "FROM playlists p ORDER BY p.lastUpdatedAt DESC"
+    )
+    suspend fun getAllWithCount(): List<PlaylistWithCount>
+
     @Query("SELECT * FROM playlists WHERE id = :id")
     fun observePlaylist(id: Long): Flow<PlaylistEntity?>
 

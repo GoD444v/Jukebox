@@ -9,6 +9,13 @@ home directory.
 > password and must never sign a release APK. Release signing credentials stay
 > outside the repository and are never committed.
 
+We're sorry about v2.0.0: it was signed with a debug key that was never
+backed up, and that key is lost. This key is backed up now — it is committed
+in this repository on purpose (yes, the debug key is in the repo), its
+checksum sits beside it, and `app/build.gradle.kts` signs the `debug` build
+type with it, so debug builds never depend on a developer's home directory
+again. Release signing still uses a separate private key outside the repo.
+
 ## Files
 
 | File | Purpose |

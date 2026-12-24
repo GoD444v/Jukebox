@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/app-icons/icon1.jpg" alt="Jukebox Logo" width="120"/>
+  <img src="assets/app-icons/icon1-liquid-glass.png" alt="Jukebox Logo" width="120"/>
 
   <h1>Jukebox</h1>
 
@@ -28,11 +28,20 @@ mobile loads without a build step.
 
 > [!IMPORTANT]
 > Jukebox is in **early development**. Expect rough edges and missing features.
-> The source tree is version **2.1.0**. The newest published APK is still
-> **v2.0.0**, which was built before the rename; see
-> [Installation & Setup](#installation--setup) before upgrading. Updates are
-> checked in the app against GitHub Releases, and every download goes through
-> the official website.
+> The source tree is version **2.5.0**. The newest published APK is
+> **v2.5.0**. Because v2.0.0 was signed with the lost debug key and uses
+> the old package name, Android installs 2.5.0 alongside it rather than
+> updating; see [Installation & Setup](#installation--setup) before
+> upgrading. Updates are checked in the app against GitHub Releases, and
+> every download goes through the official website.
+>
+> We're sorry about one thing: v2.0.0 was signed with an Android debug key
+> that we failed to back up, and that key is lost. The debug key is backed
+> up now — a public, debug-only copy is committed in this repository
+> (`keystore/debug.keystore`; yes, the debug key is in the repo, with its
+> checksum and fingerprints documented in `keystore/README.md`) and the
+> debug build signs with it. Release builds still use a separate private
+> release key kept outside the repo.
 
 ## Table of Contents
 
@@ -65,7 +74,8 @@ architecture, modularity, and high performance.
   asynchronous data streams and state management. The `website/` folder is
   plain HTML/CSS/JS and is shipped separately.
 - **UI Framework:** Jetpack Compose (Material 3) with a custom VoxMusic-inspired
-  design system — 6 palettes + custom palette builder, 3px borders, offset-shadow
+  design system — 9 preset palettes (6 Vox originals + 3 Jukebox-tuned) + custom
+  palette builder, two-colour picker dots, 3px borders, offset-shadow
   "chunky" components.
 - **Architecture:** MVVM (Model-View-ViewModel). State is managed via `StateFlow`
   and hoisted where appropriate. No Hilt, no NavHost — tab state lives in
@@ -99,9 +109,13 @@ architecture, modularity, and high performance.
 
 **Lyrics Under the Hood**
 
-- **Multi-provider fan-out:** Tier-ranked lyrics fetch across Kpoe/LyricsPlus,
-  Kugou (KRC decode ported from `kugou-lyric`), Unison (TTML parse), and LRCLIB —
-  with automatic best-pick and style customization. See [NOTICE](NOTICE).
+- **Multi-provider fan-out:** one automatic race per song across
+  Kpoe/LyricsPlus, Kugou (KRC decode ported from `kugou-lyric`, now
+  hash-first), Unison (TTML parse), LRCLIB (ISRC fast path), Bini
+  (identify → ISRC), lrc.red (ISRC), Genius (plain UA), Portato/BetterLyrics
+  (QQ QRC endpoint + QRC parser), and YouTube captions — with automatic
+  best-pick, style customization, and the Laya-style picker states.
+  See [NOTICE](NOTICE).
 
 ## Features
 
@@ -121,6 +135,15 @@ Release notes and the current roadmap live in
   chunky controls, with a wavy seek bar and a wavy play/pause stamp.
 - **Player Appearance** — Background style, button colors, slider style, and
   a hide-volume-slider switch in Settings.
+- **Ringtone Maker** — Set any YouTube song as ringtone: trimmer with live
+  looping preview and presets, up to 5 minutes, really cut with ffmpeg and
+  saved to system Ringtones, then chosen in the system picker.
+- **Sleep Timer** — Stop after the current track or after a chosen time,
+  with a live countdown and an End shortcut.
+- **Song DNA** — Track overview, artist bio, and credits (performers,
+  writers, producers, label, release date) parsed from official descriptions,
+  with a Wikipedia fallback. Song info shows the full description, upload
+  date, subscribers, and likes/dislikes.
 - **Queue Persistence** — Queue and position survive restarts (resumes paused,
   never auto-plays).
 - **Repeat / Shuffle** — Full playback mode support.
@@ -143,7 +166,9 @@ Release notes and the current roadmap live in
   playlist overflow.
 
 - **Albums Browser** — Explore albums with detail pages.
-- **Local Media** — Scan and play on-device audio files.
+- **Local Media** — Scan and play on-device audio files. Press and hold any
+  local song for Play next / Add to queue / Share / Edit Tags / Information /
+  Set as Ringtone / Hide from Local / Delete — no per-row dots.
 
 </details>
 
@@ -180,18 +205,27 @@ Release notes and the current roadmap live in
   and MetroLyrics.
 - **Style Customization** — Font size, highlight, alignment, and word-timings
   toggle.
-- **Multi-Provider** — Kpoe/LyricsPlus, Kugou, Unison, and LRCLIB with
-  automatic best-pick.
+- **Multi-Provider** — a priority registry of sources (Kpoe/LyricsPlus,
+  Kugou, Unison, LRCLIB, Bini, lrc.red, Genius, Portato/BetterLyrics,
+  YouTube captions, and more) with automatic best-pick. The picker shows
+  each source's race result — found, fetching, not found, or not fetched
+  yet — and tapping an unfetched row fetches it while the picker stays
+  open; not-found sources are not requested twice. SimpMusic and
+  Megalobiz are hidden, as in Laya.
 
 </details>
 
 <details>
 <summary><b>Customization</b></summary>
 
-- **Theme Palettes** — 6 curated palettes + custom palette builder.
+- **Theme Palettes** — 9 presets (6 Vox originals + 3 Jukebox-tuned) + custom
+  palette builder; saved choices under removed ids alias to the Vox originals.
+- **Dynamic Color & Glass** — Material You dynamic color from the wallpaper,
+  and glass surfaces on lyrics/player cards (with a reduce-dynamic-blur
+  option that fills them solid).
 - **Light / Dark / System** — Full theme mode support.
 - **Reorderable Tabs** — Customize bottom navigation order (persisted).
-- **Switchable App Icons** — 3 launcher icons to choose from.
+- **Switchable App Icons** — 6 launcher icons to choose from.
 
 </details>
 
@@ -207,10 +241,14 @@ source of truth for every build.
 
 > [!WARNING]
 > **Upgrading from v2.0.0.** The published `Nebula-v2.0.0.apk` predates the
-> rename, was debug-signed, and uses the old `nebula.music` package. The 2.1.0
-> build uses `jukebox.music` and a new release key, so Android installs it
-> alongside the old app instead of updating it. Back up your playlists and
-> settings, uninstall the old app, then install the new build. The
+> rename, was debug-signed, and uses the old `nebula.music` package. We're
+> sorry: the debug key that signed v2.0.0 was not backed up and is lost, so
+> no future build can update over it. The 2.5.0 build uses `jukebox.music`
+> and a new release key, so Android installs it alongside the old app
+> instead of updating it. Back up your playlists and settings, uninstall
+> the old app, then install the new build. The debug key is backed up now —
+> `keystore/debug.keystore` is committed in this repo for debug builds
+> (debug only; release signing stays outside the repo). The
 > [trust center](https://god444v.github.io/Jukebox/security.html) lists the
 > v2.0.0 hashes and explains the signing change.
 
@@ -289,6 +327,8 @@ Sincere thanks to:
 | [Unison](https://github.com/unison-music) | Lyrics API |
 | [LyricsPlus](https://github.com/lyricsplus) | Lyrics API |
 | [LRCLIB](https://github.com/tranxuanthang/lrcget) | Lyrics API |
+| [Wikipedia](https://en.wikipedia.org) | Artist bios + song stories for Song DNA (best-effort fallback) |
+| [ReturnYouTubeDislike](https://returnyoutubedislikeapi.com) | Like/dislike counts in Song info (best-effort; hidden when it refuses) |
 
 Full attributions: [NOTICE](NOTICE).
 

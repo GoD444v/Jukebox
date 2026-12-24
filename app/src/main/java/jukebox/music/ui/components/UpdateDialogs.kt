@@ -22,8 +22,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -35,6 +37,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import jukebox.music.data.ChangelogSection
+import jukebox.music.data.PlayerAppearancePrefs
 import jukebox.music.data.UpdateResult
 import jukebox.music.data.WhatsNewInfo
 import jukebox.music.ui.theme.BorderBlack
@@ -242,7 +245,7 @@ private fun UpdateAvailableBody(update: UpdateResult.UpdateAvailable) {
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 fontWeight = FontWeight.Black,
                 fontSize = 9.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onTertiary
             )
         }
     }
@@ -293,11 +296,44 @@ private fun DialogShell(
     body: @Composable ColumnScope.() -> Unit,
     actions: @Composable RowScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(28.dp)
+    val chunkyShape = RoundedCornerShape(16.dp)
+    val menuTypography = MaterialTheme.typography
     // Same screen-aware cap as ChunkyWindow, so the actions never fall off a
     // short screen. The body scrolls instead.
     val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp - 240.dp)
         .coerceIn(160.dp, 420.dp)
+    // Follows Liquid Glass like ChunkyWindow: on = Laya glass, off = chunky.
+    val glassOn = jukebox.music.data.PlayerAppearancePrefs.liquidMenusEffective &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+        LocalDialogBackdrop.current != null
+
+    @Composable
+    fun ColumnScope.ShellBody() {
+        Text(
+            title,
+            fontWeight = FontWeight.Black,
+            fontSize = 18.sp,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxBodyHeight)
+                .verticalScroll(rememberScrollState())
+        ) {
+            body()
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            actions()
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -311,49 +347,50 @@ private fun DialogShell(
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Cap on tablets; full width on phones, with the 3D extrusion
-            // shadow sized to the card rather than the window.
             Box(
                 modifier = Modifier
                     .widthIn(max = 480.dp)
                     .fillMaxWidth()
             ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = 5.dp, y = 5.dp)
-                        .clip(shape)
-                        .background(MaterialTheme.colorScheme.outline)
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(3.dp, BorderBlack, shape)
-                        .padding(20.dp)
-                ) {
-                    Text(
-                        title,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                if (glassOn) {
+                    // Laya glass (see ChunkyWindow): cached sibling layer
+                    // behind the scrolling body, so scrolling never re-blurs.
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(shape)
+                            .graphicsLayer()
+                            .liquidGlassSurface(
+                                shape,
+                                surfaceTint = glassMenuTint(),
+                                backdropOverride = LocalDialogBackdrop.current
+                            )
+                            .border(GlassEdgeWidth, GlassEdgeColor, shape)
                     )
-                    Spacer(Modifier.height(12.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = maxBodyHeight)
-                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp)
                     ) {
-                        body()
+                        ShellBody()
                     }
-                    Spacer(Modifier.height(18.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 5.dp, y = 5.dp)
+                            .clip(chunkyShape)
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(chunkyShape)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(3.dp, BorderBlack, chunkyShape)
+                            .padding(20.dp)
                     ) {
-                        actions()
+                        ShellBody()
                     }
                 }
             }
@@ -369,15 +406,21 @@ private fun DialogButton(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val darkMenu = LocalDarkGlassMenu.current
     Box(
         modifier = modifier
             .height(46.dp)
             .clip(shape)
             .background(
-                if (primary) MaterialTheme.colorScheme.tertiary
+                if (darkMenu) androidx.compose.ui.graphics.Color.White.copy(alpha = if (primary) 0.28f else 0.12f)
+                else if (primary) MaterialTheme.colorScheme.tertiary
                 else MaterialTheme.colorScheme.surface
             )
-            .border(3.dp, BorderBlack, shape)
+            .border(
+                if (darkMenu) 1.dp else 3.dp,
+                if (darkMenu) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.38f) else BorderBlack,
+                shape
+            )
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -385,7 +428,8 @@ private fun DialogButton(
             label,
             fontWeight = FontWeight.Black,
             fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurface
+            color = if (darkMenu) androidx.compose.ui.graphics.Color.White
+            else MaterialTheme.colorScheme.onSurface
         )
     }
 }

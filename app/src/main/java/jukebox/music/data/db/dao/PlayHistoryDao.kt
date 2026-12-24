@@ -19,6 +19,10 @@ interface PlayHistoryDao {
     @Query("DELETE FROM play_history")
     suspend fun clear()
 
+    /** Every play of one song (Laya's per-song "Remove from history"). */
+    @Query("DELETE FROM play_history WHERE videoId = :videoId")
+    suspend fun deleteForVideo(videoId: String)
+
     @Query("SELECT * FROM play_history ORDER BY playedAt DESC, id DESC")
     fun observeAll(): Flow<List<PlayHistoryEntity>>
 

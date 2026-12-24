@@ -78,6 +78,12 @@ import jukebox.music.data.db.entities.PlaylistSongEntity
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.data.export.AudioExport
 import jukebox.music.data.models.SearchResult
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.glassOnColor
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.components.SongInfoDialog
 import jukebox.music.ui.components.AddToPlaylistDialog
 import jukebox.music.ui.components.AddSongsDialog
@@ -816,6 +822,9 @@ private fun DownloadedPlaylistContent(
 
             LazyColumn(
                 state = listState,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    bottom = 24.dp + jukebox.music.ui.components.LocalBarsBottomPadding.current
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -910,6 +919,7 @@ private fun DownloadedPlaylistContent(
  */
 @Composable
 private fun CoverArt(thumbnailUrl: String?, size: androidx.compose.ui.unit.Dp) {
+    val glassOn = glassEnabled()
     if (!thumbnailUrl.isNullOrBlank()) {
         AsyncImage(
             model = thumbnailUrl,
@@ -919,7 +929,7 @@ private fun CoverArt(thumbnailUrl: String?, size: androidx.compose.ui.unit.Dp) {
             modifier = Modifier
                 .size(size)
                 .clip(RoundedCornerShape(20.dp))
-                .border(3.dp, BorderBlack, RoundedCornerShape(20.dp))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(20.dp))
         )
     } else {
         Box(
@@ -927,7 +937,7 @@ private fun CoverArt(thumbnailUrl: String?, size: androidx.compose.ui.unit.Dp) {
                 .size(size)
                 .clip(RoundedCornerShape(20.dp))
                 .background(MintTeal)
-                .border(3.dp, BorderBlack, RoundedCornerShape(20.dp)),
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(20.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -951,7 +961,9 @@ private fun DownloadedSongRow(
     onPlay: () -> Unit,
     onShowInfo: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -960,13 +972,14 @@ private fun DownloadedSongRow(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp)
                 )
                 // The row itself plays the song. The reference implementation does the same:
                 // inside a playlist, tap plays from here rather than starting a radio.
@@ -1035,12 +1048,13 @@ private fun DownloadedSongRow(
  */
 @Composable
 private fun PlaylistCover(thumbnailUrl: String?, size: androidx.compose.ui.unit.Dp) {
+    val glassOn = glassEnabled()
     Box(
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(18.dp))
             .background(MintTeal)
-            .border(3.dp, BorderBlack, RoundedCornerShape(18.dp))
+            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(18.dp))
     ) {
         if (!thumbnailUrl.isNullOrBlank()) {
             AsyncImage(
@@ -1078,22 +1092,23 @@ private fun PlaylistCover(thumbnailUrl: String?, size: androidx.compose.ui.unit.
  */
 @Composable
 internal fun VoxPlayAllButton(onClick: () -> Unit, modifier: Modifier = Modifier, accent: Color = SunnyYellow) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(14.dp)
     val shadow = MaterialTheme.colorScheme.outline
     Box(
         modifier = modifier
             .height(PLAY_ALL_HEIGHT)
-            .drawBehind {
+            .then(if (!glassOn) Modifier.drawBehind {
                 drawRoundRect(
                     color = shadow,
                     topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
                     size = size,
                     cornerRadius = CornerRadius(14.dp.toPx())
                 )
-            }
+            } else Modifier)
             .clip(shape)
-            .background(accent)
-            .border(3.dp, BorderBlack, shape)
+            .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(accent))
+            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -1102,7 +1117,7 @@ internal fun VoxPlayAllButton(onClick: () -> Unit, modifier: Modifier = Modifier
             Icon(
                 Icons.Filled.PlayArrow,
                 contentDescription = null,
-                tint = BorderBlack,
+                tint = if (glassOn) glassOnColor() else BorderBlack,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -1110,7 +1125,7 @@ internal fun VoxPlayAllButton(onClick: () -> Unit, modifier: Modifier = Modifier
                 "PLAY ALL",
                 fontWeight = FontWeight.Black,
                 fontSize = 12.sp,
-                color = BorderBlack
+                color = if (glassOn) glassOnColor() else BorderBlack
             )
         }
     }
@@ -1128,26 +1143,27 @@ internal fun VoxPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(14.dp)
     val shadow = MaterialTheme.colorScheme.outline
     // Surface-filled pills carry the theme ink, not BorderBlack: a black icon on a
     // near-black face disappears in every dark palette (Shuffle / Share in AMOLED).
     // Same luminance rule the theme itself uses for its on-colors.
-    val ink = if (accent.luminance() > 0.5f) BorderBlack else MaterialTheme.colorScheme.onSurface
+    val ink = if (glassOn) glassOnColor() else if (accent.luminance() > 0.5f) BorderBlack else MaterialTheme.colorScheme.onSurface
     Box(
         modifier = modifier
             .height(PLAY_ALL_HEIGHT)
-            .drawBehind {
+            .then(if (!glassOn) Modifier.drawBehind {
                 drawRoundRect(
                     color = shadow,
                     topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
                     size = size,
                     cornerRadius = CornerRadius(14.dp.toPx())
                 )
-            }
+            } else Modifier)
             .clip(shape)
-            .background(accent)
-            .border(3.dp, BorderBlack, shape)
+            .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(accent))
+            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -1176,28 +1192,31 @@ private fun VoxArrow(
     description: String,
     onClick: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     val size = 30.dp
     Box(modifier = Modifier.padding(start = 2.dp)) {
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 3.dp, y = 3.dp)
+                    .size(size)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         Box(
             modifier = Modifier
-                .offset(x = 3.dp, y = 3.dp)
                 .size(size)
                 .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
-        Box(
-            modifier = Modifier
-                .size(size)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.tertiary)
-                .border(2.5.dp, BorderBlack, RoundedCornerShape(10.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(10.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                .border(if (glassOn) GlassEdgeWidth else 2.5.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(10.dp))
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon,
                 contentDescription = description,
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = MaterialTheme.colorScheme.onTertiary,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -1219,7 +1238,9 @@ internal fun ChunkyIconButton(
     size: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
@@ -1227,12 +1248,13 @@ internal fun ChunkyIconButton(
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(RoundedCornerShape(16.dp))
-                .background(tint)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(tint))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {

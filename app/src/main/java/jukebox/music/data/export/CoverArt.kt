@@ -32,7 +32,10 @@ internal object CoverArt {
     fun fetch(song: SearchResult): Image? {
         for (url in candidates(song)) {
             val bytes = runCatching { download(url) }.getOrNull() ?: continue
-            classify(bytes)?.let { return it }
+            classify(bytes)?.let {
+                android.util.Log.i("JukeboxExport", "cover ok ${bytes.size}B from ${url.take(70)}")
+                return it
+            }
         }
         runCatching {
             android.util.Log.w("JukeboxExport", "No usable cover for ${song.videoId}")
@@ -45,6 +48,11 @@ internal object CoverArt {
         val out = LinkedHashSet<String>()
         val id = song.videoId
         // A local file's id is "local:<path>" and has no thumbnail host.
+        // A sized row thumbnail (lh3/ggpht "=w60-h60" and friends) upgraded to
+        // 600px is one fast CDN hit and, when the row came from a screen the
+        // user just saw, usually already warm — trying it before the maxres
+        // walk keeps a healthy-network export from paying sequential 404s.
+        upgradeSize(normalize(song.thumbnailUrl))?.let(out::add)
         if (!id.startsWith("local:") && id.length == 11) {
             // maxres is the sharpest cover and 404s for older uploads, so the
             // known-available sizes follow it rather than replacing it. It goes
@@ -60,6 +68,21 @@ internal object CoverArt {
             normalize(song.thumbnailUrl)?.let(out::add)
         }
         return out.toList()
+    }
+
+    /**
+     * Rewrites a googleusercontent/ggpht size suffix (`=w60-h60`, `/w60-h60/`)
+     * to a 600px request; null when the URL carries no such suffix, so callers
+     * keep their existing candidate order for fixed-size thumbnails.
+     */
+    internal fun upgradeSize(url: String?): String? {
+        val raw = url ?: return null
+        if (!raw.contains("googleusercontent.com") && !raw.contains("ggpht.com")) return null
+        val endSized = Regex("=w\\d+-h\\d+[^/]*$")
+        if (endSized.containsMatchIn(raw)) return raw.replace(endSized, "=w600-h600-l90-rj")
+        val pathSized = Regex("/w\\d+-h\\d+[^/]*/")
+        if (pathSized.containsMatchIn(raw)) return raw.replace(pathSized, "/w600-h600-l90-rj/")
+        return null
     }
 
     /**

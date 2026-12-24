@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive (API 26+) version of icon 6 (Paper Music): the full pastel artwork is baked
+     into the background scaled so the paper-cut blob fits inside the visible mask circle,
+     with the artwork's pale gradient extended to fill the whole background, so the icon
+     is pastel edge-to-edge with the blob centred and unclipped. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_icon7_bg" />
+    <foreground android:drawable="@drawable/ic_icon_foreground_clear" />
+</adaptive-icon>

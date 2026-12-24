@@ -92,7 +92,7 @@ fun NowPlayingScreen(vm: PlayerViewModel = viewModel()) {
                     vm.currentSongTitle,
                     fontWeight = FontWeight.Black,
                     fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onTertiary
                 )
             }
         }
@@ -106,7 +106,7 @@ fun NowPlayingScreen(vm: PlayerViewModel = viewModel()) {
                     .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
                     .padding(horizontal = 20.dp, vertical = 6.dp)
             ) {
-                Text("Loading...", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("Loading...", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onTertiary)
             }
         } else if (vm.currentArtist.isNotBlank()) {
             Spacer(modifier = Modifier.height(8.dp))

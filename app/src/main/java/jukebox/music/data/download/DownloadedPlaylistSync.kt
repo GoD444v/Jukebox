@@ -43,14 +43,22 @@ data class DownloadedSong(
  */
 class DownloadedPlaylistSync(private val dao: PlaylistDao) {
 
+    // Download completions run concurrently (up to 4 parallel); the
+    // check-then-insert of the system playlist and nextPosition reads must
+    // be atomic or two completions can create duplicate system playlists
+    // or tied positions.
+    private val lock = Any()
+
     suspend fun ensureExists(): Long {
         dao.getSystemPlaylistBlocking()?.let { return it.id }
         return dao.insertSystemPlaylist(DEFAULT_NAME)
     }
 
     suspend fun onCompleted(song: SearchResult) {
-        val id = ensureExists()
-        dao.insertSongs(
+        synchronized(lock) {
+            val id = kotlinx.coroutines.runBlocking { ensureExists() }
+            kotlinx.coroutines.runBlocking {
+                dao.insertSongs(
             listOf(
                 PlaylistSongEntity(
                     playlistId = id,
@@ -62,6 +70,8 @@ class DownloadedPlaylistSync(private val dao: PlaylistDao) {
                 )
             )
         )
+                }
+            }
     }
 
     suspend fun onRemoved(videoId: String) {

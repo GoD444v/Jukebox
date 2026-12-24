@@ -133,12 +133,16 @@ internal class Mp3Encoder(
             out: OutputStream,
             title: String,
             artist: String,
-            cover: CoverArt.Image? = null
+            cover: CoverArt.Image? = null,
+            lyrics: String = "",
+            album: String = ""
         ) {
             val body = ByteArrayOutputStream()
             textFrame(body, "TIT2", title)
             textFrame(body, "TPE1", artist)
+            textFrame(body, "TALB", album)
             cover?.let { apicFrame(body, it) }
+            if (lyrics.isNotBlank()) usltFrame(body, lyrics)
             if (body.size() == 0) return
 
             val frames = body.toByteArray()
@@ -200,6 +204,32 @@ internal class Mp3Encoder(
             out.write(3) // front cover
             out.write(0) // empty description
             out.write(cover.bytes)
+        }
+
+        /**
+         * USLT (unsynchronised lyrics): encoding 1 (UTF-16 with BOM, the same
+         * convention as [textFrame]), language "eng", an empty description,
+         * then the lyric text (LRC-timestamped when the source was synced, so
+         * players that parse LRC show it timed; plain otherwise).
+         */
+        private fun usltFrame(out: ByteArrayOutputStream, lyrics: String) {
+            val text = lyrics.toByteArray(Charsets.UTF_16) // BOM + BE units
+            // encoding(1) + "eng"(3) + empty description: BOM(2) + terminator(2)
+            val frameSize = 1 + 3 + 2 + 2 + text.size
+            out.write("USLT".toByteArray(Charsets.ISO_8859_1))
+            out.write((frameSize shr 24) and 0xFF)
+            out.write((frameSize shr 16) and 0xFF)
+            out.write((frameSize shr 8) and 0xFF)
+            out.write(frameSize and 0xFF)
+            out.write(0)
+            out.write(0)
+            out.write(1) // UTF-16 with BOM
+            out.write("eng".toByteArray(Charsets.ISO_8859_1))
+            out.write(0xFE)
+            out.write(0xFF) // BOM-only empty description...
+            out.write(0)
+            out.write(0) // ...then its terminator
+            out.write(text)
         }
     }
 }

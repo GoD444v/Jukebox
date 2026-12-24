@@ -117,7 +117,7 @@
     const result = $("[data-hash-result]", root);
     const computed = $("[data-hash-computed]", root);
     const expected = (root.getAttribute("data-expected") || "").toLowerCase();
-    const version = root.getAttribute("data-release") || "v2.0.0";
+    const version = root.getAttribute("data-release") || "v2.5.0";
 
     if (!input || !status || !expected) return;
     if (!window.crypto || !window.crypto.subtle || !window.TextEncoder) return;

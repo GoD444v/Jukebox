@@ -27,6 +27,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import jukebox.music.data.PlayerAppearancePrefs
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.MintTeal
 import jukebox.music.ui.theme.JukeboxTheme
@@ -46,6 +52,7 @@ private val stubAlbums = listOf(
 
 @Composable
 fun AlbumsScreen() {
+    val glassOn = glassEnabled()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -53,27 +60,31 @@ fun AlbumsScreen() {
             .padding(16.dp)
     ) {
         Box {
-            Box(
-                modifier = Modifier
-                    .offset(x = 5.dp, y = 5.dp)
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
-            ) {
-                Text("VINYL & CASSETTE RELEASES", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 5.dp, y = 5.dp)
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                ) {
+                    Text("VINYL & CASSETTE RELEASES", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                }
             }
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(50.dp))
+                    .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(50.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.primary))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(50.dp))
                     .padding(horizontal = 20.dp, vertical = 10.dp)
             ) {
                 Text(
                     "VINYL & CASSETTE RELEASES",
                     fontWeight = FontWeight.Black,
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    // Under Nothing, primary == onSurface; flip ink to onPrimary.
+                    color = if (PlayerAppearancePrefs.nothingStyle) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurface
                 )
             }
         }
@@ -85,23 +96,25 @@ fun AlbumsScreen() {
         Spacer(modifier = Modifier.height(8.dp))
 
         Box {
-            Box(
-                modifier = Modifier
-                    .offset(x = 4.dp, y = 4.dp)
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                Text("123 ALBUMS", color = BorderBlack, fontSize = 12.sp)
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 4.dp, y = 4.dp)
+                        .clip(RoundedCornerShape(50.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Text("123 ALBUMS", color = BorderBlack, fontSize = 12.sp)
+                }
             }
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50.dp))
-                    .background(MaterialTheme.colorScheme.tertiary)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(50.dp))
+                    .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(50.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(50.dp))
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Text("123 ALBUMS", fontWeight = FontWeight.Black, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("123 ALBUMS", fontWeight = FontWeight.Black, fontSize = 12.sp, color = MaterialTheme.colorScheme.onTertiary)
             }
         }
 
@@ -111,7 +124,7 @@ fun AlbumsScreen() {
             columns = GridCells.Fixed(2),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 8.dp),
+            contentPadding = PaddingValues(bottom = 8.dp + jukebox.music.ui.components.LocalBarsBottomPadding.current),
             modifier = Modifier.fillMaxSize()
         ) {
             items(stubAlbums) { album ->
@@ -123,32 +136,35 @@ fun AlbumsScreen() {
 
 @Composable
 private fun AlbumCard(title: String, tracks: Int) {
+    val glassOn = glassEnabled()
     Box {
-        Box(
-            modifier = Modifier
-                .offset(x = 4.dp, y = 4.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.outline)
-                .padding(bottom = 0.dp)
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(title, fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                Text("$tracks tracks", fontSize = 12.sp, color = TextGrey())
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 4.dp, y = 4.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+                    .padding(bottom = 0.dp)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(title, fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text("$tracks tracks", fontSize = 12.sp, color = TextGrey())
+                }
             }
         }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(20.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(20.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(20.dp))
                 .padding(12.dp)
         ) {
             Box(
@@ -157,7 +173,7 @@ private fun AlbumCard(title: String, tracks: Int) {
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MintTeal)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(12.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

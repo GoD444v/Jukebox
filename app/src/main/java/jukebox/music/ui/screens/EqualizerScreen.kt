@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -52,7 +54,15 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 import jukebox.music.player.JukeboxEqualizer
+import jukebox.music.data.EqStyle
+import jukebox.music.data.PlayerAppearancePrefs
 import jukebox.music.ui.components.ImmersiveMode
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.glassOnColor
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.theme.BorderBlack
 
 /**
@@ -69,27 +79,45 @@ import jukebox.music.ui.theme.BorderBlack
  */
 @Composable
 fun EqualizerScreen(onDismiss: () -> Unit) {
-    BackHandler { onDismiss() }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        // The dialog owns its window, so immersion is set on that window (same
-        // as the fullscreen lyrics page); the paddings below collapse to 0.
-        ImmersiveMode(enabled = true)
+        EqualizerContent(onDismiss)
+    }
+}
+
+/**
+ * The studio equalizer body as a plain full-screen overlay (no Dialog
+ * window). The player renders this directly instead of [EqualizerScreen]:
+ * a Compose Dialog pads its content by the status-bar inset inside its
+ * window, leaving a transparent strip above the header where the player
+ * showed through — the activity window is edge-to-edge, so an overlay
+ * draws truly full-bleed to the top. Immersion is set on the activity
+ * window here (the player does not hide bars itself, so showing them
+ * again on close is harmless).
+ */
+@Composable
+fun EqualizerContent(onDismiss: () -> Unit) {
+    BackHandler { onDismiss() }
+    ImmersiveMode(enabled = true)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .padding(top = 10.dp, bottom = 16.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 24.dp, bottom = 20.dp),
+                    .padding(bottom = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -140,23 +168,17 @@ fun EqualizerScreen(onDismiss: () -> Unit) {
     }
 }
 
-/** Yellow banner title, Vox's studio-label badge. */
+/** Yellow banner title, Vox's studio-label badge. Flat in Modern style. */
 @Composable
 private fun VoxBanner(text: String) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(14.dp)
-    Box {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 3.dp, y = 3.dp)
-                .clip(shape)
-                .background(BorderBlack)
-        )
+    if (PlayerAppearancePrefs.eqStyle == EqStyle.MODERN) {
         Box(
             modifier = Modifier
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.tertiary)
-                .border(3.dp, BorderBlack, shape)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .padding(horizontal = 14.dp, vertical = 7.dp)
         ) {
             Text(
@@ -165,45 +187,13 @@ private fun VoxBanner(text: String) {
                 fontSize = 12.sp,
                 letterSpacing = 2.sp,
                 maxLines = 1,
-                color = BorderBlack
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
+        return
     }
-}
-
-/** Square chunky icon button for the top bar: extrusion shadow, black border. */
-@Composable
-private fun EqIconBtn(icon: ImageVector, description: String, bg: Color, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
     Box {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(shape)
-                .background(BorderBlack)
-        )
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier
-                .size(44.dp)
-                .clip(shape)
-                .background(bg)
-                .border(3.dp, BorderBlack, shape)
-        ) {
-            // Ink follows onSurface, not BorderBlack: on the AMOLED theme the
-            // button's surface is pure black and a near-black icon vanished.
-            Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
-/** Preset pill: shadow drops away exactly on the selected one, like Vox's chips. */
-@Composable
-private fun EqChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
-    Box {
-        if (!selected) {
+        if (!glassOn) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -215,11 +205,79 @@ private fun EqChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .clip(shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text,
+                fontWeight = FontWeight.Black,
+                fontSize = 12.sp,
+                letterSpacing = 2.sp,
+                maxLines = 1,
+                color = if (glassOn) glassOnColor() else BorderBlack
+            )
+        }
+    }
+}
+
+/** Square chunky icon button for the top bar: extrusion shadow, black border. */
+@Composable
+private fun EqIconBtn(icon: ImageVector, description: String, bg: Color, onClick: () -> Unit) {
+    val glassOn = glassEnabled()
+    val shape = RoundedCornerShape(12.dp)
+    if (PlayerAppearancePrefs.eqStyle == EqStyle.MODERN) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+        ) {
+            Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurface)
+        }
+        return
+    }
+    Box {
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(shape)
+                    .background(BorderBlack)
+            )
+        }
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(bg))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
+        ) {
+            // Ink follows onSurface, not BorderBlack: on the AMOLED theme the
+            // button's surface is pure black and a near-black icon vanished.
+            Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+/** Preset pill: shadow drops away exactly on the selected one, like Vox's chips. */
+@Composable
+private fun EqChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val glassOn = glassEnabled()
+    val shape = RoundedCornerShape(12.dp)
+    if (PlayerAppearancePrefs.eqStyle == EqStyle.MODERN) {
+        Box(
+            modifier = Modifier
+                .clip(shape)
                 .background(
-                    if (selected) MaterialTheme.colorScheme.tertiary
-                    else MaterialTheme.colorScheme.surface
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainer
                 )
-                .border(2.5.dp, BorderBlack, shape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 9.dp)
         ) {
@@ -228,7 +286,36 @@ private fun EqChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 fontWeight = FontWeight.Black,
                 fontSize = 11.sp,
                 maxLines = 1,
-                color = if (selected) BorderBlack else MaterialTheme.colorScheme.onSurface
+                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurface
+            )
+        }
+        return
+    }
+    Box {
+        if (!selected && !glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 3.dp, y = 3.dp)
+                    .clip(shape)
+                    .background(BorderBlack)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = if (selected) glassIndicatorTint() else null) else Modifier.background(if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 2.5.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+        ) {
+            Text(
+                label.uppercase(),
+                fontWeight = FontWeight.Black,
+                fontSize = 11.sp,
+                maxLines = 1,
+                color = if (glassOn && selected) glassOnColor() else if (selected) BorderBlack else MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -236,20 +323,32 @@ private fun EqChip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun EqCard() {
+    val glassOn = glassEnabled()
+    if (PlayerAppearancePrefs.eqStyle == EqStyle.MODERN) {
+        ModernEqCard()
+        return
+    }
     val bands = JukeboxEqualizer.bands
     Box(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(BorderBlack)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(BorderBlack)
+            )
+        }
         Column(
             modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(
+                    if (glassOn)
+                        Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp))
+                            .border(GlassEdgeWidth, GlassEdgeColor, RoundedCornerShape(16.dp))
+                    else Modifier.background(MaterialTheme.colorScheme.surface)
+                        .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                )
                 .padding(16.dp)
         ) {
             Row(
@@ -267,8 +366,8 @@ private fun EqCard() {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .border(2.dp, BorderBlack, RoundedCornerShape(8.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(8.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.primary))
+                        .border(if (glassOn) GlassEdgeWidth else 2.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -338,7 +437,144 @@ private fun EqCard() {
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "PREAMP",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "%+.1f dB".format(JukeboxEqualizer.preampDb),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            EqFader(
+                value = ((JukeboxEqualizer.preampDb + 12f) / 24f).coerceIn(0f, 1f),
+                thumb = MaterialTheme.colorScheme.primary,
+                vertical = false,
+                modifier = Modifier.fillMaxWidth().height(36.dp),
+                onValueChange = { v ->
+                    JukeboxEqualizer.applyPreampDb(v * 24f - 12f)
+                }
+            )
         }
+    }
+}
+
+/**
+ * Modern equalizer (Echo-style): flat card, one horizontal slider row per
+ * band with the frequency and gain labelled, same DSP state underneath.
+ */
+@Composable
+private fun ModernEqCard() {
+    val bands = JukeboxEqualizer.bands
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "${bands.size}-BAND EQUALIZER",
+                fontWeight = FontWeight.Black,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                JukeboxEqualizer.activePreset.uppercase(),
+                fontWeight = FontWeight.Black,
+                fontSize = 10.sp,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Switch(
+                checked = JukeboxEqualizer.enabled,
+                onCheckedChange = { JukeboxEqualizer.toggleEnabled() },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.tertiary,
+                    checkedTrackColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f),
+                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                )
+            )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        bands.forEachIndexed { i, band ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    freqLabel(band.freqHz).replace("\n", " "),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "%+.1f dB".format(band.levelMb / 100f),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Slider(
+                value = normF(band.levelMb),
+                onValueChange = { v -> JukeboxEqualizer.setBand(i, mBOf(v)) },
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "PREAMP",
+                fontWeight = FontWeight.Black,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "%+.1f dB".format(JukeboxEqualizer.preampDb),
+                fontWeight = FontWeight.Black,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Slider(
+            value = ((JukeboxEqualizer.preampDb + 12f) / 24f).coerceIn(0f, 1f),
+            onValueChange = { v -> JukeboxEqualizer.applyPreampDb(v * 24f - 12f) },
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        )
     }
 }
 
@@ -355,6 +591,7 @@ private fun EqFader(
     modifier: Modifier,
     onValueChange: (Float) -> Unit
 ) {
+    val glassOn = glassEnabled()
     val fraction = value.coerceIn(0f, 1f)
     Box(
         modifier
@@ -383,7 +620,7 @@ private fun EqFader(
                     .width(10.dp)
                     .fillMaxHeight()
                     .align(Alignment.Center)
-                    .border(2.5.dp, BorderBlack, RectangleShape)
+                    .border(if (glassOn) GlassEdgeWidth else 2.5.dp, if (glassOn) GlassEdgeColor else BorderBlack, RectangleShape)
             ) {
                 Box(
                     modifier = Modifier
@@ -407,19 +644,21 @@ private fun EqFader(
                             .offset(y = (-14).dp)
                             .requiredSize(28.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 3.dp, y = 3.dp)
-                                .clip(CircleShape)
-                                .background(BorderBlack)
-                        )
+                        if (!glassOn) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 3.dp, y = 3.dp)
+                                    .clip(CircleShape)
+                                    .background(BorderBlack)
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
                                 .clip(CircleShape)
                                 .background(thumb)
-                                .border(3.dp, BorderBlack, CircleShape)
+                                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, CircleShape)
                         )
                     }
                 }
@@ -430,7 +669,7 @@ private fun EqFader(
                     .fillMaxWidth()
                     .height(10.dp)
                     .align(Alignment.Center)
-                    .border(2.5.dp, BorderBlack, RectangleShape)
+                    .border(if (glassOn) GlassEdgeWidth else 2.5.dp, if (glassOn) GlassEdgeColor else BorderBlack, RectangleShape)
             ) {
                 Box(
                     modifier = Modifier
@@ -453,19 +692,21 @@ private fun EqFader(
                             .offset(x = 14.dp)
                             .requiredSize(28.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .offset(x = 3.dp, y = 3.dp)
-                                .clip(CircleShape)
-                                .background(BorderBlack)
-                        )
+                        if (!glassOn) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 3.dp, y = 3.dp)
+                                    .clip(CircleShape)
+                                    .background(BorderBlack)
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
                                 .clip(CircleShape)
                                 .background(thumb)
-                                .border(3.dp, BorderBlack, CircleShape)
+                                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, CircleShape)
                         )
                     }
                 }
@@ -480,6 +721,77 @@ private fun EqFader(
  */
 @Composable
 private fun SpatialCard() {
+    val glassOn = glassEnabled()
+    if (PlayerAppearancePrefs.eqStyle == EqStyle.MODERN) {
+        Text(
+            "SPACE & SPATIAL AUDIO FX",
+            fontWeight = FontWeight.Black,
+            fontSize = 15.sp,
+            letterSpacing = 1.sp,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        val shape = RoundedCornerShape(20.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .padding(16.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "3D VIRTUAL SURROUND SOUND",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "%d%%".format((JukeboxEqualizer.surroundStrength * 100).toInt()),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                value = JukeboxEqualizer.surroundStrength,
+                onValueChange = { JukeboxEqualizer.applySurroundStrength(it) },
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "CONCERT HALL REVERB",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "%d%%".format((JukeboxEqualizer.reverbLevel * 100).toInt()),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Slider(
+                value = JukeboxEqualizer.reverbLevel,
+                onValueChange = { JukeboxEqualizer.setReverb(it) },
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            )
+        }
+        return
+    }
     Text(
         "SPACE & SPATIAL AUDIO FX",
         fontWeight = FontWeight.Black,
@@ -489,18 +801,20 @@ private fun SpatialCard() {
     )
     Spacer(modifier = Modifier.height(10.dp))
     Box(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(BorderBlack)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(BorderBlack)
+            )
+        }
         Column(
             modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.secondary)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.secondary))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .padding(16.dp)
         ) {
             Row(

@@ -1,6 +1,9 @@
 package jukebox.music.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.lightweightGlassSurface
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,8 +84,9 @@ fun QueueSheet(vm: PlayerViewModel, onDismiss: () -> Unit, onBrowse: (String, St
         // Material's default surfaceContainer is not defined by the Vox palettes — the
         // exact unthemed-background problem that made SongMenuSheet abandon its
         // ModalBottomSheet. Naming the colour explicitly is what makes this sheet usable
-        // with the Vox design system.
-        containerColor = MaterialTheme.colorScheme.surface,
+        // with the Vox design system. With Liquid Glass on, the strong menu
+        // tint frosts the sheet over the backdrop like the other windows.
+        containerColor = if (glassEnabled()) glassMenuTint() else MaterialTheme.colorScheme.surface,
         dragHandle = { ChunkyDragHandle() },
         content = { QueueSheetContent(vm = vm, onDismiss = onDismiss, onBrowse = onBrowse, onListenTogether = onListenTogether, playlistsVm = playlistsVm) }
     )
@@ -321,7 +325,10 @@ private fun QueueRow(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
             )
         }
-        IconButton(onClick = onMenu) {
+        IconButton(
+            onClick = onMenu,
+            modifier = Modifier.then(if (glassEnabled()) Modifier.lightweightGlassSurface(CircleShape) else Modifier)
+        ) {
             Icon(
                 Icons.Filled.MoreVert,
                 contentDescription = "Queue options",

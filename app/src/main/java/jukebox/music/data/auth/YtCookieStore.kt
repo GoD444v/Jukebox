@@ -91,6 +91,21 @@ object YtCookieStore {
         }
     }
 
+    /**
+     * Fetch a fresh visitorData (Echo's refreshVisitorData) and persist it.
+     * A stale visitor id draws bot-classed player responses (every client
+     * UNPLAYABLE) while Echo — which refreshes — keeps playing on the same
+     * network. Returns the fresh value, or null when the fetch fails.
+     */
+    suspend fun refreshVisitorData(): String? {
+        val fresh = YtSession.fetchFreshVisitorData() ?: return null
+        if (fresh.isBlank()) return null
+        visitorData = fresh
+        dataStore?.edit { prefs -> prefs[VISITOR_DATA] = fresh }
+        Log.i(TAG, "visitorData refreshed: chars=${fresh.length}")
+        return fresh
+    }
+
     /** Suspends until cleared — same race as [save] on sign-out. */
     suspend fun clear() {
         cookie = ""

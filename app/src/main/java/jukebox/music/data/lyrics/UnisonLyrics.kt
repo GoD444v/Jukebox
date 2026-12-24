@@ -16,6 +16,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.xmlpull.v1.XmlPullParser
@@ -44,7 +46,7 @@ object UnisonLyrics {
                     if (durationMs > 0) parameter("duration", durationMs / 1000)
                 }.bodyAsText()
                 parseEnvelope(Json.parseToJsonElement(text) as? JsonObject)
-                    ?: fetchFuzzy(title.trim(), artist.trim())
+                    ?: fetchFuzzy(title.trim(), artist.trim(), durationMs)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 null
@@ -66,7 +68,7 @@ object UnisonLyrics {
     }
 
     /** Fuzzy fallback: /lyrics/search?q= → closest title+artist id → /lyrics/{id}. */
-    private suspend fun fetchFuzzy(title: String, artist: String): LyricsResponse? {
+    private suspend fun fetchFuzzy(title: String, artist: String, durationMs: Long = 0L): LyricsResponse? {
         val text = http.get("https://unison.boidu.dev/lyrics/search") {
             parameter("q", "$title $artist".trim())
         }.bodyAsText()
@@ -78,8 +80,16 @@ object UnisonLyrics {
             val s = o["song"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
             val a = o["artist"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
             val f = o["format"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
+            // A blank candidate artist must not pass a named-artist query
+            // (contains("") is always true), and a known duration must fit.
+            val artistOk = ca.isEmpty() || (a.isNotEmpty() && (a.contains(ca) || ca.contains(a)))
+            val candMs = o["duration"]?.jsonPrimitive?.let {
+                it.longOrNull?.times(1000) ?: it.doubleOrNull?.times(1000)?.toLong()
+            } ?: 0L
+            val durationOk = durationMs <= 0L || candMs <= 0L ||
+                kotlin.math.abs(candMs - durationMs) <= 15_000L
             (s == ct || (ct.isNotEmpty() && s.contains(ct)) || (s.isNotEmpty() && ct.contains(s))) &&
-                (ca.isEmpty() || a.contains(ca) || ca.contains(a)) &&
+                artistOk && durationOk &&
                 (f == "ttml" || f == "lrc")
         } ?: return null
         val id = hit["id"]?.jsonPrimitive?.contentOrNull ?: return null
@@ -94,14 +104,17 @@ object UnisonLyrics {
         parser.setInput(StringReader(raw))
         val out = ArrayList<LyricLine>(64)
         val lineText = StringBuilder()
-        val spanText = StringBuilder()
         var words = ArrayList<LyricWord>(8)
         // Untrimmed span texts, parallel to [words]: the only place the
         // syllable-vs-word boundary survives (see the </p> handling below).
         val rawSpans = ArrayList<String>(8)
         var inP = false
-        var inSpan = false
+        // Stack so nested syllable spans keep their parent text (a single
+        // cleared buffer lost everything before the nested span).
         var lineBegin = -1L
+        val spanStack = ArrayDeque<Triple<StringBuilder, Long, Boolean>>()
+        val spaceBefore = ArrayList<Boolean>()
+        var pendingSpace = false
         var spanStart = -1L
         var spanEnd = -1L
         var ev = parser.eventType
@@ -114,24 +127,47 @@ object UnisonLyrics {
                         lineText.clear()
                         words = ArrayList(8)
                         rawSpans.clear()
+                        spanStack.clear()
+                        spaceBefore.clear()
+                        pendingSpace = false
                     }
                     "span" -> if (inP) {
-                        inSpan = true
-                        spanText.clear()
-                        spanStart = ttmlTime(parser.getAttributeValue(null, "begin")) ?: -1L
+                        spanStack.addLast(
+                            Triple(
+                                StringBuilder(),
+                                ttmlTime(parser.getAttributeValue(null, "begin")) ?: -1L,
+                                pendingSpace
+                            )
+                        )
+                        pendingSpace = false
+                        spanStart = spanStack.last().second
                         spanEnd = ttmlTime(parser.getAttributeValue(null, "end")) ?: -1L
                     }
                 }
-                XmlPullParser.TEXT -> if (inSpan) spanText.append(parser.text) else if (inP) lineText.append(parser.text)
+                XmlPullParser.TEXT -> {
+                    val top = spanStack.lastOrNull()
+                    if (top != null) top.first.append(parser.text)
+                    else if (inP) {
+                        lineText.append(parser.text)
+                        if (parser.text.any { it.isWhitespace() }) pendingSpace = true
+                    }
+                }
                 XmlPullParser.END_TAG -> when (parser.name.substringAfter(':')) {
                     "span" -> {
-                        inSpan = false
-                        val w = spanText.toString().trim()
-                        if (inP && w.isNotEmpty() && spanStart >= 0) {
-                            words.add(LyricWord(w, spanStart, if (spanEnd >= 0) spanEnd else spanStart))
-                            rawSpans.add(spanText.toString())
+                        val popped = spanStack.removeLastOrNull()
+                        if (popped != null && inP) {
+                            val (buf, start, spaceBeforeSpan) = popped
+                            val w = buf.toString().trim()
+                            if (w.isNotEmpty() && start >= 0) {
+                                words.add(LyricWord(w, start, if (spanEnd >= 0) spanEnd else start))
+                                rawSpans.add(buf.toString())
+                                spaceBefore.add(spaceBeforeSpan)
+                            }
+                            // Nested text belongs to the parent span/line too.
+                            val parent = spanStack.lastOrNull()
+                            if (parent != null) parent.first.append(buf) else lineText.append(buf)
                         }
-                        if (inP) lineText.append(spanText)
+                        spanStart = spanStack.lastOrNull()?.second ?: -1L
                     }
                     "p" -> {
                         inP = false
@@ -144,7 +180,10 @@ object UnisonLyrics {
                             val nextRaw = rawSpans.getOrNull(i + 1)
                             val joinsNext = nextRaw != null && raw.isNotEmpty() &&
                                 !raw.last().isWhitespace() && !nextRaw.first().isWhitespace()
-                            if (joinsNext) word.copy(spaceAfter = false) else word
+                            // Whitespace text between spans is a word boundary
+                            // even when neither span carries it internally.
+                            val spaceAfter = !joinsNext || spaceBefore.getOrNull(i + 1) == true
+                            if (spaceAfter) word else word.copy(spaceAfter = false)
                         }
                         if (lineBegin >= 0 && text.isNotEmpty()) out.add(LyricLine(lineBegin, text, spaced))
                     }
@@ -163,20 +202,27 @@ object UnisonLyrics {
     /** Internal: shared with the Paxsenix/SimpMusic clients. */
     internal fun parseLrc(raw: String): List<LyricLine>? {
         val tag = Regex("""\[(\d+):(\d+)(?:[.:](\d+))?]""")
+        val offsetTag = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
+        val offsetMs = offsetTag.find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val out = ArrayList<LyricLine>(64)
         for (line in raw.lineSequence()) {
-            val m = tag.find(line) ?: continue
-            val text = line.substring(m.range.last + 1).trim()
-            if (text.isBlank()) continue
-            val min = m.groupValues[1].toLongOrNull() ?: continue
-            val sec = m.groupValues[2].toLongOrNull() ?: continue
-            val frac = m.groupValues[3]
-            val ms = min * 60_000 + sec * 1_000 + when (frac.length) {
-                0 -> 0L
-                2 -> (frac.toLongOrNull() ?: 0L) * 10 // centiseconds
-                else -> frac.take(3).toLongOrNull() ?: 0L // milliseconds
+            var cursor = 0
+            val times = mutableListOf<Long>()
+            while (true) {
+                val m = tag.find(line, cursor) ?: break
+                if (m.range.first != cursor) break
+                val min = m.groupValues[1].toLongOrNull() ?: break
+                val sec = m.groupValues[2].toLongOrNull() ?: break
+                val frac = m.groupValues[3]
+                val fracMs = frac.take(3).padEnd(3, '0').toLongOrNull()?.takeIf { frac.isNotEmpty() } ?: 0L
+                val ms = min * 60_000 + sec * 1_000 + fracMs
+                times.add((ms - offsetMs).coerceAtLeast(0L))
+                cursor = m.range.last + 1
             }
-            out.add(LyricLine(ms, text))
+            if (times.isEmpty()) continue
+            val text = line.substring(cursor).trim()
+            if (text.isBlank()) continue
+            times.forEach { out.add(LyricLine(it, text)) }
         }
         if (out.isEmpty()) return null
         out.sortBy { it.timeMs }; return out

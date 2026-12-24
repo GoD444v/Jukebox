@@ -54,9 +54,10 @@ app/src/main/java/jukebox/music/
                   SongMenuSheet, SongInfoDialog, AddToPlaylistDialog,
                   UpdateDialogs, ImmersiveMode
   ui/theme/       Color.kt, Theme.kt (ThemeStore, palettes), OnboardingStore.kt
-app/src/main/res/ mipmap-*/ic_icon{1,2,3}.png, drawable-xxxhdpi/ic_icon*_art.png,
+app/src/main/res/ mipmap-*/ic_icon{1,2,4,5,6,7}.png, drawable-xxxhdpi/ic_icon*_art.png,
                   drawable/ic_notification.xml, xml/ (backup_rules, data_extraction_rules)
-assets/app-icons/ icon1-vortex.png, icon1.jpg, icon2.jpeg, icon3.jpeg
+assets/app-icons/ icon1-liquid-glass.png, icon2-glass-finish.png, icon3-classic.png,
+                  icon4-metal-finish.png, icon5-vibrant-coral.png, icon6-paper-music.png
 ```
 
 ## 4. Design system (VoxMusic-inspired)

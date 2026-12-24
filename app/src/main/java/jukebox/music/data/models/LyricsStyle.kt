@@ -34,7 +34,15 @@ enum class LyricHighlight {
     APPLE_V2,
     VIVI,
     LYRICS_V2,
-    METRO_LYRICS
+    METRO_LYRICS,
+    // Kate word styles (per-word composable rendering, see WordFxLine).
+    POP,
+    HIGHLIGHTER,
+    PILL,
+    REVEAL,
+    WAVE,
+    STRETCH,
+    FOCUS
 }
 
 /** Lyrics look: persisted in the shared app prefs, no new dependency. */
@@ -43,6 +51,21 @@ object LyricsStyleStore {
     private const val KEY_MODE = "lyrics_highlight"
     private const val KEY_COLOR = "lyrics_word_color"
     private const val KEY_ROMANIZE = "lyrics_romanize"
+    // Per-language romanize toggles (Echo's LyricsRomanize* keys, defaults on).
+    const val KEY_ROMANIZE_JAPANESE = "lyrics_romanize_japanese"
+    const val KEY_ROMANIZE_CHINESE = "lyrics_romanize_chinese"
+    const val KEY_ROMANIZE_KOREAN = "lyrics_romanize_korean"
+    const val KEY_ROMANIZE_HINDI = "lyrics_romanize_hindi"
+    const val KEY_ROMANIZE_PUNJABI = "lyrics_romanize_punjabi"
+    const val KEY_ROMANIZE_RUSSIAN = "lyrics_romanize_russian"
+    const val KEY_ROMANIZE_UKRAINIAN = "lyrics_romanize_ukrainian"
+    const val KEY_ROMANIZE_SERBIAN = "lyrics_romanize_serbian"
+    const val KEY_ROMANIZE_BULGARIAN = "lyrics_romanize_bulgarian"
+    const val KEY_ROMANIZE_BELARUSIAN = "lyrics_romanize_belarusian"
+    const val KEY_ROMANIZE_KYRGYZ = "lyrics_romanize_kyrgyz"
+    const val KEY_ROMANIZE_MACEDONIAN = "lyrics_romanize_macedonian"
+    const val KEY_ROMANIZE_CYRILLIC_BY_LINE = "lyrics_romanize_cyrillic_by_line"
+    const val KEY_ROMANIZE_AS_MAIN = "lyrics_romanize_as_main"
     private const val KEY_PAGE = "lyrics_page_style"
     private const val KEY_AUTOHIDE = "lyrics_auto_hide_controls"
     private const val KEY_POSITION = "lyrics_position"
@@ -100,6 +123,21 @@ object LyricsStyleStore {
             .edit().putBoolean(KEY_ROMANIZE, on).apply()
     }
 
+    fun getRomanizeLang(context: Context, key: String, default: Boolean = true): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(key, default)
+
+    fun setRomanizeLang(context: Context, key: String, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(key, on).apply()
+    }
+
+    /** Echo defaults: Cyrillic-by-line and romanize-as-main start off. */
+    fun getRomanizeCyrillicByLine(context: Context): Boolean =
+        getRomanizeLang(context, KEY_ROMANIZE_CYRILLIC_BY_LINE, default = false)
+
+    fun getRomanizeAsMain(context: Context): Boolean =
+        getRomanizeLang(context, KEY_ROMANIZE_AS_MAIN, default = false)
+
     /**
      * The page-mode default before the user ever picks one: follows the
      * onboarding-era player choice — Modern (Apple-Inspired on) gets the Echo
@@ -135,11 +173,12 @@ object LyricsStyleStore {
 
     /**
      * Fade the player controls away a few seconds after opening lyrics (tap
-     * brings them back). On by default, in both page modes.
+     * brings them back). Off by default, in both page modes: controls stay
+     * visible unless the user turns this on.
      */
     fun getAutoHide(context: Context): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .getBoolean(KEY_AUTOHIDE, true)
+            .getBoolean(KEY_AUTOHIDE, false)
 
     fun setAutoHide(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

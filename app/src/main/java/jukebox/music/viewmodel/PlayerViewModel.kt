@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -13,16 +14,28 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import jukebox.music.data.AppSettings
+import jukebox.music.data.AudioSourceOption
+import jukebox.music.data.PlaybackEngineOption
+import jukebox.music.data.ExtraAudioSources
+import jukebox.music.data.ExtraStreamResult
+import jukebox.music.data.ExtensionSources
+import kotlinx.coroutines.flow.first
 import jukebox.music.data.LikeStore
 import jukebox.music.data.LyricsRepository
+import jukebox.music.data.PodcastProgress
 import jukebox.music.data.SearchRepository
 import jukebox.music.data.StreamQuality
+import jukebox.music.data.SponsorBlockRepository
+import jukebox.music.data.SponsorSegment
+import jukebox.music.data.auth.AccountLibrary
 import jukebox.music.data.auth.YtCookieStore
 import jukebox.music.data.download.JukeboxDownloads
 import jukebox.music.data.db.JukeboxDatabase
+import jukebox.music.data.toSearchResult
 import jukebox.music.data.db.entities.LocalSong
 import jukebox.music.data.db.entities.PlayHistoryEntity
 import jukebox.music.data.lyrics.AiLyricsTranslator
+import jukebox.music.data.lyrics.artistForLyricsSearch
 import jukebox.music.data.lyrics.Romanizer
 import jukebox.music.data.models.LyricsResponse
 import jukebox.music.data.models.LyricsStyleStore
@@ -37,6 +50,7 @@ import jukebox.music.data.listen.PlaybackActionPayload
 import jukebox.music.data.listen.PlaybackActions
 import jukebox.music.data.listen.TrackInfo
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -158,10 +172,97 @@ class PlayerViewModel : ViewModel() {
         private set
     var crossfadeOn by mutableStateOf(false)
         private set
-    // Sleep timer: wall-clock deadline checked on the 500ms ticker. Echo's
-    // Apple player surfaces this in its bottom pill; pausing is the whole
-    // feature — no fade, no track-end variant.
+    /** Provider forced from the player's lyrics picker (Laya-style), scoped to one video. */
+    var lyricsProviderOverride by mutableStateOf<String?>(null)
+        private set
+    private var lyricsOverrideVideoId: String? = null
+
+    // Feed cards put view counts where the artist belongs ("189M plays"),
+    // which poisons every artist-filtered lyrics search. Resolve a usable
+    // artist once per song: the watch page's author when it reads like a
+    // name ("The Stranglers - Topic"), else the catalogue's own artist for
+    // the title (LRCLIB) — a channel handle like "stranglersofficial" is
+    // what no lyrics catalogue filed the recording under.
+    private val junkArtistRegex = Regex("""(?i).*\b(plays|views|listeners|streams)\b.*""")
+    private val resolvedArtists = mutableMapOf<String, String>()
+
+    /** True when [artist] can't be the name a catalogue filed the song under. */
+    private fun implausibleArtist(artist: String): Boolean {
+        val a = artist.trim()
+        if (a.isBlank() || a.equals("Unknown artist", ignoreCase = true)) return true
+        if (junkArtistRegex.containsMatchIn(a)) return true
+        // One glued lowercase token ("stranglersofficial"): a channel
+        // handle, not a credited name. Single-token stage names that are
+        // Capitalized ("Adele") pass; so do handles we had to fall back to.
+        return a.none { it.isWhitespace() } && a == a.lowercase() &&
+            a.endsWith("official")
+    }
+
+    private suspend fun lyricsArtistFor(item: SearchResult, knownDurationMs: Long = 0L): String {
+        val artist = item.artist.trim()
+        if (!implausibleArtist(artist)) return artist
+        if (item.videoId.length == 11) {
+            resolvedArtists[item.videoId]?.let { return it }
+        }
+        var out: String? = null
+        if (item.videoId.length == 11) {
+            val watched = runCatching { SearchRepository().resolveArtist(item.videoId) }
+                .getOrNull()?.artistForLyricsSearch()
+            if (watched != null && !implausibleArtist(watched)) out = watched
+            if (out == null) {
+                val dur = knownDurationMs.takeIf { it > 0 } ?: durationMs
+                out = runCatching { lyricsRepository.canonicalArtist(item.title, dur) }
+                    .getOrNull()?.takeIf { !implausibleArtist(it) }
+            }
+            // Last resort: the handle with its glued "official" suffix off.
+            if (out == null && watched != null) {
+                val w = watched.trim()
+                out = (if (w.endsWith("official", ignoreCase = true)) w.dropLast(8) else w)
+                    .trim().ifBlank { null }
+            }
+        }
+        val result = out ?: artist
+        if (item.videoId.length == 11) resolvedArtists[item.videoId] = result
+        return result
+    }
+
+    // Per-provider picker states (Laya): recorded by the automatic lyrics
+    // race itself via repository callbacks, so opening the picker shows
+    // what is already known instead of re-probing every provider.
+    var lyricsProviderStates by mutableStateOf<Map<String, jukebox.music.data.lyrics.LyricsProviderState>>(emptyMap())
+        private set
+    private var lyricsStatesVideoId: String? = null
+
+    private fun resetLyricsProviderStates(videoId: String) {
+        lyricsStatesVideoId = videoId
+        lyricsProviderStates = emptyMap()
+    }
+
+    private fun onProviderStarted(videoId: String, providerId: String) {
+        if (lyricsStatesVideoId != videoId) return
+        lyricsProviderStates = lyricsProviderStates +
+            (providerId to jukebox.music.data.lyrics.LyricsProviderState.FETCHING)
+    }
+
+    private fun onProviderResult(videoId: String, providerId: String, found: Boolean) {
+        if (lyricsStatesVideoId != videoId) return
+        lyricsProviderStates = lyricsProviderStates + (providerId to if (found) {
+            jukebox.music.data.lyrics.LyricsProviderState.FOUND
+        } else {
+            jukebox.music.data.lyrics.LyricsProviderState.NOT_FOUND
+        })
+    }
+    /** Human-readable source of the current stream (for Settings/player info). */
+    var audioSourceLabel by mutableStateOf("")
+        private set
+    // Sleep timer: wall-clock deadline checked on the 500ms ticker, plus the
+    // Laya "stop after this track" mode (pauses at the current track's end).
     var sleepTimerActive by mutableStateOf(false)
+        private set
+    var sleepAfterTrack by mutableStateOf(false)
+        private set
+    /** Stats-for-nerds label for the playing track (codec/depth/rate), "" when idle. */
+    var liveAudioLabel by mutableStateOf("")
         private set
     var sleepTimerRemainingMs by mutableLongStateOf(0L)
         private set
@@ -228,6 +329,10 @@ class PlayerViewModel : ViewModel() {
      * counter has no such ordering problem.
      */
     private var lyricsGeneration = 0
+    private var sponsorSegments: List<SponsorSegment> = emptyList()
+    private var sponsorJob: Job? = null
+    private var lastSponsorSkipAt = 0L
+    private var lastPodcastSaveAt = 0L
     private val queue = mutableListOf<SearchResult>()
     private var queueIndex = -1
     // Where Next came from, newest last. Shuffle jumps randomly with no path back,
@@ -282,6 +387,7 @@ class PlayerViewModel : ViewModel() {
     // how many times it has already been re-resolved after a failure.
     private var lastPlayedItem: SearchResult? = null
     private var streamRetryCount = 0
+    private var retryJob: kotlinx.coroutines.Job? = null
     // The stall clock. Separate from streamRetryCount on purpose — see its own doc.
     private val stallWatchdog = StallWatchdog()
     /**
@@ -296,6 +402,7 @@ class PlayerViewModel : ViewModel() {
 
     fun attach(context: Context) {
         appContext = context
+        PodcastProgress.init(context)
         // Autoplay and the hand-built flag are restored first. Shuffle and repeat are NOT
         // read from prefs: they belong to the queue that was playing, and queueScope is
         // null on a fresh ViewModel, so the modes start off rather than belonging to a
@@ -331,12 +438,39 @@ class PlayerViewModel : ViewModel() {
         // custom prev/next buttons route here instead of ExoPlayer seeks.
         PlaybackService.prevHandler = { previous() }
         PlaybackService.nextHandler = { next() }
+        // A 403 mid-fetch excludes that URL's client, but ExoPlayer would keep
+        // retrying the dead URL until its buffered audio runs out (~1 minute of
+        // song later). Switch to a fresh URL as soon as the refusal is attributed:
+        // the old URL keeps playing its buffer while the resolve runs.
+        PlaybackService.streamRefusedHandler = { videoId ->
+            val item = lastPlayedItem
+            if (item != null && item.videoId == videoId) {
+                retryPlayback(fromRefusal = true)
+            }
+        }
         // Song played to the end: advance exactly like a Next tap.
         playerManager.onTrackEnded = { handleAutoAdvance() }
         // A stream that died mid-song: drop the stale URL and try once more
         // with a fresh one, Echo's expired-url handling.
-        playerManager.onPlaybackError = { retryPlayback() }
+        playerManager.onPlaybackError = { error ->
+            // Echo's isExpiredUrlError: a 403 names the URL that was refused, so
+            // its client is excluded and the cipher config refreshed before the
+            // re-resolve (ChunkedDataSource.report also reports it at fetch time).
+            var cause: Throwable? = error.cause
+            while (cause != null) {
+                if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                    SearchRepository.onStreamRefused(cause.dataSpec.uri.toString(), cause.dataSpec.key)
+                    break
+                }
+                cause = cause.cause
+            }
+            // A refusal already started a re-resolve; the dead URL's delayed
+            // ExoPlayer error surfacing now must not restart it and spend
+            // another attempt on the same failure.
+            if (retryJob?.isActive != true) retryPlayback()
+        }
         playerManager.initializePlayer(context)
+        applyPlaybackEffects()
         // ponytail: one 500ms ticker for the slider; nothing finer until lyrics need it
         ticker?.cancel()
         ticker = viewModelScope.launch {
@@ -365,6 +499,8 @@ class PlayerViewModel : ViewModel() {
                     StallAction.None -> Unit
                 }
                 updateLyricIndex()
+                skipSponsorIfNeeded()
+                persistPodcastProgress()
                 tickCrossfade()
                 if (sleepTimerActive) {
                     val remaining = sleepTimerEndsAtMs - System.currentTimeMillis()
@@ -376,7 +512,11 @@ class PlayerViewModel : ViewModel() {
                     } else {
                         sleepTimerRemainingMs = remaining
                     }
+                } else if (sleepAfterTrack && durationMs > 0L && positionMs >= durationMs - 500L) {
+                    sleepAfterTrack = false
+                    if (isPlaying) togglePlay()
                 }
+                liveAudioLabel = playerManager.currentAudioFormatLabel()
                 persistPlaybackState()
                 delay(500)
             }
@@ -389,7 +529,11 @@ class PlayerViewModel : ViewModel() {
         lyricsTicker?.cancel()
         lyricsTicker = viewModelScope.launch {
             while (true) {
-                lyricsPositionMs = playerManager.positionMs()
+                // Lyrics offset (Settings → Lyrics style): positive moves lyrics
+                // earlier, compensating providers whose timestamps sit behind
+                // the audio. Applied here so line index AND word fill agree.
+                val offsetMs = AppSettings.effectiveLyricsOffsetMs(currentVideoId).toLong()
+                lyricsPositionMs = (playerManager.positionMs() + offsetMs).coerceAtLeast(0L)
                 updateLyricIndex(lyricsPositionMs)
                 delay(32)
             }
@@ -613,8 +757,14 @@ class PlayerViewModel : ViewModel() {
         startRadio()
     }
 
-    fun playYouTubeSong(videoId: String, title: String, artist: String, artUrl: String = "") {
-        play(SearchResult(videoId, title, artist, artUrl))
+    fun playYouTubeSong(
+        videoId: String,
+        title: String,
+        artist: String,
+        artUrl: String = "",
+        isPodcastEpisode: Boolean = false
+    ) {
+        play(SearchResult(videoId, title, artist, artUrl, isPodcastEpisode = isPodcastEpisode))
     }
 
     /** "Play All" on an album/playlist page: the whole list becomes the queue, first track plays. */
@@ -717,6 +867,7 @@ fun playNext(item: SearchResult) {
         val at = (queueIndex + 1).coerceIn(0, queue.size)
         queue.add(at, item)
         publishQueue()
+        persistPlaybackState(force = true)
     }
     // After play(), never before: play() clears the lockout because a plain tap replaces
     // the queue, but choosing a song by hand is the one case that must SET it.
@@ -752,6 +903,7 @@ fun playNext(item: SearchResult) {
         val at = (queueIndex + 1).coerceIn(0, queue.size)
         queue.addAll(at, accepted)
         publishQueue()
+        persistPlaybackState(force = true)
         queueIsHandBuilt = true
     }
 
@@ -769,6 +921,7 @@ fun addToQueue(item: SearchResult) {
     } else {
         queue.add(item)
         publishQueue()
+        persistPlaybackState(force = true)
     }
     queueIsHandBuilt = true
 }
@@ -821,6 +974,7 @@ fun addToQueue(item: SearchResult) {
         history.addAll(repaired)
         queueIndex = PlaybackModes.newIndexAfterRemoval(sizeBefore, queueIndex, index)
         publishQueue()
+        if (queue.isNotEmpty()) persistPlaybackState(force = true)
         when {
             queue.isEmpty() -> {
                 playerManager.stopPlayback()
@@ -860,8 +1014,10 @@ fun addToQueue(item: SearchResult) {
         resolveAndPlay(item)
     }
 
-    fun next() {
-        when (val action = decideNext()) {
+    fun next() = advance(manual = true)
+
+    private fun advance(manual: Boolean) {
+        when (val action = decideNext(manual)) {
             is NextAction.PlayQueue -> {
                 history.addLast(queueIndex)
                 queueIndex = action.index
@@ -896,15 +1052,33 @@ fun addToQueue(item: SearchResult) {
         val seed = queue.getOrNull(queueIndex) ?: return
         if (topUpJob?.isActive == true) return
         topUpJob = viewModelScope.launch {
-            val more = try {
+            var more = try {
                 searchRepository.getRelatedSongs(seed.videoId)
             } catch (_: Exception) {
                 emptyList()
+            }
+            if (AppSettings.echoBrain.value) {
+                // Echo Brain (local equivalent of Echo's neuroengine): also
+                // seed from the most-played recent track so the radio stock
+                // follows listening momentum, not just the current seed.
+                val brainExtra = try {
+                    val dao = appContext?.let { JukeboxDatabase.getDatabase(it).playHistoryDao() }
+                    val top = dao?.observeAll()?.first()?.firstOrNull {
+                        it.videoId != seed.videoId && queue.none { q -> q.videoId == it.videoId }
+                    }
+                    top?.let { searchRepository.getRelatedSongs(it.videoId).take(5) }.orEmpty()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (brainExtra.isNotEmpty()) more = more + brainExtra
             }
             if (more.isEmpty()) {
                 radioGrows = false
                 return@launch
             }
+            // Queue was replaced (play-all, dismiss, another track) while the
+            // fetch was in flight: merging into it would corrupt the new queue.
+            if (queue.getOrNull(queueIndex)?.videoId != seed.videoId) return@launch
             val merged = PlaybackModes.appendRadio(
                 queue = queue.map { it.videoId },
                 more = more.map { it.videoId }
@@ -922,10 +1096,11 @@ fun addToQueue(item: SearchResult) {
         }
     }
 
-    // Song ended on its own: same decision as a manual Next tap.
-    private fun handleAutoAdvance() = next()
+    // Song ended on its own: automatic advance (Repeat-One replays).
+    private fun handleAutoAdvance() = advance(manual = false)
 
-    private fun decideNext(): NextAction = PlaybackModes.next(
+    private fun decideNext(manual: Boolean): NextAction = PlaybackModes.next(
+        manual = manual,
         queueSize = queue.size,
         queueIndex = queueIndex,
         upNextSize = upNext.size,
@@ -957,6 +1132,41 @@ fun addToQueue(item: SearchResult) {
         updateLyricIndex()
         persistPlaybackState(force = true)
         broadcastIfHost(PlaybackActions.SEEK, ms)
+    }
+
+    /** Mini-player swipe-down dismiss (Kate): stop and clear the current song. */
+    fun dismissMiniPlayer() {
+        if (currentVideoId.isBlank() && queue.isEmpty()) return
+        topUpJob?.cancel()
+        queue.clear()
+        queueIndex = -1
+        history.clear()
+        upNext = emptyList()
+        queueIsHandBuilt = false
+        radioGrows = false
+        publishQueue()
+        playerManager.stopPlayback()
+        streamJob?.cancel()
+        lyricsJob?.cancel()
+        lyricsGeneration++
+        currentVideoId = ""
+        currentSongTitle = "Select a song to play"
+        currentArtist = ""
+        isPlaying = false
+        isLoading = false
+        positionMs = 0L
+        durationMs = 0L
+        savedPositionMs = 0L
+        savedDurationMs = 0L
+        _lyrics.value = null
+        _lyricIndex.value = -1
+        persistPlaybackState(force = true)
+    }
+
+    /** Relative seek for the 10-second transport buttons. */
+    fun seekBy(deltaMs: Long) {
+        val target = (positionMs + deltaMs).coerceIn(0L, durationMs.coerceAtLeast(0L))
+        seekTo(target)
     }
 
     /**
@@ -1033,12 +1243,22 @@ fun addToQueue(item: SearchResult) {
         sleepTimerEndsAtMs = System.currentTimeMillis() + ms
         sleepTimerRemainingMs = ms
         sleepTimerActive = true
+        sleepAfterTrack = false
+    }
+
+    /** Laya mode: pause when the current track ends instead of at a deadline. */
+    fun startSleepAfterTrack() {
+        sleepTimerActive = false
+        sleepTimerRemainingMs = 0L
+        sleepTimerEndsAtMs = 0L
+        sleepAfterTrack = true
     }
 
     fun cancelSleepTimer() {
         sleepTimerActive = false
         sleepTimerRemainingMs = 0L
         sleepTimerEndsAtMs = 0L
+        sleepAfterTrack = false
     }
 
     /**
@@ -1052,17 +1272,31 @@ fun addToQueue(item: SearchResult) {
      * Fade-out-then-fade-in on one player, not a true overlap — the agreed scope.
      */
     private fun tickCrossfade() {
-        if (!crossfadeOn) {
+        // Basic automix (no ML model): the fade window scales with the track
+        // and the performance tier instead of the fixed crossfade slider.
+        val automix = AppSettings.automixOn.value
+        if (!crossfadeOn && !automix) {
             if (playerManager.volume() != 1f) playerManager.setVolume(1f)
             return
         }
+        val fadeMs = if (automix) {
+            val base = (durationMs * 0.08).toLong().coerceIn(2_000L, 12_000L)
+            val multiplier = when (AppSettings.automixPerformance.value) {
+                0 -> 0.7f
+                2 -> 1.3f
+                else -> 1f
+            }
+            (base * multiplier).toLong().coerceIn(1_000L, 15_000L)
+        } else {
+            AppSettings.crossfadeSeconds.value.coerceIn(1, 15) * 1000L
+        }
         val remaining = durationMs - positionMs
-        val nearEnd = durationMs > 0 && positionMs in 1..durationMs && remaining in 0..CROSSFADE_MS
+        val nearEnd = durationMs > 0 && positionMs in 1..durationMs && remaining in 0..fadeMs
         when {
             nearEnd && isPlaying ->
-                fadeVolumeTo(0f, remaining.coerceIn(150L, CROSSFADE_MS.toLong()))
+                fadeVolumeTo(0f, remaining.coerceIn(150L, fadeMs))
             !nearEnd && isPlaying && playerManager.volume() < 1f ->
-                fadeVolumeTo(1f, CROSSFADE_MS.toLong())
+                fadeVolumeTo(1f, fadeMs)
             // Paused or idle: hold the current volume; the next tick re-picks a rule.
             else -> Unit
         }
@@ -1161,22 +1395,14 @@ fun addToQueue(item: SearchResult) {
      * content URI instead of asking YouTube for a stream. Duplicating that prefix
      * at a call site would be a silent break the day it changes.
      */
-    fun localSongItem(song: LocalSong): SearchResult = SearchResult(
-        videoId = LOCAL_PREFIX + song.filePath,
-        title = song.title,
-        artist = song.artist,
-        // Same repair as LocalArtExtractor: an old row can still say
-        // albumart/0, and the player draws from the queue item, not the row.
-        thumbnailUrl = song.thumbnailUri.takeIf {
-            it.isNotBlank() && !it.endsWith("/albumart/0")
-        } ?: song.filePath
-    )
+    fun localSongItem(song: LocalSong): SearchResult = song.toSearchResult()
 
     /** The song playing right now, when it came from the device rather than the network. */
     fun isPlayingLocal(): Boolean =
         queue.getOrNull(queueIndex)?.videoId?.startsWith(LOCAL_PREFIX) == true
 
     private fun resolveAndPlay(item: SearchResult, positionMs: Long = 0L) {
+        val resumePos = if (item.isPodcastEpisode) PodcastProgress.get(item.videoId) else positionMs
         currentVideoId = item.videoId
         // A fresh user-initiated play gets a fresh error-retry budget.
         lastPlayedItem = item
@@ -1185,17 +1411,22 @@ fun addToQueue(item: SearchResult) {
         saveNowPlaying(item)
         // The seek target belongs to the new item, not the previous song's live
         // position. Clearing it also stops a stale duration following the track.
-        this.positionMs = positionMs
+        this.positionMs = resumePos
+        savedPositionMs = resumePos
         durationMs = 0L
         savedDurationMs = 0L
         currentSongTitle = "Loading..."
         currentArtist = item.artist
         isLoading = true
         isPlaying = false
+        audioSourceLabel = ""
+        sponsorSegments = emptyList()
+        sponsorJob?.cancel()
         // New song → drop old lyrics immediately, then fetch in the background.
         // Every entry point (play, playAll, next, previous, queue tap) routes here.
         _lyrics.value = null
         _lyricIndex.value = -1
+        resetLyricsProviderStates(item.videoId)
         _translationStatus.value = TranslationUiState.Idle
         translationJob?.cancel()
         lyricsJob?.cancel()
@@ -1212,32 +1443,82 @@ fun addToQueue(item: SearchResult) {
         persistPlaybackState(force = true)
         lyricsJob = viewModelScope.launch {
             try {
-                // Duration still belongs to the previous song here (the controller
-                // hasn't loaded the new item), and stale values skew matching —
-                // so fetch as unknown; providers rank by relevance instead.
-                val fetched = try {
-                    lyricsRepository.getSyncedLyrics(item.title, item.artist, 0L, videoId = item.videoId)
+                // Echo passes the track's real duration to its lyrics providers,
+                // and they duration-match candidates (LRCLIB ±10s window, Kugou,
+                // Unison…): a music-video cut's timestamps sit seconds off the
+                // album cut's audio. Fetching as "unknown" (0) picked wrong-cut
+                // lyrics whose words visibly lag/lead the vocal. The controller
+                // duration is only real once the new item prepares, so wait for
+                // it (bounded; the stream resolves in parallel in streamJob).
+                // Data Saver (Echo): lyrics fetching is off while it is on.
+                // Cache first, before any waiting: a song fetched (or downloaded)
+                // before shows its lyrics the moment the panel opens instead of
+                // after the duration-aware network fetch below.
+                var fetched: LyricsResponse? = if (AppSettings.dataSaver.value) null else try {
+                    lyricsRepository.cachedLyrics(item.title, item.artist, item.videoId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     null
                 }
+                if (fetched == null && !AppSettings.dataSaver.value) {
+                    var fetchDurationMs = 0L
+                    // Wait for THIS track's item (cache key == videoId), not
+                    // the still-loaded previous track's duration.
+                    var waitedMs = 0L
+                    // 5s: the duration only shapes provider candidate matching;
+                    // past prepare-on-a-working-network it has already arrived,
+                    // and waiting longer just extended the first-tap spinner.
+                    while (waitedMs < 5_000L && lyricsFor == lyricsGeneration) {
+                        if (playerManager.currentCacheKey() == item.videoId) {
+                            val d = playerManager.durationMs()
+                            if (d > 0L) { fetchDurationMs = d; break }
+                        }
+                        delay(100)
+                        waitedMs += 100
+                    }
+                    // Superseded by a skip while waiting: this fetch belongs to
+                    // a song that is no longer playing.
+                    if (lyricsFor != lyricsGeneration) return@launch
+                    fetched = try {
+                        lyricsRepository.getSyncedLyrics(
+                            item.title,
+                            lyricsArtistFor(item, fetchDurationMs),
+                            fetchDurationMs,
+                            videoId = item.videoId,
+                            forceProviderId = lyricsProviderOverride
+                                ?.takeIf { lyricsOverrideVideoId == item.videoId },
+                            onProviderStarted = { onProviderStarted(item.videoId, it) },
+                            onProviderResult = { id, found ->
+                                onProviderResult(item.videoId, id, found)
+                            }
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
                 // The reading is filled in BEFORE anything is published: it is pure
                 // string work with no model to download, so unlike the English below
                 // it is ready the moment the lyrics are, and there is no reason to
                 // push a second copy of the list just to add it.
-                val romanizeOn = appContext?.let { LyricsStyleStore.getRomanize(it) } ?: true
-                val reading = if (fetched != null && romanizeOn) Romanizer.fill(fetched) else fetched
+                val reading = if (fetched != null && appContext != null) {
+                    Romanizer.fill(appContext!!, fetched)
+                } else {
+                    fetched
+                }
+                if (lyricsFor != lyricsGeneration) return@launch
                 _lyrics.value = reading
                 // Remember it. Every provider here is a network API, so without this a
                 // downloaded song showed "No lyrics found" offline even after it had been
                 // fetched successfully moments earlier — the fetch result was thrown away.
-                if (reading != null) lyricsRepository.remember(item.title, item.artist, reading)
+                if (reading != null) lyricsRepository.remember(item.title, item.artist, reading, item.videoId)
                 updateLyricIndex()
                 // Preload the next queue entry's lyrics so the panel already has
                 // them when the track changes. The repository memoises results,
                 // so this warms the cache instead of fetching twice.
-                if (AppSettings.preloadLyrics.value) preloadNextLyrics(item)
+                if (AppSettings.preloadLyrics.value && !AppSettings.dataSaver.value) preloadNextLyrics(item)
                 // AI translation (Echo-style): cached results apply instantly;
                 // with auto-translate on, the rest fills in when the provider
                 // answers. Runs after publishing so lines always show first.
@@ -1265,7 +1546,7 @@ fun addToQueue(item: SearchResult) {
                     title = item.title,
                     artist = item.artist,
                     artUrl = item.thumbnailUrl,
-                    positionMs = positionMs
+                    positionMs = resumePos
                 )
                 recordPlay(item)
                 return@launch
@@ -1279,14 +1560,7 @@ fun addToQueue(item: SearchResult) {
             val url = if (offlineReady) {
                 JukeboxDownloads.offlinePlaceholderUri(item.videoId)
             } else {
-                try {
-                    searchRepository.getAudioStreamUrl(
-                        item.videoId,
-                        appContext?.let { StreamQuality.forStreaming(it) }
-                    )
-                } catch (_: Exception) {
-                    null
-                }
+                resolveStreamUrl(item)
             }
             isLoading = false
             if (url != null) {
@@ -1297,21 +1571,212 @@ fun addToQueue(item: SearchResult) {
                     title = item.title,
                     artist = item.artist,
                     artUrl = item.thumbnailUrl,
-                    positionMs = positionMs
+                    positionMs = resumePos
                 )
                 recordPlay(item)
                 isPlaying = true
+                loadSponsorSegments(item)
+                preloadNextStreams(item)
             } else {
                 giveUpOnTrack()
             }
             viewModelScope.launch {
-                upNext = try {
+                val related = try {
                     searchRepository.getRelatedSongs(item.videoId)
                 } catch (_: Exception) {
                     emptyList()
                 }
+                // A slow fetch for a previous song must not overwrite the
+                // current song's up-next when it lands late.
+                if (currentVideoId == item.videoId) upNext = related
             }
         }
+    }
+
+    /**
+     * Resolves a playable URL for [item]. Optional free catalogues are tried
+     * first according to the Audio source preference; any miss falls back to the
+     * normal YouTube Music extractor. Data saver disables the higher-bitrate
+     * catalogue lookups so it keeps its promise of using less data.
+     */
+    private suspend fun resolveStreamUrl(item: SearchResult, allowExtra: Boolean = true): String? {
+        // Playback engine pins or defers to the audio-source preference.
+        val option = when (AppSettings.playbackEngine.value) {
+            PlaybackEngineOption.YOUTUBE -> AudioSourceOption.YOUTUBE
+            PlaybackEngineOption.CATALOGUES ->
+                AppSettings.audioSource.value.takeIf { it != AudioSourceOption.YOUTUBE }
+                    ?: AudioSourceOption.AUTO
+            PlaybackEngineOption.AUTO -> AppSettings.audioSource.value
+        }
+        val jioEnabled = AppSettings.jioSaavnEnabled.value
+        // Toggle off = YouTube only (Echo's JioSaavn switch), except an
+        // explicit Monochrome choice, which races Monochrome alone.
+        val extraOption = when {
+            option == AudioSourceOption.YOUTUBE -> AudioSourceOption.YOUTUBE
+            !jioEnabled && option != AudioSourceOption.MONOCHROME -> AudioSourceOption.YOUTUBE
+            else -> option
+        }
+        val extraAllowed = allowExtra && !AppSettings.dataSaver.value &&
+            !item.isPodcastEpisode && extraOption != AudioSourceOption.YOUTUBE
+
+        suspend fun resolveYouTube(): String? {
+            audioSourceLabel = "YouTube Music"
+            return try {
+                searchRepository.getAudioStreamUrl(
+                    item.videoId,
+                    appContext?.let { StreamQuality.forStreaming(it) }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        // User extension servers first when "Prefer extension audio" is on
+        // (Echo's extension priority); data saver still wins over everything.
+        if (!AppSettings.dataSaver.value && ExtensionSources.preferExtensions && ExtensionSources.hasEnabled()) {
+            val ext = try {
+                kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                    ExtensionSources.resolve(item.title, item.artist)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (ext != null) {
+                audioSourceLabel = "${ext.sourceName} · ${ext.qualityLabel}"
+                return ext.url
+            }
+        }
+
+        if (!extraAllowed) return resolveYouTube()
+
+        // Race the catalogue against YouTube: whichever answers first starts
+        // playback. Sequential catalogue-first cost up to ~6s of dead time
+        // on slow networks before YouTube even began.
+        val racedWinner = kotlinx.coroutines.coroutineScope {
+            val extraDeferred = async {
+                try {
+                    kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+                        ExtraAudioSources.resolve(
+                            title = item.title,
+                            artist = item.artist,
+                            durationMs = 0L,
+                            option = extraOption,
+                            allowJioSaavn = jioEnabled
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val youtubeDeferred = async { resolveYouTube() }
+            var extraWinner: ExtraStreamResult? = null
+            // select() only once: a completed Deferred stays "ready" forever, so
+            // re-registering its clause in a loop lets it win every later select
+            // instantly (with null) and starves the other side. Await the loser
+            // directly when the first finisher produced nothing.
+            val first = kotlinx.coroutines.selects.select<Pair<String?, Boolean>> {
+                youtubeDeferred.onAwait { it to false }
+                extraDeferred.onAwait { result ->
+                    if (result != null) extraWinner = result
+                    result?.url to true
+                }
+            }
+            // A real winner starts playback now. Cancel the slower side instead
+            // of leaving coroutineScope to wait for its 6s budget/blocking HTTP:
+            // that wait was the multi-second tap-to-audio stall on every track.
+            if (first.first != null) {
+                if (first.second) youtubeDeferred.cancel() else extraDeferred.cancel()
+            }
+            val winner: String?
+            val winningExtra: ExtraStreamResult?
+            if (first.first != null) {
+                winner = first.first
+                winningExtra = if (first.second) extraWinner else null
+            } else if (first.second) {
+                winner = youtubeDeferred.await()
+                winningExtra = extraWinner
+            } else {
+                val extra = extraDeferred.await()
+                winner = extra?.url
+                winningExtra = extra
+            }
+            if (winningExtra != null) {
+                audioSourceLabel = "${winningExtra.sourceName} · ${winningExtra.qualityLabel}"
+            }
+            winner
+        }
+        if (racedWinner != null) return racedWinner
+        // Last resort: user extension servers before giving up on the track.
+        if (!AppSettings.dataSaver.value && ExtensionSources.hasEnabled()) {
+            val ext = try {
+                kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                    ExtensionSources.resolve(item.title, item.artist)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (ext != null) {
+                audioSourceLabel = "${ext.sourceName} · ${ext.qualityLabel}"
+                return ext.url
+            }
+        }
+        return null
+    }
+
+    /** Saves an episode's playhead a couple of times a second while it plays. */
+    private fun persistPodcastProgress() {
+        val item = currentSong() ?: return
+        if (!item.isPodcastEpisode || !isPlaying) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPodcastSaveAt < 2000L) return
+        lastPodcastSaveAt = now
+        val nearEnd = durationMs > 0L && positionMs >= durationMs - 2000L
+        PodcastProgress.save(item.videoId, if (nearEnd) 0L else positionMs)
+    }
+
+    private fun loadSponsorSegments(item: SearchResult) {
+        sponsorSegments = emptyList()
+        lastSponsorSkipAt = 0L
+        if (!AppSettings.sponsorBlock.value) return
+        if (item.videoId.isBlank() || item.videoId.startsWith(LOCAL_PREFIX) || item.isPodcastEpisode) return
+        sponsorJob?.cancel()
+        sponsorJob = viewModelScope.launch {
+            val list = SponsorBlockRepository.segments(item.videoId)
+            if (currentVideoId == item.videoId) sponsorSegments = list
+        }
+    }
+
+    /** Jump over the SponsorBlock segment the playhead is currently inside. */
+    private fun skipSponsorIfNeeded() {
+        if (!AppSettings.sponsorBlock.value || sponsorSegments.isEmpty()) return
+        if (!isPlaying || currentVideoId.isBlank()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastSponsorSkipAt < 1200L) return
+        val pos = positionMs
+        val hit = sponsorSegments.firstOrNull { pos >= it.startMs && pos < it.endMs } ?: return
+        lastSponsorSkipAt = now
+        val target = (hit.endMs + 80L).coerceAtLeast(0L)
+        playerManager.seekTo(target)
+        positionMs = target
+        updateLyricIndex()
+    }
+
+    /** Push current DSP / speed / skip-silence settings to the playback service. */
+    fun applyPlaybackEffects() {
+        playerManager.applyAudioSettings(
+            skipSilence = AppSettings.skipSilence.value,
+            loudness = AppSettings.loudnessNormalization.value,
+            speedPct = AppSettings.playbackSpeedPct.value,
+            pitchSemitones = AppSettings.pitchSemitones.value
+        )
     }
 
     /**
@@ -1321,10 +1786,21 @@ fun addToQueue(item: SearchResult) {
      * The queue-size check keeps a one-song queue from calling next() into an
      * empty list, which would clear the header and hide the failure entirely.
      */
+    private var consecutiveGiveUps = 0
+
     private fun giveUpOnTrack() {
-        if (AppSettings.autoSkipOnError.value && queue.size > 1) {
+        jukebox.music.data.PlaybackDiagnostics.log(
+            "give up video=$currentVideoId title=$currentSongTitle"
+        )
+        consecutiveGiveUps++
+        // A queue that keeps failing (offline, dead resolver) must settle
+        // instead of wrap-skipping forever under autoplay.
+        val exhausted = queue.size > 1 && consecutiveGiveUps > queue.size
+        if (AppSettings.autoSkipOnError.value && queue.size > 1 && !exhausted) {
             next()
         } else {
+            isPlaying = false
+            playRequested = false
             currentSongTitle = "Couldn't load audio"
         }
     }
@@ -1341,7 +1817,7 @@ fun addToQueue(item: SearchResult) {
      * `internal`, not private: Home and Search both put a Retry control on screen and
      * call this directly.
      */
-    internal fun retryPlayback() {
+    internal fun retryPlayback(fromRefusal: Boolean = false) {
         val item = lastPlayedItem ?: return
         if (item.videoId.startsWith(LOCAL_PREFIX) || JukeboxDownloads.isDownloaded(item.videoId)) return
         if (streamRetryCount >= 3) {
@@ -1350,34 +1826,40 @@ fun addToQueue(item: SearchResult) {
             return
         }
         streamRetryCount++
+        Log.w("JukeboxPlayer", "retry stream video=${item.videoId} attempt=$streamRetryCount")
         // Where it died, so the retry resumes instead of restarting.
         val resumeFrom = playerManager.positionMs()
         SearchRepository.invalidateStream(item.videoId)
-        viewModelScope.launch {
-            val url = try {
-                searchRepository.getAudioStreamUrl(
-                    item.videoId,
-                    appContext?.let { StreamQuality.forStreaming(it) }
-                )
-            } catch (_: Exception) {
-                null
-            }
+        retryJob?.cancel()
+        retryJob = viewModelScope.launch {
+            // Echo's retry backoff: 3s doubling per attempt, capped at 30s —
+            // recovering from a throttle window needs air, not a hammer.
+            delay(minOf(3000L * (1L shl (streamRetryCount - 1).coerceIn(0, 4)), 30_000L))
+            val url = resolveStreamUrl(item, allowExtra = false)
             // The user skipped to another song while this resolve was in flight —
             // the fresh URL belongs to a song that is no longer current.
             if (currentVideoId != item.videoId) return@launch
             if (url == null) {
+                Log.w("JukeboxPlayer", "retry stream failed video=${item.videoId}")
+                jukebox.music.data.PlaybackDiagnostics.log(
+                    "retry failed video=${item.videoId} attempt=$streamRetryCount"
+                )
                 currentSongTitle = "Couldn't load audio"
                 streamRetryCount = 0
                 return@launch
             }
+            Log.d("JukeboxPlayer", "retry stream ready video=${item.videoId} attempt=$streamRetryCount")
             currentSongTitle = item.title
+            // A refusal retry starts while the old URL is still playing its buffer:
+            // resume where playback is now, not where it was seconds ago.
+            val resumePosition = if (fromRefusal) playerManager.positionMs() else resumeFrom
             playerManager.playFromUrl(
                 url = url,
                 videoId = item.videoId,
                 title = item.title,
                 artist = item.artist,
                 artUrl = item.thumbnailUrl,
-                positionMs = resumeFrom
+                positionMs = resumePosition
             )
         }
     }
@@ -1393,6 +1875,7 @@ fun addToQueue(item: SearchResult) {
      * upstream. A DB failure must never break playback, hence runCatching.
      */
     private fun recordPlay(item: SearchResult) {
+        consecutiveGiveUps = 0
         if (pauseHistory) return
         if (item.videoId.isBlank()) return
         val dao = appContext?.let { JukeboxDatabase.getDatabase(it).playHistoryDao() } ?: return
@@ -1403,7 +1886,9 @@ fun addToQueue(item: SearchResult) {
                         videoId = item.videoId,
                         title = item.title,
                         artist = item.artist,
-                        thumbnailUrl = item.thumbnailUrl.takeIf { it.isNotBlank() }
+                        thumbnailUrl = item.thumbnailUrl.takeIf { it.isNotBlank() },
+                        durationMs = playerManager.durationMs(),
+                        albumBrowseId = item.albumBrowseId
                     )
                 )
                 // "Frequently played" is three plays of the same song, counted
@@ -1421,6 +1906,82 @@ fun addToQueue(item: SearchResult) {
      * Looks at the queue first and falls back to the radio's up-next list, which
      * is where the next track usually comes from once a queue runs out.
      */
+    /**
+     * Laya-style provider switch from the player: force one provider for the
+     * current song only and refetch in place. Playback is untouched — this
+     * re-runs only the lyrics fetch, with the now-known duration.
+     */
+    fun applyLyricsProviderOverride(providerId: String) {
+        val item = currentSong() ?: return
+        // Commit the override only once this provider actually returns lyrics:
+        // a "Tap to fetch" row that misses must not leave a dead override (or
+        // close the picker on a failure). FOUND rows are served from the race
+        // hit, so the switch is still instant.
+        refetchLyrics(item, providerId)
+    }
+
+    /** Reset button: drop the forced provider (and its cached result) and refetch normally. */
+    fun clearLyricsProviderOverride() {
+        val item = currentSong() ?: return
+        lyricsProviderOverride = null
+        lyricsOverrideVideoId = null
+        lyricsRepository.forget(item.title, item.artist, item.videoId)
+        refetchLyrics(item, null)
+    }
+
+    private fun refetchLyrics(item: SearchResult, forceProviderId: String?) {
+        if (lyricsStatesVideoId != item.videoId) resetLyricsProviderStates(item.videoId)
+        val lyricsFor = ++lyricsGeneration
+        lyricsJob?.cancel()
+        _isLoadingLyrics.value = true
+        lyricsJob = viewModelScope.launch {
+            val fetched = try {
+                lyricsRepository.getSyncedLyrics(
+                    item.title,
+                    lyricsArtistFor(item),
+                    durationMs,
+                    videoId = item.videoId,
+                    forceProviderId = forceProviderId,
+                    onProviderStarted = { onProviderStarted(item.videoId, it) },
+                    onProviderResult = { id, found -> onProviderResult(item.videoId, id, found) }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (lyricsFor != lyricsGeneration) return@launch
+            _isLoadingLyrics.value = false
+            // Forced provider has nothing for this song: keep the lyrics on
+            // screen and say so, instead of blanking to "No lyrics found".
+            if (fetched == null && forceProviderId != null) {
+                val label = jukebox.music.data.lyrics.LyricsProviderRegistry.all
+                    .firstOrNull { it.id == forceProviderId }?.label ?: forceProviderId
+                appContext?.let {
+                    android.widget.Toast.makeText(it, "No lyrics from $label for this song", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+            val reading = if (fetched != null && appContext != null) {
+                Romanizer.fill(appContext!!, fetched)
+            } else {
+                fetched
+            }
+            _lyrics.value = reading
+            if (reading != null) {
+                lyricsRepository.remember(item.title, item.artist, reading, item.videoId)
+                if (forceProviderId != null) {
+                    lyricsProviderOverride = forceProviderId
+                    lyricsOverrideVideoId = item.videoId
+                    appContext?.let {
+                        android.widget.Toast.makeText(it, "Lyrics by ${reading.provider}", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            updateLyricIndex()
+        }
+    }
+
     private fun preloadNextLyrics(current: SearchResult) {
         val upcoming = queue.getOrNull(queueIndex + 1)
             ?: upNext.firstOrNull { it.videoId != current.videoId }
@@ -1440,17 +2001,39 @@ fun addToQueue(item: SearchResult) {
     }
 
     /**
+     * Echo's Preload Next Song: resolve the next [AppSettings.preloadLimit]
+     * queue entries' stream URLs ahead of time (the repository memoises them),
+     * so Next starts instantly. Off while Data Saver is on; the current
+     * track's source label is restored after warming the next ones.
+     */
+    private fun preloadNextStreams(current: SearchResult) {
+        if (!AppSettings.preloadNextSong.value || AppSettings.dataSaver.value) return
+        val limit = AppSettings.preloadLimit.value.coerceIn(1, 10)
+        val upcoming = queue.drop(queueIndex + 1).take(limit)
+            .filter { it.videoId.isNotBlank() && !it.videoId.startsWith(LOCAL_PREFIX) }
+        if (upcoming.isEmpty()) return
+        viewModelScope.launch {
+            val savedLabel = audioSourceLabel
+            for (next in upcoming) {
+                if (currentVideoId != current.videoId) break
+                runCatching { resolveStreamUrl(next) }
+                audioSourceLabel = savedLabel
+            }
+        }
+    }
+
+    /**
      * positionMs → lyricIndex: the last line whose start time has passed.
      * Lines are sorted by timeMs, so this is one reverse scan. Runs on the
      * 32ms lyrics ticker (plus seek + fetch) so line switches land on the
      * vocal instead of up to 500ms after it.
-     */    private fun updateLyricIndex(atMs: Long = positionMs) {
+     */    private fun updateLyricIndex(atMs: Long? = null) {
         val lines = _lyrics.value?.lines
         if (lines.isNullOrEmpty()) {
             if (_lyricIndex.value != -1) _lyricIndex.value = -1
             return
         }
-        val pos = atMs
+        val pos = (atMs ?: (positionMs + AppSettings.effectiveLyricsOffsetMs(currentVideoId))).coerceAtLeast(0L)
         var idx = lines.size - 1
         while (idx >= 0 && lines[idx].timeMs > pos) idx--
         if (idx != _lyricIndex.value) _lyricIndex.value = idx
@@ -1515,9 +2098,14 @@ fun addToQueue(item: SearchResult) {
         )
     }
 
-    private fun translationCacheKey(item: SearchResult): String =
-        if (item.videoId.length == 11 && !item.videoId.startsWith("local:")) item.videoId
-        else "${item.title}|${item.artist}".lowercase()
+    private fun translationCacheKey(item: SearchResult): String {
+        val base = if (item.videoId.length == 11 && !item.videoId.startsWith("local:")) item.videoId
+            else "${item.title}|${item.artist}".lowercase()
+        // Content hash: a different lyrics source for the same song must not
+        // reuse another source's per-index translations.
+        val contentHash = _lyrics.value?.lines?.hashCode() ?: 0
+        return "$base#$contentHash"
+    }
 
     fun togglePlay() {
         if (isPlaying) {
@@ -1527,14 +2115,30 @@ fun addToQueue(item: SearchResult) {
             persistPlaybackState(force = true)
             broadcastIfHost(PlaybackActions.PAUSE, positionMs)
         } else {
-            playerManager.resumeAudio()
             playRequested = true
             // Reopened after Android killed the service: there is nothing left to
             // resume, so replay the restored song instead of tapping a dead button.
-            if (playerManager.currentMediaItem() == null) {
-                queue.getOrNull(queueIndex)?.let { resolveAndPlay(it, savedPositionMs) }
-            } else {
-                broadcastIfHost(PlaybackActions.PLAY, positionMs)
+            // An ENDED item is retained by the controller, so bare play() would
+            // be a silent no-op: seek back to 0 first. ERROR needs a re-resolve.
+            when (playerManager.playbackState()) {
+                Player.STATE_ENDED -> {
+                    playerManager.seekTo(0L)
+                    positionMs = 0L
+                    playerManager.resumeAudio()
+                    broadcastIfHost(PlaybackActions.PLAY, positionMs)
+                }
+                Player.STATE_IDLE -> {
+                    if (playerManager.currentMediaItem() == null) {
+                        queue.getOrNull(queueIndex)?.let { resolveAndPlay(it, savedPositionMs) }
+                    } else {
+                        playerManager.resumeAudio()
+                        broadcastIfHost(PlaybackActions.PLAY, positionMs)
+                    }
+                }
+                else -> {
+                    playerManager.resumeAudio()
+                    broadcastIfHost(PlaybackActions.PLAY, positionMs)
+                }
             }
         }
     }
@@ -1576,7 +2180,13 @@ fun addToQueue(item: SearchResult) {
         // the truth for the heart; a failed sync never rolls it back, and
         // the tombstone in LikeStore keeps the Liked page merge honest.
         if (YtCookieStore.hasSapisid() && !id.startsWith("local:")) {
-            viewModelScope.launch { searchRepository.setVideoLike(id, nowLiked) }
+            viewModelScope.launch {
+                if (!searchRepository.setVideoLike(id, nowLiked) &&
+                    AppSettings.youtubeSync.value
+                ) {
+                    AccountLibrary.noteSyncError("A like couldn't reach YouTube — the heart is saved on this device")
+                }
+            }
         }
     }
 
@@ -1600,7 +2210,13 @@ fun addToQueue(item: SearchResult) {
     private fun setDislikedState(id: String, nowDisliked: Boolean, skipIfCurrent: Boolean) {
         LikeStore.setDisliked(id, nowDisliked)
         if (YtCookieStore.hasSapisid() && !id.startsWith("local:")) {
-            viewModelScope.launch { searchRepository.setVideoDislike(id, nowDisliked) }
+            viewModelScope.launch {
+                if (!searchRepository.setVideoDislike(id, nowDisliked) &&
+                    AppSettings.youtubeSync.value
+                ) {
+                    AccountLibrary.noteSyncError("A dislike couldn't reach YouTube — saved on this device")
+                }
+            }
         }
         if (nowDisliked) {
             if (LikeStore.isLiked(id)) LikeStore.setLiked(id, false)
@@ -1690,6 +2306,12 @@ fun addToQueue(item: SearchResult) {
     }
 
     override fun onCleared() {
+        // The service outlives this ViewModel (Back keeps music playing);
+        // drop the static transport handlers so notification Next/Prev
+        // cannot invoke a dead VM (they re-register on next attach).
+        PlaybackService.prevHandler = null
+        PlaybackService.nextHandler = null
+        PlaybackService.streamRefusedHandler = null
         saveQueue()
         ticker?.cancel()
         lyricsTicker?.cancel()

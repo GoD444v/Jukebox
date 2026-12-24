@@ -69,7 +69,13 @@ object BlockedSongs {
     }
 
     fun filter(items: List<SearchResult>): List<SearchResult> =
-        if (songs.isEmpty()) items else items.filterNot { isBlocked(it.videoId) }
+        items.filterNot { isBlocked(it.videoId) || BlockedArtists.isBlockedSong(it) }
+
+    /** Replace the whole list (backup restore). */
+    fun restore(entries: List<Entry>) {
+        songs = entries.filter { it.videoId.isNotBlank() }
+        persist()
+    }
 
     private fun persist() {
         val snapshot = songs

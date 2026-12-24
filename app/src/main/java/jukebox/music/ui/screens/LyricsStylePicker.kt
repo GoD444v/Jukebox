@@ -46,10 +46,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.runtime.collectAsState
+import jukebox.music.data.AppSettings
 import jukebox.music.data.models.LyricHighlight
 import jukebox.music.data.models.LyricsPageStyle
 import jukebox.music.data.models.LyricsPosition
 import jukebox.music.data.models.LyricsStyleStore
+import jukebox.music.ui.components.ChunkyAction
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.components.ChunkyWindow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -69,7 +77,14 @@ internal val ModeLabels = listOf(
     LyricHighlight.APPLE_V2 to "Apple Music V2 (Letter by Letter)",
     LyricHighlight.VIVI to "Vivi Music (Fluid)",
     LyricHighlight.LYRICS_V2 to "Lyrics V2 (Fluid)",
-    LyricHighlight.METRO_LYRICS to "MetroLyrics"
+    LyricHighlight.METRO_LYRICS to "MetroLyrics",
+    LyricHighlight.POP to "Pop",
+    LyricHighlight.HIGHLIGHTER to "Highlighter",
+    LyricHighlight.PILL to "Pill",
+    LyricHighlight.REVEAL to "Reveal",
+    LyricHighlight.WAVE to "Wave",
+    LyricHighlight.STRETCH to "Stretch",
+    LyricHighlight.FOCUS to "Focus"
 )
 
 // Word-highlight palette. Ordering is a deliberate hue sweep, warm to cool
@@ -107,6 +122,7 @@ private val WordSwatches = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LyricsStyleSection() {
+    val glassOn = glassEnabled()
     val context = LocalContext.current
     var mode by remember { mutableStateOf(LyricsStyleStore.getMode(context)) }
     var customColor by remember { mutableStateOf(LyricsStyleStore.getCustomColor(context)) }
@@ -118,29 +134,35 @@ fun LyricsStyleSection() {
     var autoScroll by remember { mutableStateOf(LyricsStyleStore.getAutoScroll(context)) }
     var hideStatusBar by remember { mutableStateOf(LyricsStyleStore.getHideStatusBar(context)) }
     var highlightOpen by remember { mutableStateOf(false) }
+    var customColorOpen by remember { mutableStateOf(false) }
+    var customHex by remember { mutableStateOf("") }
+    val lyricsOffsetMs by AppSettings.lyricsOffsetMs.state.collectAsState()
     val cardShape = RoundedCornerShape(16.dp)
     val rowShape = RoundedCornerShape(12.dp)
     val wordColor = customColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
 
     Box {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(cardShape)
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(cardShape)
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, cardShape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(cardShape) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, cardShape)
         ) {
             // Grit ListItem summary: icon + name + current pick + colour dot.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable { customColorOpen = true }
                     .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -165,7 +187,7 @@ fun LyricsStyleSection() {
                         .size(20.dp)
                         .clip(CircleShape)
                         .background(wordColor)
-                        .border(3.dp, BorderBlack, CircleShape)
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, CircleShape)
                 )
             }
             Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(BorderBlack))
@@ -189,8 +211,8 @@ fun LyricsStyleSection() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(rowShape)
-                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .border(3.dp, BorderBlack, rowShape)
+                            .then(if (glassOn && selected) Modifier.lightweightGlassSurface(rowShape, surfaceTint = glassIndicatorTint()) else Modifier.background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, rowShape)
                             .selectable(
                                 selected = selected,
                                 role = Role.RadioButton,
@@ -204,7 +226,7 @@ fun LyricsStyleSection() {
                         Box(
                             modifier = Modifier.size(18.dp).clip(CircleShape)
                                 .background(if (selected) MaterialTheme.colorScheme.onPrimary else Color.Transparent)
-                                .border(3.dp, if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, CircleShape)
+                                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, CircleShape)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -232,8 +254,8 @@ fun LyricsStyleSection() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(rowShape)
-                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .border(3.dp, BorderBlack, rowShape)
+                            .then(if (glassOn && selected) Modifier.lightweightGlassSurface(rowShape, surfaceTint = glassIndicatorTint()) else Modifier.background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, rowShape)
                             .selectable(
                                 selected = selected,
                                 role = Role.RadioButton,
@@ -247,7 +269,7 @@ fun LyricsStyleSection() {
                         Box(
                             modifier = Modifier.size(18.dp).clip(CircleShape)
                                 .background(if (selected) MaterialTheme.colorScheme.onPrimary else Color.Transparent)
-                                .border(3.dp, if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, CircleShape)
+                                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, CircleShape)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(label, fontWeight = FontWeight.Black, fontSize = 14.sp,
@@ -261,8 +283,8 @@ fun LyricsStyleSection() {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(rowShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(3.dp, BorderBlack, rowShape)
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(rowShape) else Modifier.background(MaterialTheme.colorScheme.surface))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, rowShape)
                         .clickable { highlightOpen = true }
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
@@ -298,8 +320,8 @@ fun LyricsStyleSection() {
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(rowShape)
-                                        .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                        .border(3.dp, BorderBlack, rowShape)
+                                        .then(if (glassOn && selected) Modifier.lightweightGlassSurface(rowShape, surfaceTint = glassIndicatorTint()) else Modifier.background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
+                                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, rowShape)
                                         .selectable(
                                             selected = selected,
                                             role = Role.RadioButton,
@@ -314,7 +336,7 @@ fun LyricsStyleSection() {
                                     Box(
                                         modifier = Modifier.size(18.dp).clip(CircleShape)
                                             .background(if (selected) MaterialTheme.colorScheme.onPrimary else Color.Transparent)
-                                            .border(3.dp, if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, CircleShape)
+                                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, CircleShape)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(label, fontWeight = FontWeight.Black, fontSize = 14.sp,
@@ -341,8 +363,8 @@ fun LyricsStyleSection() {
                         modifier = Modifier
                             .align(Alignment.CenterVertically)
                             .clip(rowShape)
-                            .background(if (defaultSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .border(3.dp, BorderBlack, rowShape)
+                            .then(if (glassOn && defaultSelected) Modifier.lightweightGlassSurface(rowShape, surfaceTint = glassIndicatorTint()) else Modifier.background(if (defaultSelected) MaterialTheme.colorScheme.primary else Color.Transparent))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, rowShape)
                             .clickable {
                                 LyricsStyleStore.setCustomColor(context, null)
                                 customColor = null
@@ -361,7 +383,7 @@ fun LyricsStyleSection() {
                                 .size(36.dp)
                                 .clip(CircleShape)
                                 .background(swatch)
-                                .border(if (selected) 4.dp else 3.dp, if (selected) MaterialTheme.colorScheme.primary else BorderBlack, CircleShape)
+                                .border(if (glassOn) GlassEdgeWidth else if (selected) 4.dp else 3.dp, if (glassOn) GlassEdgeColor else if (selected) MaterialTheme.colorScheme.primary else BorderBlack, CircleShape)
                                 .clickable {
                                     LyricsStyleStore.setCustomColor(context, argb)
                                     customColor = argb
@@ -380,6 +402,18 @@ fun LyricsStyleSection() {
                                 )
                             }
                         }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.Transparent)
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, CircleShape)
+                            .clickable { customHex = ""; customColorOpen = true }
+                    ) {
+                        Text("+", fontWeight = FontWeight.Black, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(BorderBlack))
@@ -500,7 +534,96 @@ fun LyricsStyleSection() {
                         )
                     )
                 }
+                // Lyrics timing offset: positive shifts lyrics earlier (audio
+                // was ahead of the words). Clamped to ±3000 ms like Echo.
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Lyrics offset", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "Sync fix if words lag the audio · now ${if (lyricsOffsetMs > 0) "+" else ""}$lyricsOffsetMs ms",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        )
+                    }
+                    Text(
+                        "−100ms",
+                        fontWeight = FontWeight.Black, fontSize = 13.sp,
+                        color = if (lyricsOffsetMs <= -3000) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                            else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable {
+                            AppSettings.lyricsOffsetMs.set(
+                                (lyricsOffsetMs - 100).coerceIn(-3000, 3000)
+                            )
+                        }.padding(8.dp)
+                    )
+                    Text(
+                        "+100ms",
+                        fontWeight = FontWeight.Black, fontSize = 13.sp,
+                        color = if (lyricsOffsetMs >= 3000) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                            else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable {
+                            AppSettings.lyricsOffsetMs.set(
+                                (lyricsOffsetMs + 100).coerceIn(-3000, 3000)
+                            )
+                        }.padding(8.dp)
+                    )
+                    if (lyricsOffsetMs != 0) {
+                        Text(
+                            "Reset",
+                            fontWeight = FontWeight.Black, fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { AppSettings.lyricsOffsetMs.set(0) }.padding(8.dp)
+                        )
+                    }
+                }
             }
+        }
+    }
+    if (customColorOpen) {
+        ChunkyWindow(title = "Custom word color", onDismissRequest = { customColorOpen = false }) {
+            Text(
+                "Hex colour, e.g. #FF0080 or FF0080.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = customHex,
+                onValueChange = { customHex = it },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ChunkyAction(
+                label = "Apply color",
+                modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
+                onClick = {
+                    val cleaned = customHex.trim().removePrefix("#")
+                    val argb = cleaned.toIntOrNull(16)?.let { android.graphics.Color.rgb(
+                        android.graphics.Color.red(it), android.graphics.Color.green(it), android.graphics.Color.blue(it)
+                    ) }
+                    if (cleaned.length == 6 && argb != null) {
+                        LyricsStyleStore.setCustomColor(context, argb)
+                        customColor = argb
+                        customColorOpen = false
+                    }
+                }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            ChunkyAction(
+                label = "Use theme accent",
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
+                onClick = {
+                    LyricsStyleStore.setCustomColor(context, null)
+                    customColor = null
+                    customColorOpen = false
+                }
+            )
         }
     }
 }
@@ -511,6 +634,7 @@ fun LyricsStyleSection() {
  */
 @Composable
 fun LyricsProvidersSection() {
+    val glassOn = glassEnabled()
     val context = LocalContext.current
     var aiProvider by remember { mutableStateOf(LyricsStyleStore.getAiProvider(context)) }
     var aiKey by remember { mutableStateOf(LyricsStyleStore.getAiKey(context)) }
@@ -526,19 +650,21 @@ fun LyricsProvidersSection() {
     val cardShape = RoundedCornerShape(16.dp)
 
     Box {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(cardShape)
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(cardShape)
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, cardShape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(cardShape) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, cardShape)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             // The two sub-lines that stack above the original share one labelled
@@ -551,7 +677,7 @@ fun LyricsProvidersSection() {
                     // Names the language and where the change lands. A Japanese song
                     // has no reading to show, so without saying "Korean" the empty
                     // result would look like a switch that does nothing.
-                    Text("Korean songs only · from the next song", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Japanese, Chinese, Korean, Hindi, Punjabi, Cyrillic · from the next song", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Switch(
@@ -568,6 +694,48 @@ fun LyricsProvidersSection() {
                     )
                 )
             }
+
+            // Per-language romanize toggles (Echo's set; all on by default,
+            // Cyrillic by-line + romanize-as-main off by default).
+            @Composable
+            fun RomanizeLangRow(label: String, key: String, default: Boolean = true) {
+                var checked by remember(key) {
+                    mutableStateOf(LyricsStyleStore.getRomanizeLang(context, key, default))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = checked,
+                        onCheckedChange = { on ->
+                            LyricsStyleStore.setRomanizeLang(context, key, on)
+                            checked = on
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        )
+                    )
+                }
+            }
+            RomanizeLangRow("Japanese", LyricsStyleStore.KEY_ROMANIZE_JAPANESE)
+            RomanizeLangRow("Chinese", LyricsStyleStore.KEY_ROMANIZE_CHINESE)
+            RomanizeLangRow("Korean", LyricsStyleStore.KEY_ROMANIZE_KOREAN)
+            RomanizeLangRow("Hindi", LyricsStyleStore.KEY_ROMANIZE_HINDI)
+            RomanizeLangRow("Punjabi", LyricsStyleStore.KEY_ROMANIZE_PUNJABI)
+            RomanizeLangRow("Russian", LyricsStyleStore.KEY_ROMANIZE_RUSSIAN)
+            RomanizeLangRow("Ukrainian", LyricsStyleStore.KEY_ROMANIZE_UKRAINIAN)
+            RomanizeLangRow("Serbian", LyricsStyleStore.KEY_ROMANIZE_SERBIAN)
+            RomanizeLangRow("Bulgarian", LyricsStyleStore.KEY_ROMANIZE_BULGARIAN)
+            RomanizeLangRow("Belarusian", LyricsStyleStore.KEY_ROMANIZE_BELARUSIAN)
+            RomanizeLangRow("Kyrgyz", LyricsStyleStore.KEY_ROMANIZE_KYRGYZ)
+            RomanizeLangRow("Macedonian", LyricsStyleStore.KEY_ROMANIZE_MACEDONIAN)
+            RomanizeLangRow("Cyrillic by line", LyricsStyleStore.KEY_ROMANIZE_CYRILLIC_BY_LINE, default = false)
+            RomanizeLangRow("Romanized as main line", LyricsStyleStore.KEY_ROMANIZE_AS_MAIN, default = false)
 
             // Providers — which lyric sources run, and in what priority order.
             // Order only breaks ties inside a quality tier; an off switch takes
@@ -645,8 +813,8 @@ fun LyricsProvidersSection() {
                     Box(
                         modifier = Modifier
                             .clip(rowShape)
-                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .border(3.dp, BorderBlack, rowShape)
+                            .then(if (glassOn && selected) Modifier.lightweightGlassSurface(rowShape, surfaceTint = glassIndicatorTint()) else Modifier.background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, rowShape)
                             .clickable {
                                 LyricsStyleStore.setAiProvider(context, preset.name)
                                 aiProvider = preset.name
@@ -698,8 +866,8 @@ fun LyricsProvidersSection() {
                     Box(
                         modifier = Modifier
                             .clip(rowShape)
-                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .border(3.dp, BorderBlack, rowShape)
+                            .then(if (glassOn && selected) Modifier.lightweightGlassSurface(rowShape, surfaceTint = glassIndicatorTint()) else Modifier.background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
+                            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, rowShape)
                             .clickable {
                                 LyricsStyleStore.setAiMode(context, mode)
                                 aiMode = mode

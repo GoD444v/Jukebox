@@ -87,8 +87,12 @@ class SyncManager(
     /**
      * Stop all sync activity.
      */
+    private var listenJob: kotlinx.coroutines.Job? = null
+
     fun stop() {
         role = RoomRole.NONE
+        listenJob?.cancel()
+        listenJob = null
         heartbeatJob?.cancel()
         clockSyncJob?.cancel()
     }
@@ -160,7 +164,8 @@ class SyncManager(
     // --- Private ---
 
     private fun listenForMessages() {
-        scope.launch {
+        listenJob?.cancel()
+        listenJob = scope.launch {
             client.messages.collectLatest { raw ->
                 val msg = parseMessage(raw) ?: return@collectLatest
                 when (msg.type) {

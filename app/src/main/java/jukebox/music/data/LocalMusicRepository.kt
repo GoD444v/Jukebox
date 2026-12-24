@@ -1,6 +1,8 @@
 ﻿package jukebox.music.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import jukebox.music.data.db.JukeboxDatabase
@@ -19,7 +21,9 @@ import java.util.Locale
  */
 data class LocalSongScanConfig(
     val minimumDurationSeconds: Int = 30,
-    val excludedFolders: Set<String> = emptySet()
+    val excludedFolders: Set<String> = emptySet(),
+    /** Laya's non-music filter: when on, only IS_MUSIC rows past the duration floor land. */
+    val filterNonMusic: Boolean = true
 ) {
     /** A folder set with slashes and case noise normalised, so "Music//" == "music". */
     val normalizedFolders: Set<String> = excludedFolders.mapNotNull {
@@ -33,6 +37,20 @@ data class LocalSongScanSummary(
     val scannedSongs: Int = 0,
     val removedSongs: Int = 0
 )
+
+/** Local row as a queue item: `local:` videoId is how playback recognises
+ *  on-device files (see PlayerViewModel.resolveAndPlay). */
+fun LocalSong.toSearchResult(): jukebox.music.data.models.SearchResult =
+    jukebox.music.data.models.SearchResult(
+        videoId = "local:" + filePath,
+        title = title,
+        artist = artist,
+        // Same repair as LocalArtExtractor: an old row can still say
+        // albumart/0, and the player draws from the queue item, not the row.
+        thumbnailUrl = thumbnailUri.takeIf {
+            it.isNotBlank() && !it.endsWith("/albumart/0")
+        } ?: filePath
+    )
 
 class LocalMusicRepository {
 
@@ -75,9 +93,19 @@ class LocalMusicRepository {
         }.toTypedArray()
 
         // The duration floor belongs in the query, not a Kotlin filter: a row that never
-        // lands in the cursor cannot leak into the table.
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND " +
-            "${MediaStore.Audio.Media.DURATION} > ${config.minimumDurationSeconds.coerceAtLeast(0) * 1000L}"
+        // lands in the cursor cannot leak into the table. Both clauses are the
+        // non-music filter: off means every audio row lands, floor included.
+        val minDurationMs = if (config.filterNonMusic) {
+            config.minimumDurationSeconds.coerceAtLeast(0) * 1000L
+        } else {
+            0L
+        }
+        val selection = buildString {
+            if (config.filterNonMusic) {
+                append("${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ")
+            }
+            append("${MediaStore.Audio.Media.DURATION} > $minDurationMs")
+        }
 
         context.contentResolver.query(
             collection,
@@ -226,5 +254,39 @@ class LocalMusicRepository {
 
     suspend fun count(context: Context): Int = withContext(Dispatchers.IO) {
         JukeboxDatabase.getDatabase(context).localSongDao().getSongCount()
+    }
+
+    /**
+     * Edit Tags save. MediaStore is the system copy of the tags, so it is
+     * updated first (best effort: under scoped storage a file the app does
+     * not own can refuse the write, which surfaces as 0 rows or an
+     * exception); the Room row is then updated unconditionally so the
+     * Local list — including its Albums/Artists grouping — reflects the
+     * edit immediately. Returns whether MediaStore accepted the write.
+     */
+    suspend fun updateSongTags(context: Context, edited: LocalSong): Boolean =
+        withContext(Dispatchers.IO) {
+            val mediaUpdated = runCatching {
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.TITLE, edited.title)
+                    put(MediaStore.Audio.Media.ARTIST, edited.artist)
+                    put(MediaStore.Audio.Media.ALBUM, edited.album)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        put(MediaStore.Audio.Media.ALBUM_ARTIST, edited.albumArtist)
+                    }
+                }
+                context.contentResolver.update(
+                    Uri.parse(edited.filePath), values, null, null
+                ) > 0
+            }.getOrDefault(false)
+            JukeboxDatabase.getDatabase(context).localSongDao().updateSong(edited)
+            mediaUpdated
+        }
+
+    /** Delete path cleanup for the scanned table; the file itself is removed by the caller. */
+    suspend fun deleteSongRow(context: Context, filePath: String) {
+        withContext(Dispatchers.IO) {
+            JukeboxDatabase.getDatabase(context).localSongDao().deleteByFilePath(filePath)
+        }
     }
 }

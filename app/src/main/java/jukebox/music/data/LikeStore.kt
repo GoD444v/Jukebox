@@ -91,7 +91,15 @@ object LikeStore {
         persist()
     }
 
+    /** Replace the local dislike set (backup restore). */
+    @Synchronized
+    fun restoreDisliked(ids: Collection<String>) {
+        _disliked.value = ids.filter { it.isNotBlank() }.toSet()
+        persist()
+    }
+
     /** Merges ids learned from the account Liked-songs page into the local sets. */
+    @Synchronized
     fun mergeLiked(videoIds: Collection<String>) {
         val clean = videoIds
             .filter { it.isNotBlank() && !it.startsWith("local:") && it !in removed }
@@ -151,11 +159,30 @@ object LikeStore {
      * Liked-songs screen prepends the ones YouTube's page does not contain;
      * unlike removes the id from [liked], so it drops out of this list too.
      */
+    @Synchronized
     fun likedSongs(): List<SearchResult> {
         val likedNow = _liked.value
-        return meta
+        return meta.toList()
             .asSequence()
             .filter { it.videoId in likedNow }
+            .map {
+                SearchResult(
+                    videoId = it.videoId,
+                    title = it.title,
+                    artist = it.artist,
+                    thumbnailUrl = it.thumbnailUrl
+                )
+            }
+            .toList()
+    }
+
+    /** Every locally disliked song we hold metadata for, newest first. */
+    @Synchronized
+    fun dislikedSongs(): List<SearchResult> {
+        val dislikedNow = _disliked.value
+        return meta.toList()
+            .asSequence()
+            .filter { it.videoId in dislikedNow }
             .map {
                 SearchResult(
                     videoId = it.videoId,

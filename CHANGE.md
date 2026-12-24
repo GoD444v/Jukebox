@@ -1,6 +1,124 @@
 # Jukebox — Change Log
 
-## [v2.1.0] — in development
+## [v2.5.0] — 2026-12-20 — Biggest Update
+
+**Our biggest update yet.** Everything since 2.1.0, which was never
+published on its own: the rename release and all the work that piled up
+on top of it.
+
+### Signing — an apology
+
+- **We're sorry.** v2.0.0 was signed with the standard Android debug key,
+  and we failed to back that key up. It is lost, so no future build can
+  update over the v2.0.0 install — Android will treat this release as a
+  new app. Back up your library, uninstall the old build, then install.
+- The debug key is **backed up now**: `keystore/debug.keystore` is
+  committed in the repository (with `debug.keystore.sha256` and the
+  certificate fingerprints in `keystore/README.md`), and the `debug`
+  build type in `app/build.gradle.kts` signs with it, so debug builds
+  are reproducible from source with no local setup. Yes, the debug key
+  is in the repo — it is the well-known public debug key, for debug
+  builds only.
+- Release builds still sign with a separate private release key that
+  stays outside the repository and is never committed.
+
+### Player & lyrics
+
+- Nothing theme with its own player style,
+  alongside the Apple Music-inspired player: artwork wash, wavy seek
+  bar, wavy play/pause stamp, player background/button/slider styles,
+  hide-volume-slider switch, classic player always keeps its close
+  button.
+- Fullscreen lyrics: Modern-style naming, syllable
+  joining, gradient fills, romanization (Revised Romanization for
+  Korean), position/blur strength, auto-scroll/highlight window,
+  hidden-controls behaviour, Re-sync fixes, and lyric-lag fixes.
+- Ten word-by-word styles (None, Fade, Glow, Slide, Karaoke, Apple
+  Music, Apple Music V2, Vivi Music, Lyrics V2, MetroLyrics) with
+  font/highlight/alignment customization and on-device English
+  translation; three new lyrics providers behind a priority registry
+  with on/off toggles.
+- Lyrics provider picker rebuilt to Laya's behaviour: one automatic
+  race per song, rows in priority order with FOUND / FETCHING /
+  NOT_FOUND / NOT_FETCHED states, tap-to-fetch that keeps the sheet
+  open until that provider actually becomes current (a miss stays open
+  so another provider can be tried), no re-probe when the sheet opens,
+  and NOT_FOUND rows that cannot be requested twice. SimpMusic and
+  Megalobiz are hidden from the list, as in Laya.
+- Provider fixes behind that: Bini identify → ISRC shared with lrc.red,
+  Genius plain user agent, Portato on the QQ QRC endpoint with a QRC
+  parser, KuGou hash-first lookup (song hash → lyrics hash → download),
+  a YouTube captions provider, LyricsPlus/YouLyPlus sharing one in-race,
+  cleaned search names, and a canonical-artist fallback for junk
+  queue artists.
+
+### Themes
+
+- Six original themes added (Classic, Cyberpunk, Sunset, Mono,
+  AMOLED, Midnight Deep Blue). The Jukebox-tuned Cyberpunk and
+  Midnight look-alikes were removed; saved theme choices under the old
+  ids alias to the originals so nothing resets.
+- The theme picker shows a two-colour dot for every theme (no more
+  six-slice pie or pink overlay), with a black check on the selected
+  one.
+- Black text on lime/yellow accents fixed across the Home chip and
+  section headers, search results, Local rows, queue, dialogs and the
+  full player.
+
+### Local music
+
+- Long-press (hold) any local song: Play next, Add to queue, **Share,
+  Edit Tags, Information, Set as Ringtone, Delete** — plus the existing
+  Hide from Local. Rows stay clean, no per-row dots.
+- Edit Tags edits Title/Artist/Album/Album Artist (MediaStore where
+  Android allows, and the Local list immediately).
+- The playing song highlights in lime on Home, in Search results, and
+  in Local (replacing the old sky-blue).
+- From a playlist/album detail page, bottom-bar tabs switch tabs again
+  (the detail overlay used to stay on top and swallow the tap).
+
+### Ringtone, Song DNA & Song info
+
+- **Set as Ringtone for YouTube songs** (every song menu): trimmer with
+  live looping preview, range slider and 15/30/60/120s presets —
+  selections up to **5 minutes**. The clip is really
+  cut with ffmpeg, saved into MediaStore Ringtones, then chosen via the
+  system ringtone picker. Downloads first when the song isn't cached.
+- **Song DNA**: track overview card, artist avatar/bio (artist page,
+  Wikipedia fallback), monthly listeners/subscribers, credits
+  (performers, written by, produced by, record label, release date)
+  parsed from official descriptions, and the Wikipedia song story when
+  one exists.
+- **Song info** gains the full description (selectable), upload date,
+  subscribers, author, and likes/dislikes (ReturnYouTubeDislike,
+  best-effort) next to the existing stream stats.
+
+### Downloads, export & library
+
+- Faster downloads; export (real MP3 with ID3 tags + cover, and .m4a)
+  available from every song menu, downloading first when needed.
+- Playlist management polish (rename/delete/sort/remove/add, save a
+  local copy, bulk download all), settings search, account avatar and
+  YouTube-sync fixes, sharper local artwork, offline library loads at
+  app start.
+
+### Glass, dynamic color & player extras
+
+- Glass surfaces on the lyrics/player cards, with a
+  reduce-dynamic-blur option that fills them solid instead of sampling
+  the backdrop, and Material You dynamic color from the wallpaper in
+  place of the picked palette.
+- Sleep timer in the player: stop after the current track or after a
+  chosen time, with a live countdown and an End shortcut.
+- QR code invite for listen-together rooms (generate-only; encodes the
+  room join link).
+- Stats page achievement badges earned from the play history (play
+  milestones, listening hours, day streaks, night/early-bird and
+  explorer/loyal-fan badges).
+
+Full release payload: [release/changelog.json](release/changelog.json).
+
+## [v2.1.0] — superseded by v2.5.0 (never published standalone)
 
 - Nebula renamed to Jukebox across the app, website, and docs.
 - New application ID `jukebox.music`; versionCode 3.

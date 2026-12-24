@@ -8,6 +8,10 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -57,12 +61,36 @@ object KpoeLyrics {
         }
     }
 
+    // YouLyPlus and LyricsPlus (Kpoe) are this same backend under two
+    // labels, raced side by side: two identical ten-mirror stampedes
+    // rate-limited each other into opposite verdicts for the same song.
+    // Concurrent identical lookups share one in-flight race instead.
+    private val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlight = mutableMapOf<String, Deferred<LyricsResponse?>>()
+
+    suspend fun fetch(title: String, artist: String, durationMs: Long): LyricsResponse? {
+        if (title.isBlank() && artist.isBlank()) return null
+        val key = "${title.lowercase()}|${artist.lowercase()}|${durationMs / 1000}"
+        val deferred = synchronized(inFlight) {
+            inFlight.getOrPut(key) {
+                sharedScope.async { fetchInternal(title, artist, durationMs) }
+            }
+        }
+        return try {
+            deferred.await()
+        } finally {
+            synchronized(inFlight) {
+                if (inFlight[key] === deferred) inFlight.remove(key)
+            }
+        }
+    }
+
     /**
      * Races every mirror in parallel and takes the first usable answer —
      * sequential first-hit wasted up to 6s per dead mirror before trying the
      * next. The winner is remembered and tried first next time.
      */
-    suspend fun fetch(title: String, artist: String, durationMs: Long): LyricsResponse? {
+    private suspend fun fetchInternal(title: String, artist: String, durationMs: Long): LyricsResponse? {
         if (title.isBlank() && artist.isBlank()) return null
         val ordered = lastWorking.get()?.let { lw ->
             listOf(lw) + MIRRORS.filter { it != lw }

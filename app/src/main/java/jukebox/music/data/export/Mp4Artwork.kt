@@ -26,9 +26,16 @@ import java.io.File
  */
 internal object Mp4Artwork {
 
-    fun embed(file: File, cover: CoverArt.Image, title: String, artist: String): Boolean =
+    fun embed(
+        file: File,
+        cover: CoverArt.Image,
+        title: String,
+        artist: String,
+        lyrics: String = "",
+        album: String = ""
+    ): Boolean =
         runCatching {
-            val patched = patch(file.readBytes(), cover, title, artist) ?: return false
+            val patched = patch(file.readBytes(), cover, title, artist, lyrics, album) ?: return false
             val tmp = File(file.parentFile, file.name + ".tmp")
             tmp.writeBytes(patched)
             if (!tmp.renameTo(file)) {
@@ -38,7 +45,14 @@ internal object Mp4Artwork {
             true
         }.getOrDefault(false)
 
-    fun patch(source: ByteArray, cover: CoverArt.Image, title: String, artist: String): ByteArray? {
+    fun patch(
+        source: ByteArray,
+        cover: CoverArt.Image,
+        title: String,
+        artist: String,
+        lyrics: String = "",
+        album: String = ""
+    ): ByteArray? {
         val top = boxes(source, 0, source.size)
         val moov = top.firstOrNull { it.type == "moov" } ?: return null
         val mdat = top.firstOrNull { it.type == "mdat" }
@@ -54,7 +68,7 @@ internal object Mp4Artwork {
         children.filter { it.type != "udta" }.forEach {
             payload.write(source, it.start, it.length)
         }
-        payload.write(udta(cover, title, artist))
+        payload.write(udta(cover, title, artist, lyrics, album))
         val content = payload.toByteArray()
 
         val newMoovSize = 8L + content.size
@@ -156,10 +170,18 @@ internal object Mp4Artwork {
         }
     }
 
-    private fun udta(cover: CoverArt.Image, title: String, artist: String): ByteArray {
+    private fun udta(
+        cover: CoverArt.Image,
+        title: String,
+        artist: String,
+        lyrics: String = "",
+        album: String = ""
+    ): ByteArray {
         val ilst = ByteArrayOutputStream()
         if (title.isNotBlank()) ilst.write(atom("©nam", dataAtom(1, title.toByteArray(Charsets.UTF_8))))
         if (artist.isNotBlank()) ilst.write(atom("©ART", dataAtom(1, artist.toByteArray(Charsets.UTF_8))))
+        if (album.isNotBlank()) ilst.write(atom("©alb", dataAtom(1, album.toByteArray(Charsets.UTF_8))))
+        if (lyrics.isNotBlank()) ilst.write(atom("©lyr", dataAtom(1, lyrics.toByteArray(Charsets.UTF_8))))
         ilst.write(atom("covr", dataAtom(if (cover.png) 14 else 13, cover.bytes)))
 
         // handler_type 'mdir', manufacturer 'appl': what iTunes writes and what

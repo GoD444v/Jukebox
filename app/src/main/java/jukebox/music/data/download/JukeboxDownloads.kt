@@ -86,6 +86,11 @@ object JukeboxDownloads {
 
     private val searchRepository = SearchRepository()
 
+    /** Completes when the in-memory map first reflects the download index
+     *  (see [rehydrateDownloads]). Search/library callers await this instead
+     *  of reading a still-empty map in the first seconds after launch. */
+    private val rehydrated = kotlinx.coroutines.CompletableDeferred<Unit>()
+
     /** Outlives any single call: the settings collectors run for the process lifetime. */
     private val settingsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -285,14 +290,27 @@ object JukeboxDownloads {
      * Runs on [Dispatchers.IO] to avoid blocking the main thread.
      */
     private fun rehydrateDownloads() {
-        val dm = downloadManager ?: return
-        dm.downloadIndex.getDownloads().use { cursor ->
-            val seeded = mutableMapOf<String, Download>()
-            while (cursor.moveToNext()) {
-                seeded[cursor.download.request.id] = cursor.download
+        try {
+            val dm = downloadManager ?: return
+            dm.downloadIndex.getDownloads().use { cursor ->
+                val seeded = mutableMapOf<String, Download>()
+                while (cursor.moveToNext()) {
+                    seeded[cursor.download.request.id] = cursor.download
+                }
+                _downloads.value = seeded
             }
-            _downloads.value = seeded
+        } finally {
+            if (!rehydrated.isCompleted) rehydrated.complete(Unit)
         }
+    }
+
+    /** Suspends until [rehydrateDownloads] has seeded the in-memory map
+     *  (running it inline on IO if the launch-time pass hasn't happened). */
+    suspend fun awaitRehydrated() {
+        if (!rehydrated.isCompleted) {
+            withContext(Dispatchers.IO) { rehydrateDownloads() }
+        }
+        rehydrated.await()
     }
 
     /**

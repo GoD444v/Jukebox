@@ -175,7 +175,7 @@
             </div>
           </dl>
 
-          <p class="trust-callout trust-callout--pink"><strong>Read this before installing.</strong> v2.0.0 is signed with the standard Android debug certificate, not a private release key. The fingerprint below is real and you can verify it, but a debug key is not a long-term signing identity. The next build uses a new release key and the <code>jukebox.music</code> application ID. Android will refuse to update over this debug-signed install, and the new package installs alongside it. Back up your library, then uninstall the old app before installing the next build.</p>
+          <p class="trust-callout trust-callout--pink"><strong>Read this before installing.</strong> v2.0.0 is signed with the standard Android debug certificate, not a private release key. The fingerprint below is real and you can verify it, but a debug key is not a long-term signing identity. The next build uses a new release key and the <code>jukebox.music</code> application ID. Android will refuse to update over this debug-signed install, and the new package installs alongside it. Back up your library, then uninstall the old app before installing the next build. We're sorry: that v2.0.0 debug key was never backed up and is lost. The debug key is backed up now — a public debug-only copy is committed in the repo (keystore/debug.keystore) — but release builds sign with a separate private release key kept outside the repo.</p>
 
           <div class="release-actions">
             <a class="link-arrow" href="https://github.com/GoD444v/Jukebox/releases/tag/v2.0.0" target="_blank" rel="noopener">
@@ -388,7 +388,7 @@
 
         <article class="legal-card trust-panel" id="signing">
           <h2>Signing status, stated plainly</h2>
-          <p>Android only accepts an update when it is signed by the same certificate as the installed app. v2.0.0 is signed with the Android debug certificate above. The private key for that certificate was not kept, so it cannot be reused. v1.0.0’s checksum is listed for reference; this page does not claim a shared signing key across releases.</p>
+          <p>Android only accepts an update when it is signed by the same certificate as the installed app. v2.0.0 is signed with the Android debug certificate above. The private key for that certificate was not kept, so it cannot be reused — we're sorry, it should have been backed up. The debug key is backed up now (committed in the repo for debug builds), but no future release can be signed over the v2.0.0 install. v1.0.0’s checksum is listed for reference; this page does not claim a shared signing key across releases.</p>
 
           <p>These are the published APK checksums:</p>
 

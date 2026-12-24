@@ -8,6 +8,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,9 @@ object OnboardingStore {
      */
     var artistSeeds by mutableStateOf<List<Pair<String, List<String>>>>(emptyList())
         private set
+    /** Current onboarding page, persisted so a kill mid-flow resumes there. */
+    var page by mutableStateOf(0)
+        private set
 
     private var dataStore: DataStore<Preferences>? = null
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -52,6 +56,7 @@ object OnboardingStore {
         dataStore = context.applicationContext.onboardingDataStore
         runBlocking {
             val prefs = dataStore!!.data.first()
+            page = prefs[intPreferencesKey("onboarding_page")] ?: 0
             isDone = prefs[booleanPreferencesKey("onboarding_done")] ?: false
             val raw = prefs[stringPreferencesKey("selected_genres")] ?: ""
             selectedGenreEndpoints = if (raw.isEmpty()) emptyList()
@@ -73,6 +78,13 @@ object OnboardingStore {
     }
 
     /** Persist genres without finishing — the flow continues to import/artists. */
+    fun setPage(context: Context, next: Int) {
+        page = next
+        scope.launch {
+            dataStore?.edit { it[intPreferencesKey("onboarding_page")] = next }
+        }
+    }
+
     fun saveGenres(context: Context, genres: List<Triple<String, String, String>>) {
         selectedGenreEndpoints = genres
         selectedGenres = genres.map { it.first }

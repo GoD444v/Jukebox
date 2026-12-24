@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import jukebox.music.data.db.entities.LocalSong
 
 @Dao
@@ -23,4 +24,12 @@ interface LocalSongDao {
 
     @Query("SELECT COUNT(*) FROM local_songs")
     suspend fun getSongCount(): Int
+
+    /** Edit Tags writes the edited row back (matched on the primary key). */
+    @Update
+    suspend fun updateSong(song: LocalSong)
+
+    /** Delete removes the scanned row once the underlying file is gone. */
+    @Query("DELETE FROM local_songs WHERE filePath = :filePath")
+    suspend fun deleteByFilePath(filePath: String)
 }

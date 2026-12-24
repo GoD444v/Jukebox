@@ -118,9 +118,12 @@ object PlaybackModes {
         repeatMode: Int,
         shuffleOn: Boolean,
         autoplayOn: Boolean = false,
-        randomIdx: (Int) -> Int = { (0 until it).random() }
+        randomIdx: (Int) -> Int = { (0 until it).random() },
+        // Manual Next must advance even under Repeat-One (that mode only
+        // governs automatic looping); ReplayCurrent is for end-of-track.
+        manual: Boolean = false
     ): NextAction {
-        if (repeatMode == REPEAT_ONE) return NextAction.ReplayCurrent
+        if (!manual && repeatMode == REPEAT_ONE) return NextAction.ReplayCurrent
         if (shuffleOn) {
             if (queueSize > 1) {
                 var pick = randomIdx(queueSize).mod(queueSize)

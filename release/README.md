@@ -77,9 +77,11 @@ the changelog has at least one section.
 Debug builds are signed with the committed, public debug key at
 `keystore/debug.keystore`. Its alias, password, SHA-256, and certificate
 fingerprints are documented in [`keystore/README.md`](../keystore/README.md).
-Never use that key for a release. The release keystore and
-`keystore.properties` stay outside the repository and must be backed up before
-uploading a build.
+Yes, the debug key is in the repo — deliberately: it is backed up here so
+it can never be lost the way the v2.0.0 debug key was (we're sorry about
+that; see the apology below). Never use that key for a release. The release
+keystore and `keystore.properties` stay outside the repository and must be
+backed up before uploading a build.
 
 ## v2.0.0 facts
 
@@ -90,42 +92,36 @@ uploading a build.
 - signing certificate SHA-256:
   `87:0E:33:C0:DF:3B:AD:D6:35:8B:FA:B4:9C:12:66:7A:91:76:29:81:8F:DD:4B:3D:2D:5E:1B:D1:1C:69:0D:F0`
 - The v2.0.0 APK is debug-signed and still uses the `nebula.music` application
-  ID. It remains the published legacy build until a signed 2.1.0 APK ships.
+  ID. It remains the published legacy build until a signed 2.5.0 APK ships.
   Future artifacts should be named `Jukebox-vX.Y.Z.apk`.
 
-## Built 2.1.0 candidate (not yet published)
+## Signing — an apology for v2.0.0
 
-- APK: `release/Jukebox-v2.1.0.apk` (gitignored; upload it with the release)
-- versionCode: `3`; versionName: `2.1.0`
-- size: 86,095,295 bytes (about 82 MB)
-- SHA-256:
-  `d18b713b6683d8dc7351875d63ced5a55670e0f22badbab0e44a90e894bbc001`
-- signing certificate SHA-256:
-  `CD:4C:4D:10:B6:93:E3:E8:C7:35:7D:08:0F:1D:17:17:4D:41:41:C8:F5:E7:D0:FA:6E:9C:51:9C:A6:B4:A5:5E`
-- Verified with APK Signature Scheme v2 and v3. v1 is not used because
-  `minSdk` is 24, which requires v2 support.
-- Built on 2026-12-12 with AGP 9.2.1, Gradle 9.4.1, and a 4096-bit RSA release
-  key. The key and `keystore.properties` are outside the repository and must be
-  backed up before the upload.
+We're sorry: v2.0.0 was signed with the standard Android debug key, and we
+failed to back that key up. It is lost, so it can never sign an update for
+the v2.0.0 install. The debug key is backed up now: `keystore/debug.keystore`
+is committed in this repository (checksum and fingerprints in
+[`keystore/README.md`](../keystore/README.md)), and the `debug` build type
+in `app/build.gradle.kts` signs with it — yes, the debug key is in the repo.
+It is the well-known public debug key, for debug builds only. Release
+builds continue to sign with the separate private release key, which stays
+outside the repository and must be backed up before publishing.
 
-The candidate has passed `assembleRelease`, the `LyricsStyleTest` and
-`BackupManagerTest` unit tests, and `apksigner verify`. Publishing it is the
-remaining step: create the GitHub Release, attach the APK and
-`release/changelog.json`, and then update the static website facts listed in the
-checklist above.
-
-## Current source (2.1.0, built but not yet published)
+## 2.5.0 in preparation (not yet published)
 
 - Application ID and namespace: `jukebox.music`
-- versionCode: `3`; versionName: `2.1.0`
-- Suggested APK name: `Jukebox-v2.1.0.apk`
-- `release/changelog.json` in this folder is the payload for 2.1.0.
+- versionCode: `4`; versionName: `2.5.0`
+- Suggested APK name: `Jukebox-v2.5.0.apk`
+- `release/changelog.json` in this folder is the payload for 2.5.0.
+- APK size, SHA-256, and signing certificate fingerprint: **to be filled in
+  at publish time**, once the signed release APK is built. Do not copy the
+  v2.0.0 or 2.1.0-candidate numbers forward.
 
 `jukebox.music` is a new app identity. Android installs it alongside a
 `nebula.music` build instead of updating it in place, and app data is not
 migrated automatically. Use Jukebox's backup and restore flow to move playlists
-and settings. Publish the first 2.1.0 build with a release key that is backed
-up; the v2.0.0 debug key cannot sign an update for it.
+and settings. Publish 2.5.0 with the backed-up release key; the lost v2.0.0
+debug key cannot sign an update for it.
 
 ## Website URL
 

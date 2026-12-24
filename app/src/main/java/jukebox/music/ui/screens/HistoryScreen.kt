@@ -48,6 +48,11 @@ import kotlinx.coroutines.launch
 import jukebox.music.data.db.JukeboxDatabase
 import jukebox.music.data.db.entities.PlayHistoryEntity
 import jukebox.music.data.models.SearchResult
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.viewmodel.PlayerViewModel
 import java.time.Instant
@@ -67,13 +72,26 @@ import java.time.format.DateTimeFormatter
 fun HistoryScreen(
     playerVm: PlayerViewModel,
     onBack: () -> Unit = {},
-    onPlayDone: () -> Unit = {}
+    onPlayDone: () -> Unit = {},
+    onBrowseClick: (String, String) -> Unit = { _, _ -> }
 ) {
+    val glassOn = glassEnabled()
     val context = LocalContext.current
     val db = remember(context) { JukeboxDatabase.getDatabase(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<PlayHistoryEntity>>(emptyList()) }
     var confirmClear by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
+
+    if (showStats) {
+        StatsScreen(
+            onBack = { showStats = false },
+            vm = playerVm,
+            onPlayDone = onPlayDone,
+            onBrowseClick = onBrowseClick
+        )
+        return
+    }
 
     LaunchedEffect(db) {
         db.playHistoryDao().observeAll().collect { entries = it }
@@ -103,20 +121,57 @@ fun HistoryScreen(
                     isFirst = true,
                     actions = {
                         if (entries.isNotEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .border(2.5.dp, BorderBlack, RoundedCornerShape(10.dp))
-                                    .clickable { confirmClear = true }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    "Clear all",
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
+                            Box(modifier = Modifier.padding(end = 8.dp)) {
+                                if (!glassOn) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .offset(x = 3.dp, y = 3.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.outline)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(10.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(10.dp))
+                                        .clickable { showStats = true }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        "Stats",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onTertiary
+                                    )
+                                }
+                            }
+                            Box {
+                                if (!glassOn) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .offset(x = 3.dp, y = 3.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.outline)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(10.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.primary))
+                                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(10.dp))
+                                        .clickable { confirmClear = true }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        "Clear all",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
                             }
                         }
                     }
@@ -137,6 +192,9 @@ fun HistoryScreen(
             }
         } else {
             LazyColumn(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    bottom = 24.dp + jukebox.music.ui.components.LocalBarsBottomPadding.current
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -222,31 +280,34 @@ private fun HistoryRow(
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     val letterFallback: @Composable () -> Unit = {
         Text(
             entry.title.firstOrNull()?.uppercase() ?: "?",
             fontWeight = FontWeight.Black,
             fontSize = 18.sp,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onTertiary
         )
     }
     Box {
         // 3D shadow layer, same as every other card in the app.
-        Box(
-            modifier = Modifier
-                .offset(x = 3.dp, y = 3.dp)
-                .fillMaxWidth()
-                .height(66.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 3.dp, y = 3.dp)
+                    .fillMaxWidth()
+                    .height(66.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(66.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(14.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
                 .clickable(onClick = onPlay)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -256,7 +317,7 @@ private fun HistoryRow(
                     .size(46.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.tertiary)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(10.dp)),
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (entry.thumbnailUrl.isNullOrBlank()) {

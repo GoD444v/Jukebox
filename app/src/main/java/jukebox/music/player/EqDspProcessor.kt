@@ -64,6 +64,9 @@ class EqDspProcessor(private val bandFrequencies: IntArray) : BaseAudioProcessor
     @Volatile
     private var gainsVersion = 0
 
+    @Volatile
+    private var preampLinear = 1f
+
     private var appliedVersion = -1
     private var bypass = true
     /** Format we cannot filter - copy through rather than break playback. */
@@ -74,6 +77,11 @@ class EqDspProcessor(private val bandFrequencies: IntArray) : BaseAudioProcessor
         if (db.size != bandFrequencies.size) return
         gainsDb = db.copyOf()
         gainsVersion++
+    }
+
+    /** Broadband preamp in dB (-12..+12), applied after the bands. */
+    fun setPreampDb(db: Float) {
+        preampLinear = 10.0.pow(db.coerceIn(-12f, 12f) / 20.0).toFloat()
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
@@ -94,6 +102,7 @@ class EqDspProcessor(private val bandFrequencies: IntArray) : BaseAudioProcessor
 
     private fun applyGains() {
         val db = gainsDb
+        val versionAtStart = gainsVersion
         bypass = db.all { it == 0f }
         for (ch in filters.indices) {
             for (b in bandFrequencies.indices) {
@@ -102,7 +111,7 @@ class EqDspProcessor(private val bandFrequencies: IntArray) : BaseAudioProcessor
                 section.clearState()
             }
         }
-        appliedVersion = gainsVersion
+        appliedVersion = versionAtStart
     }
 
     /** RBJ peaking EQ normalized by a0; 0 dB collapses to an exact pass-through. */
@@ -140,7 +149,7 @@ class EqDspProcessor(private val bandFrequencies: IntArray) : BaseAudioProcessor
         val bytesPerSample = if (pcmEncoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val frames = size / (bytesPerSample * channelCount)
 
-        if (!bypass && !passthrough) {
+        if (!passthrough && (!bypass || preampLinear != 1f)) {
             for (i in 0 until frames) {
                 for (ch in 0 until channelCount) {
                     val offset = i * channelCount * bytesPerSample + ch * bytesPerSample
@@ -150,8 +159,9 @@ class EqDspProcessor(private val bandFrequencies: IntArray) : BaseAudioProcessor
                         out.getShort(offset) / 32768f
                     }
                     for (b in bandFrequencies.indices) sample = step(filters[ch][b], sample)
+                    sample *= preampLinear
                     if (pcmEncoding == C.ENCODING_PCM_FLOAT) {
-                        out.putFloat(offset, sample)
+                        out.putFloat(offset, sample.coerceIn(-1f, 1f))
                     } else {
                         val scaled = (sample * 32767f).toInt()
                         out.putShort(offset, scaled.coerceIn(-32768, 32767).toShort())

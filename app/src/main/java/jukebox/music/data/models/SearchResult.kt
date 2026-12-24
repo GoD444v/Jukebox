@@ -42,7 +42,9 @@ data class SearchResult(
      * Previously Date Added had nothing to sort on and fell through to insertion order,
      * which made it indistinguishable from Custom order and quietly untrue.
      */
-    val addedAt: Long = 0L
+    val addedAt: Long = 0L,
+    /** True for a YouTube Music podcast episode, so extra music catalogues are skipped. */
+    val isPodcastEpisode: Boolean = false
 ) {
     val isPlaylist: Boolean get() = playlistId.isNotBlank()
     val isBrowsable: Boolean get() = browseId.isNotBlank()

@@ -20,6 +20,9 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven("https://jitpack.io")
+        // ffmpeg-kit artifacts were pulled from Maven Central upstream; this
+        // mirror still serves them (the repo Echo's build uses for the same dep).
+        maven("https://maven.aliyun.com/repository/public")
     }
 }
 

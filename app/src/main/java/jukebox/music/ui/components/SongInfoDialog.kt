@@ -101,12 +101,29 @@ fun SongInfoDialog(
 
             // Two fields per row, Echo's layout.
             InfoPair(
-                "Duration", durationMs?.let { if (it > 0) formatDuration(it) else null },
+                "Duration",
+                (durationMs?.takeIf { it > 0 }
+                    ?: mediaInfo?.lengthSeconds?.let { it * 1000 })?.let { formatDuration(it) },
                 "Media ID", videoId.takeIf { it.isNotBlank() }
             )
             InfoPair(
                 "Views", mediaInfo?.viewCount?.toIntOrNull()?.takeIf { it > 0 }?.toString(),
                 "Itag", mediaInfo?.itag?.toString()
+            )
+            // Watch-page facts (Echo's ShowMediaInfo set): upload date and
+            // channel size sit with views; likes/dislikes come from
+            // ReturnYouTubeDislike and simply hide when it refuses.
+            InfoPair(
+                "Upload date", mediaInfo?.uploadDate,
+                "Subscribers", mediaInfo?.subscribers
+            )
+            InfoPair(
+                "Likes", mediaInfo?.likeCount?.takeIf { it > 0 }?.let { formatCount(it) },
+                "Dislikes", mediaInfo?.dislikeCount?.takeIf { it > 0 }?.let { formatCount(it) }
+            )
+            InfoPair(
+                "Author", mediaInfo?.author,
+                "Codecs", mediaInfo?.codecs
             )
             InfoPair(
                 "Mime type", mediaInfo?.mimeType,
@@ -134,6 +151,21 @@ fun SongInfoDialog(
             } else {
                 Spacer(Modifier.height(4.dp))
                 Text("Not played yet", fontSize = 12.sp, color = TextGrey())
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Echo's description block: the watch page's own text, selectable
+            // so links and credits can be copied out of it.
+            Text("Description", fontSize = 12.sp, color = TextGrey())
+            Spacer(Modifier.height(4.dp))
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(
+                    mediaInfo?.description?.takeIf { it.isNotBlank() }
+                        ?: "No description available",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -180,6 +212,12 @@ private fun formatDuration(ms: Long): String {
 private fun formatDate(epochMs: Long): String {
     val fmt = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault())
     return fmt.format(java.util.Date(epochMs))
+}
+
+private fun formatCount(count: Long): String = when {
+    count >= 1_000_000 -> String.format("%.1fM", count / 1_000_000.0)
+    count >= 1_000 -> String.format("%.1fK", count / 1_000.0)
+    else -> count.toString()
 }
 
 private fun formatBytes(bytes: Long): String {

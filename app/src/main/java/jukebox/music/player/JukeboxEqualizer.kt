@@ -41,6 +41,7 @@ object JukeboxEqualizer {
     private const val KEY_LEVELS = "eq_levels"
     private const val KEY_SURROUND = "eq_surround"
     private const val KEY_REVERB = "eq_reverb"
+    private const val KEY_PREAMP = "eq_preamp_db_x10"
 
     /** Off until the player hands us its audio session (spatial FX need one). */
     var attached by mutableStateOf(false)
@@ -66,6 +67,11 @@ object JukeboxEqualizer {
         "Vocal Boost" to listOf(-1.5f, 0.0f, 2.5f, 4.0f, 3.5f, 2.0f, 0.5f),
         "Party Mode" to listOf(5.0f, 3.5f, 1.0f, -1.0f, 2.0f, 4.0f, 5.0f),
         "Acoustic" to listOf(2.0f, 2.5f, 1.5f, 0.5f, 1.0f, 2.0f, 1.5f),
+        "Treble Boost" to listOf(-1.0f, 0.0f, 0.5f, 1.0f, 3.0f, 4.5f, 5.5f),
+        "Dance" to listOf(4.0f, 3.0f, 1.0f, 2.5f, 3.0f, 3.5f, 3.0f),
+        "Rock" to listOf(3.5f, 2.0f, -1.0f, 1.5f, 3.5f, 4.0f, 4.5f),
+        "Classical" to listOf(2.0f, 1.5f, 1.0f, 0.5f, 1.0f, 2.0f, 2.5f),
+        "Lo-Fi" to listOf(3.0f, 2.5f, 0.0f, -1.5f, -2.0f, -3.0f, -4.0f),
         "Flat" to listOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
     )
 
@@ -79,6 +85,10 @@ object JukeboxEqualizer {
     var surroundStrength by mutableStateOf(0f)
         private set
     var reverbLevel by mutableStateOf(0f)
+        private set
+
+    /** Broadband preamp in dB (-12..+12), applied after the bands in the DSP. */
+    var preampDb by mutableStateOf(0f)
         private set
 
     private var virtualizer: android.media.audiofx.Virtualizer? = null
@@ -112,6 +122,7 @@ object JukeboxEqualizer {
         }
         surroundStrength = prefs!!.getInt(KEY_SURROUND, 0) / 100f
         reverbLevel = prefs!!.getInt(KEY_REVERB, 0) / 100f
+        preampDb = prefs!!.getInt(KEY_PREAMP, 0) / 10f
         pushGains()
     }
 
@@ -197,6 +208,15 @@ object JukeboxEqualizer {
             if (enabled) bands[i].levelMb / 100f else 0f
         }
         processor?.setGains(db)
+        processor?.setPreampDb(if (enabled) preampDb else 0f)
+    }
+
+    // Named apply* (not set*): the preampDb property delegate already generates a
+    // JVM setPreampDb(Float), and a same-signature function is a platform clash.
+    fun applyPreampDb(value: Float) {
+        preampDb = value.coerceIn(-12f, 12f)
+        processor?.setPreampDb(if (enabled) preampDb else 0f)
+        prefs?.edit()?.putInt(KEY_PREAMP, (preampDb * 10).roundToInt())?.apply()
     }
 
     /**

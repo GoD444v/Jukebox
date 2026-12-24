@@ -38,12 +38,25 @@ android {
     namespace = "jukebox.music"
     compileSdk = 37
 
+    // kuromoji-ipadic and kuromoji-core both ship the same META-INF docs.
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/CONTRIBUTORS.md",
+                "META-INF/LICENSE.md",
+                "META-INF/NOTICE.md",
+                "META-INF/LICENSE",
+                "META-INF/NOTICE"
+            )
+        }
+    }
+
     defaultConfig {
         applicationId = "jukebox.music"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.1.0"
+        versionCode = 4
+        versionName = "2.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -81,7 +94,14 @@ android {
             signingConfig = signingConfigs.getByName("debugRepo")
         }
         release {
-            isMinifyEnabled = false
+            // Release APK must stay under 100 MB: arm64-only native libs
+            // (x86/x86_64 ffmpeg+MLKit payloads nearly doubled the size)
+            // plus R8 minification and resource shrinking.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -164,10 +184,21 @@ dependencies {
     // Export audio: remuxes a downloaded song to AAC in an .m4a container.
     implementation("androidx.media3:media3-transformer:1.6.1")
     // Real MP3 encoding: Android has decoders only, so LAME is the encoder.
-    // jump3r is the pure-Java LAME port (LGPL, compatible with this GPL app).
+    // jump3r is the pure-Java LAME port (LGPL, compatible with this GPL app) and
+    // stays as the fallback; ffmpeg-kit (native libmp3lame, the same build Echo
+    // ships) is the fast path — pure-Java LAME took minutes per song on-device.
     implementation("de.sciss:jump3r:1.0.5")
-    // ponytail: pinned to innertubex's own stack (ktor 3.5.2 / serialization 1.11.0)
-    implementation("com.github.MetrolistGroup.innertubex:innertubex:0.7.1")
+    implementation("com.arthenica:ffmpeg-kit-audio:6.0-2")
+    // Exactly Echo's pin: same artifact + version as Echo's build, so stream
+    // extraction behaviour (client catalog, cipher tiers) matches upstream.
+    implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0")
+    // QuickJS engine backing innertubex's EJS n-token solver (Echo ships the same dep);
+    // without it every ciphered format is rejected as "unresolved n".
+    implementation("io.github.dokar3:quickjs-kt-android:1.0.14")
+    // Echo's lyrics romanizers (LyricsUtils): kuromoji for Japanese readings,
+    // tinypinyin for Chinese. Same pins as Echo.
+    implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
+    implementation("com.github.promeG:tinypinyin:2.0.3")
     implementation("io.ktor:ktor-client-core:3.5.2")
     implementation("io.ktor:ktor-client-okhttp:3.5.2")
     implementation("io.ktor:ktor-client-content-negotiation:3.5.2")
@@ -177,6 +208,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
     // Album-art palette extraction for the artwork-driven player backdrops.
     implementation("androidx.palette:palette-ktx:1.0.0")
+    // QR codes for Listen Together room invites (generate-only, Laya parity).
+    implementation("com.google.zxing:core:3.5.3")
     // True liquid glass: backdrop sampling + RenderEffect blur/saturation/lens
     // for the mini-player bar (the same library Echo builds its glass on).
     implementation("io.github.kyant0:backdrop-android:2.0.0")

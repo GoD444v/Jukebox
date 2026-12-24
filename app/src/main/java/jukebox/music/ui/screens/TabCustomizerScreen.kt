@@ -30,7 +30,9 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -49,6 +51,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.glassOnColor
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.SunnyYellow
 import jukebox.music.ui.theme.ThemeStore
@@ -63,9 +71,12 @@ data class NavTab(
 )
 
 val allAvailableTabs = listOf(
-    NavTab("home", "Home", Icons.Filled.MusicNote),
+    NavTab("home", "Home", Icons.Filled.Home),
     NavTab("search", "Search", Icons.Filled.Search),
     NavTab("playlists", "Playlists", Icons.Filled.PlaylistPlay),
+    // Optional tabs: hidden by default, added/removed here like any other tab.
+    NavTab("podcasts", "Podcasts", Icons.Filled.Podcasts),
+    NavTab("charts", "Charts", Icons.Filled.BarChart),
     NavTab("library", "Library", Icons.Filled.LibraryMusic, locked = true),
     NavTab("albums", "Albums", Icons.Filled.Album, locked = true),
     NavTab("artists", "Artists", Icons.Filled.People, locked = true),
@@ -79,8 +90,13 @@ fun TabCustomizerScreen(
     onSave: (List<String>) -> Unit,
     onBack: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     var visibleTabs by remember {
-        mutableStateOf(activeTabs.mapNotNull { id -> allAvailableTabs.find { it.id == id } })
+        // Locked tabs (Settings) always sit last, whatever the saved order says.
+        mutableStateOf(
+            activeTabs.mapNotNull { id -> allAvailableTabs.find { it.id == id } }
+                .sortedBy { it.locked }
+        )
     }
     var hiddenTabs by remember {
         mutableStateOf(allAvailableTabs.filter { it.id !in activeTabs && !it.locked })
@@ -120,6 +136,7 @@ fun TabCustomizerScreen(
                     pal = pal,
                     isFirst = index == 0,
                     isLast = index == visibleTabs.lastIndex,
+                    isBeforeLocked = visibleTabs.getOrNull(index + 1)?.locked == true,
                     onMoveUp = {
                         if (index > 0) {
                             visibleTabs = visibleTabs.toMutableList().apply {
@@ -128,7 +145,8 @@ fun TabCustomizerScreen(
                         }
                     },
                     onMoveDown = {
-                        if (index < visibleTabs.lastIndex) {
+                        // Never swap below the locked Settings tab.
+                        if (index < visibleTabs.lastIndex && !visibleTabs[index + 1].locked) {
                             visibleTabs = visibleTabs.toMutableList().apply {
                                 add(index + 1, removeAt(index))
                             }
@@ -170,7 +188,10 @@ fun TabCustomizerScreen(
                     onShow = {
                         if (visibleTabs.size < 5) {
                             hiddenTabs = hiddenTabs.filter { it.id != tab.id }
-                            visibleTabs = visibleTabs + tab
+                            // Added tabs land above the locked Settings tab.
+                            val insertAt = visibleTabs.indexOfFirst { it.locked }
+                                .let { if (it < 0) visibleTabs.size else it }
+                            visibleTabs = visibleTabs.toMutableList().apply { add(insertAt, tab) }
                         }
                     }
                 )
@@ -184,8 +205,8 @@ fun TabCustomizerScreen(
                 .fillMaxWidth()
                 .height(52.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(pal.yellow)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(pal.yellow))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp))
                 .clickable { onSave(visibleTabs.map { it.id }) },
             contentAlignment = Alignment.Center
         ) {
@@ -200,31 +221,35 @@ private fun TabCard(
     pal: VoxPalette,
     isFirst: Boolean = false,
     isLast: Boolean = false,
+    isBeforeLocked: Boolean = false,
     isHidden: Boolean = false,
     onMoveUp: () -> Unit = {},
     onMoveDown: () -> Unit = {},
     onHide: () -> Unit = {},
     onShow: () -> Unit = {}
 ) {
+    val glassOn = glassEnabled()
     val ink = pal.onSurface
     val faintInk = pal.onSurface.copy(alpha = 0.4f)
     val bgColor = if (isHidden) pal.bg else pal.surface
     val borderColor = if (tab.locked) pal.yellow else BorderBlack
 
     Box {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(start = 4.dp, top = 4.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(start = 4.dp, top = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(bgColor)
-                .border(3.dp, borderColor, RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(bgColor))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else borderColor, RoundedCornerShape(16.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -257,7 +282,7 @@ private fun TabCard(
                     if (!isFirst && !tab.locked) {
                         ArrowButton(Icons.Filled.ArrowUpward, onMoveUp, pal)
                     }
-                    if (!isLast && !tab.locked) {
+                    if (!isLast && !tab.locked && !isBeforeLocked) {
                         ArrowButton(Icons.Filled.ArrowDownward, onMoveDown, pal)
                     }
                     if (!tab.locked) {
@@ -278,14 +303,15 @@ private fun ArrowButton(
     pal: VoxPalette,
     label: String? = null
 ) {
+    val glassOn = glassEnabled()
     // Ink flips by luminance: pink-on-navy palettes need white, pink-on-cream needs black.
-    val ink = if (pal.pink.luminance() > 0.5f) BorderBlack else androidx.compose.ui.graphics.Color.White
+    val ink = if (glassOn) glassOnColor() else if (pal.pink.luminance() > 0.5f) BorderBlack else androidx.compose.ui.graphics.Color.White
     Box(
         modifier = Modifier
             .size(32.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(pal.pink)
-            .border(2.dp, BorderBlack, RoundedCornerShape(8.dp))
+            .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(8.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(pal.pink))
+            .border(if (glassOn) GlassEdgeWidth else 2.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(8.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {

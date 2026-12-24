@@ -6,10 +6,10 @@ import androidx.compose.ui.graphics.Color
 /**
  * Nothing paint tokens (Echo's NothingTokens, values unchanged).
  *
- * Nothing is a PLAYER style in Jukebox now — a toggle in Player style settings,
- * not a palette — so the look comes from here rather than from VoxPalette: a
- * black canvas in dark mode, a white one in light mode, everything else ink
- * and grey, with Nothing Red as the single accent.
+ * Nothing is app-wide in Jukebox (Echo parity) — a toggle in Layout &
+ * backdrop settings, applied to the picked palette via [VoxPalette.asNothing]
+ * in [JukeboxTheme]: a black canvas in dark mode, a white one in light mode,
+ * everything else ink and grey, with Nothing Red as the single accent.
  */
 @Immutable
 data class NothingTokens(
@@ -49,3 +49,25 @@ val NothingLightTokens = NothingTokens(
 /** The black look in dark mode, the white look in light mode — Echo's rule. */
 fun nothingTokens(dark: Boolean): NothingTokens =
     if (dark) NothingDarkTokens else NothingLightTokens
+
+/**
+ * This palette repainted as Nothing (app-wide, Echo parity): canvas becomes
+ * the background, cards take surface1, ink takes textPrimary, the pink slot
+ * (primary) goes textPrimary, cyan (secondary) textSecondary, yellow
+ * (tertiary) Nothing Red — the same role mapping as Echo's
+ * [nothingColorScheme]. Applied in [JukeboxTheme] and to the Settings
+ * palette so the whole app, not just the player, wears the Nothing paint.
+ */
+fun VoxPalette.asNothing(dark: Boolean): VoxPalette {
+    val t = nothingTokens(dark)
+    return copy(
+        yellow = NothingRed,
+        pink = t.textPrimary,
+        cyan = t.textSecondary,
+        bg = t.canvas,
+        surface = t.surface1,
+        onBg = t.textPrimary,
+        onSurface = t.textPrimary,
+        nav = t.surface2
+    )
+}

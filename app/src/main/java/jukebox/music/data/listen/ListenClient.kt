@@ -57,10 +57,12 @@ class ListenClient(
     enum class ConnectionState { DISCONNECTED, CONNECTING, CONNECTED }
 
     /** Connect to the server. Safe to call multiple times — only one connection at a time. */
+    @Volatile private var userDisconnected = false
+
     fun connect() {
         if (isConnecting || webSocket != null) return
         isConnecting = true
-        connectionErrors = 0
+        userDisconnected = false
         Log.d("JukeboxListen", "Connecting to $serverUrl")
         scope.launch {
             _connectionState.emit(ConnectionState.CONNECTING)
@@ -69,6 +71,7 @@ class ListenClient(
                 webSocket = client.newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
                         isConnecting = false
+                        connectionErrors = 0 // only a successful open resets the budget
                         protobufMode = false // fresh connection, fresh dialect
                         _connectionState.tryEmit(ConnectionState.CONNECTED)
                         Log.d("JukeboxListen", "Connected!")
@@ -165,6 +168,7 @@ class ListenClient(
 
     /** Disconnect and cancel reconnection. */
     fun disconnect() {
+        userDisconnected = true
         reconnectJob?.cancel()
         scope.launch {
             webSocket?.close(1000, "User disconnect")
@@ -176,6 +180,7 @@ class ListenClient(
     private var connectionErrors: Int = 0
 
     private fun scheduleReconnect() {
+        if (userDisconnected) return
         connectionErrors++
         if (connectionErrors >= 3) return // server is rejecting us; stop hammering
         if (reconnectJob?.isActive == true) return

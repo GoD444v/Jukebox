@@ -21,11 +21,27 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.CompositionLocalProvider
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import jukebox.music.ui.components.LocalLiquidBackdrop
+import jukebox.music.ui.components.LocalDialogBackdrop
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.animatedCoverArt
+import jukebox.music.ui.components.liquidGlassRim
+import jukebox.music.ui.components.liquidGlassSurface
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +76,11 @@ import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.BarChart
+import jukebox.music.ui.components.chunkyButtonBorderWidth
+import jukebox.music.ui.components.chunkyButtonShape
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
@@ -75,6 +96,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
@@ -92,6 +115,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -112,10 +136,15 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.SubcomposeAsyncImage
 import jukebox.music.data.AppSettings
+import jukebox.music.data.KatePlayerPrefs
+import jukebox.music.ui.components.AudioVisualizer
+import jukebox.music.ui.components.VinylPanel
 import jukebox.music.data.HomePrefs
 import jukebox.music.data.LikeStore
 import jukebox.music.data.PlayerAppearancePrefs
 import jukebox.music.data.PlayerBackgroundStyle
+import jukebox.music.data.SearchRepository
+import jukebox.music.data.models.SearchResult
 import jukebox.music.data.PlayerSliderStyle
 import jukebox.music.data.models.LyricsPageStyle
 import jukebox.music.data.models.LyricsStyleStore
@@ -127,8 +156,12 @@ import jukebox.music.ui.components.JukeboxSeekSlider
 import jukebox.music.ui.components.LyricsGradientBackground
 import jukebox.music.ui.components.NothingCropMarks
 import jukebox.music.ui.components.PlayerBackdrop
+import jukebox.music.ui.components.hiResArtUrl
 import jukebox.music.ui.components.isNothingTheme
 import jukebox.music.ui.components.rememberNothingTokens
+import jukebox.music.ui.components.ChunkyAction
+import jukebox.music.ui.components.ChunkyWindow
+import jukebox.music.ui.components.SongInfoDialog
 import jukebox.music.ui.components.SongMenuSheet
 import jukebox.music.ui.components.playerButtonColors
 import jukebox.music.ui.theme.BorderBlack
@@ -153,10 +186,65 @@ fun FullSheetPlayer(
     playlistsVm: PlaylistsViewModel? = null,
     onOpenQueue: () -> Unit = {},
     onListenTogether: () -> Unit = {},
-    onBrowse: (String, String) -> Unit = { _, _ -> }
+    onBrowse: (String, String) -> Unit = { _, _ -> },
+    onOpenAmbient: () -> Unit = {}
 ) {
+    // Dialogs opened from the player (song menu, EQ sheet) must sample the
+    // PLAYER backdrop, not the home content behind the sheet.
+    val playerBackdrop = rememberLayerBackdrop()
+    val fullPlayerBackdrop = rememberLayerBackdrop()
+    CompositionLocalProvider(
+        LocalLiquidBackdrop provides playerBackdrop,
+        LocalDialogBackdrop provides fullPlayerBackdrop
+    ) {
+        Box(modifier = Modifier.fillMaxSize().layerBackdrop(fullPlayerBackdrop)) {
+            FullSheetPlayerContent(
+                vm = vm,
+                onClose = onClose,
+                playlistsVm = playlistsVm,
+                onOpenQueue = onOpenQueue,
+                onListenTogether = onListenTogether,
+                onBrowse = onBrowse,
+                onOpenAmbient = onOpenAmbient,
+                playerBackdrop = playerBackdrop
+            )
+        }
+    }
+}
+
+@androidx.media3.common.util.UnstableApi
+@Composable
+private fun FullSheetPlayerContent(
+    vm: PlayerViewModel,
+    onClose: () -> Unit,
+    playlistsVm: PlaylistsViewModel? = null,
+    onOpenQueue: () -> Unit = {},
+    onListenTogether: () -> Unit = {},
+    onBrowse: (String, String) -> Unit = { _, _ -> },
+    onOpenAmbient: () -> Unit = {},
+    playerBackdrop: LayerBackdrop
+) {
+    val glassOn = glassEnabled()
     var showSongMenu by remember { mutableStateOf(false) }
     var addingToPlaylist by remember { mutableStateOf(false) }
+    val showSeekButtons by AppSettings.showSeekButtons.state.collectAsState()
+    KatePlayerPrefs.version
+    // Hoisted spin angle: survives layout/lyrics composition changes (Kate
+    // keeps it at sheet level too) instead of resetting to 0 mid-song.
+    val vinylSpin by jukebox.music.ui.components.rememberSpinAngle(
+        running = vm.isPlaying,
+        degreesPerSecond = KatePlayerPrefs.vinylDegreesPerSecond()
+    )
+    val vinylOn = KatePlayerPrefs.playerLayout == KatePlayerPrefs.LAYOUT_VINYL
+    val lyricsNow by vm.lyrics.collectAsState()
+    // Title plate tint sampled from the cover itself, so the plate matches
+    // the sleeve instead of always wearing the palette yellow. Falls back
+    // to tertiary until the artwork has been sampled.
+    val plateAccent = jukebox.music.ui.components.rememberArtworkAccentOrNull(
+        vm.currentSong()?.thumbnailUrl
+    )
+    val plateColor = plateAccent ?: MaterialTheme.colorScheme.tertiary
+    val plateInk = if (plateColor.luminance() > 0.45f) Color.Black else Color.White
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var showLyrics by remember { mutableStateOf(false) }
@@ -194,6 +282,13 @@ fun FullSheetPlayer(
     val appleInspired = PlayerAppearancePrefs.appleMusicInspired
     val swipeSongs = PlayerAppearancePrefs.swipeToChangeSong
     val backdropStyle = PlayerAppearancePrefs.backgroundStyle
+    // Apple Inspired off: the classic sheet always paints the Default
+    // (plain theme) backdrop, whatever backdrop was stored while Apple
+    // Inspired was on. The Settings toggle also resets the stored style
+    // to Default on switch-off; this keeps the classic layout correct
+    // even for values restored from a backup.
+    val effectiveBackdropStyle =
+        if (appleInspired) backdropStyle else PlayerBackgroundStyle.DEFAULT
     // Nothing player paint: a monochrome scheme swapped in for the whole sheet
     // (black canvas in dark mode, white in light), independent of palette and
     // of Apple Music Inspired — both toggles can be on. Chunky anatomy stays;
@@ -247,17 +342,14 @@ fun FullSheetPlayer(
         animationSpec = tween(250),
         label = "classicLyricsControlsAlpha"
     )
-    // The wash is blurred, so an always-generated thumbnail beats
-    // maxresdefault here: it exists for far more videos and cannot 404 into a
-    // plain sheet. hqdefault (480px) over mqdefault (320x180): the mesh and
-    // blur centre-crop a portrait slice, and 180px tall mushes into mud.
-    // Local files keep using their content URI.
-    val backdropArt = when {
-        vm.currentVideoId.startsWith("local:") -> vm.currentSong()?.thumbnailUrl
-        vm.currentVideoId.isNotBlank() ->
-            "https://i.ytimg.com/vi/${vm.currentVideoId}/hqdefault.jpg"
-        else -> null
-    }
+    // Backdrop source: the same hi-res candidate list the framed art
+    // uses (Echo's resize(1200) first). AppleMusicBackdrop derives the
+    // always-generated hqdefault sibling for its blurred halo and walks
+    // maxres -> hq720 -> hqdefault for the sharp layer, so a hi-res lead
+    // cannot 404 the sheet blank the way a bare maxresdefault could.
+    // (This was hqdefault-only: the big Apple artwork stretched a 480px
+    // landscape slice to a full portrait screen and read as flat blur.)
+    val backdropArt = artUrls(vm.currentVideoId, vm.currentSong()?.thumbnailUrl).firstOrNull()
     val (transportFill, transportInk) = if (nothingStyle) {
         nothingTokens.textPrimary to nothingTokens.canvas
     } else {
@@ -271,9 +363,7 @@ fun FullSheetPlayer(
     val downloadState = currentDownload?.state
     val alreadySaved = downloadState == Download.STATE_COMPLETED
     val likedIds by LikeStore.liked.collectAsState()
-    val dislikedIds by LikeStore.disliked.collectAsState()
     val currentLiked = vm.currentVideoId in likedIds
-    val currentDisliked = vm.currentVideoId in dislikedIds
 
     // Back does what a pull-down does: lyrics leave first, then the sheet
     // slides away with its own drop animation instead of vanishing. Without
@@ -281,8 +371,14 @@ fun FullSheetPlayer(
     // from the player, which is the one screen where back should mean "put
     // this down".
     var sheetClosing by remember { mutableStateOf(false) }
+    var sheetDragPx by remember { mutableFloatStateOf(0f) }
+    var sheetDragging by remember { mutableStateOf(false) }
     val sheetOffset by animateFloatAsState(
-        targetValue = if (sheetClosing) 2600f else 0f,
+        targetValue = when {
+            sheetClosing -> 2600f
+            sheetDragging -> sheetDragPx
+            else -> 0f
+        },
         animationSpec = spring(dampingRatio = 0.9f, stiffness = 400f),
         label = "sheetBackOffset"
     )
@@ -300,19 +396,39 @@ fun FullSheetPlayer(
 
     MaterialTheme(colorScheme = playerScheme) {
     Box(modifier = Modifier.fillMaxSize()) {
-        if (showLyrics && modernLyrics && !nothingStyle) {
-            // Echo page: thumbnail-colour gradient behind the whole player.
-            // Buttons and layout below are untouched Jukebox.
-            LyricsGradientBackground(
-                artUrl = backdropArt,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
+        // Only the artwork paint is recorded: glass controls/dialogs
+        // sample it without ever sampling themselves.
+        Box(modifier = Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
             PlayerBackdrop(
-                style = backdropStyle,
+                style = effectiveBackdropStyle,
                 artUrl = backdropArt,
                 modifier = Modifier.fillMaxSize()
             )
+        }
+        // Echo page: thumbnail-colour gradient behind the whole player while
+        // lyrics are on. Crossfade it OVER the player backdrop instead of
+        // swapping layers: the old instant swap painted the gradient's
+        // async fallback colours full-screen for a frame (light-blue flicker
+        // on tapping the lyrics button). Buttons/layout are untouched.
+        if (modernLyrics && !nothingStyle) {
+            val lyricsGradAlpha by animateFloatAsState(
+                targetValue = if (showLyrics) 1f else 0f,
+                animationSpec = tween(500),
+                label = "lyricsGradAlpha"
+            )
+            if (lyricsGradAlpha > 0.01f) {
+                Box(modifier = Modifier.fillMaxSize().alpha(lyricsGradAlpha)) {
+                    LyricsGradientBackground(
+                        artUrl = backdropArt,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+        // Background placement: full-size behind everything (original
+        // Jukebox placement; bars are bottom-anchored by the draw itself).
+        if (!appleInspired && KatePlayerPrefs.VIS_PLACE_BACKGROUND in KatePlayerPrefs.visualizerPlacements) {
+            AudioVisualizer(modifier = Modifier.fillMaxSize(), alpha = 0.55f, playing = vm.isPlaying)
         }
         if (appleInspired) {
             AppleInspiredPlayerBody(
@@ -330,6 +446,8 @@ fun FullSheetPlayer(
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
                 },
                 onShowMenu = { if (vm.currentSong() != null) showSongMenu = true },
+                onOpenAmbient = onOpenAmbient,
+                vinylSpin = vinylSpin,
                 transportFill = transportFill,
                 transportInk = transportInk,
                 alreadySaved = alreadySaved,
@@ -337,15 +455,16 @@ fun FullSheetPlayer(
                     if (!alreadySaved) vm.currentSong()?.let { JukeboxDownloads.enqueue(it) }
                 },
                 swipeSongs = swipeSongs,
-                backdropStyle = backdropStyle,
+                backdropStyle = effectiveBackdropStyle,
                 closeRequested = sheetClosing
             )
         } else {
+        val classicScrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .offset { IntOffset(0, sheetOffset.roundToInt()) }
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(classicScrollState)
                 .clickable {
                     if (showLyrics) {
                         lyricsControlsVisible = !lyricsControlsVisible
@@ -379,6 +498,7 @@ fun FullSheetPlayer(
                 if (HomePrefs.equalizerEnabled) {
                     ChunkyBtn(Icons.Filled.Equalizer, "Equalizer", MaterialTheme.colorScheme.surface, 48.dp, onClick = { eqOpen = true })
                 }
+                // Ambient mode lives in the 3-dot overflow menu now.
                 // The same overflow the search rows and playlist rows use.
                 if (vm.currentSong() != null) {
                     ChunkyBtn(
@@ -418,24 +538,71 @@ fun FullSheetPlayer(
         // Echo's Apple Music player changes songs with a horizontal flick over
         // the cover. It is opt-in, and the vertical sheet scroll still owns
         // vertical drags because this detector only claims the horizontal axis.
+        // Finger-follow horizontal swipe (Kate): the cover tracks the
+        // finger while dragging and springs back (or changes song past the
+        // threshold) on release.
+        val classicSwipeAnim = remember { Animatable(0f) }
+        val classicSwipeScope = rememberCoroutineScope()
         val swipeModifier = if (swipeSongs && !showLyrics) {
-            Modifier.pointerInput(swipeSongs, showLyrics) {
-                var totalDrag = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { totalDrag = 0f },
-                    onDragEnd = {
-                        if (totalDrag > 64.dp.toPx()) vm.previous()
-                        else if (totalDrag < -64.dp.toPx()) vm.next()
-                    },
-                    onDragCancel = { totalDrag = 0f },
-                    onHorizontalDrag = { change, amount ->
-                        change.consume()
-                        totalDrag += amount
-                    }
-                )
-            }
+            Modifier
+                .graphicsLayer { translationX = classicSwipeAnim.value }
+                .pointerInput(swipeSongs, showLyrics) {
+                    var totalDrag = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { totalDrag = 0f },
+                        onDragEnd = {
+                            val t = totalDrag
+                            classicSwipeScope.launch {
+                                if (t > 64.dp.toPx()) vm.previous()
+                                else if (t < -64.dp.toPx()) vm.next()
+                                classicSwipeAnim.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.9f, stiffness = 400f)
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            totalDrag = 0f
+                            classicSwipeScope.launch {
+                                classicSwipeAnim.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.9f, stiffness = 400f)
+                                )
+                            }
+                        },
+                        onHorizontalDrag = { change, amount ->
+                            change.consume()
+                            totalDrag += amount
+                            val clamped = totalDrag.coerceIn(-size.width.toFloat(), size.width.toFloat())
+                            classicSwipeScope.launch { classicSwipeAnim.snapTo(clamped) }
+                        }
+                    )
+                }
         } else {
             Modifier
+        }
+        // Classic pull-down-to-close on the artwork, following the finger
+        // (downward drags only; upward still scrolls the sheet).
+        val sheetPullModifier = Modifier.pointerInput(Unit) {
+            detectVerticalDragGestures(
+                onDragStart = { sheetDragging = true },
+                onDragEnd = {
+                    sheetDragging = false
+                    if (sheetDragPx > 120.dp.toPx()) sheetClosing = true else sheetDragPx = 0f
+                },
+                onDragCancel = {
+                    sheetDragging = false
+                    sheetDragPx = 0f
+                },
+                onVerticalDrag = { change, amount ->
+                    // Only pull-to-close from the very top; mid-scroll downward
+                    // drags belong to the sheet scroll, not the pull detector.
+                    if (amount > 0f && !classicScrollState.canScrollBackward) {
+                        change.consume()
+                        sheetDragPx = (sheetDragPx + amount).coerceIn(0f, 2600f)
+                    }
+                }
+            )
         }
         Box(
             modifier = Modifier
@@ -449,17 +616,40 @@ fun FullSheetPlayer(
                 },
             contentAlignment = Alignment.TopCenter
         ) {
-            ArtBox(
-                artSide,
-                vm.currentSongTitle,
-                vm.currentVideoId,
-                vm.currentSong()?.thumbnailUrl,
-                modifier = Modifier.alpha(artAlpha).then(swipeModifier)
-            )
+            val artGestures = Modifier.kateGestures(vm, enabled = !showLyrics) { action ->
+                runKatePlayerAction(action, vm, context,
+                    onLyrics = { showLyrics = !showLyrics },
+                    onQueue = onOpenQueue,
+                    onMenu = { if (vm.currentSong() != null) showSongMenu = true },
+                    onEqualizer = { eqOpen = true })
+            }
+            if (vinylOn) {
+                VinylPanel(
+                    size = artSide,
+                    artUrl = vm.currentSong()?.thumbnailUrl,
+                    isPlaying = vm.isPlaying && !showLyrics,
+                    playbackFraction = if (vm.durationMs > 0L) vm.positionMs.toFloat() / vm.durationMs else 0f,
+                    tonearm = KatePlayerPrefs.vinylTonearm,
+                    degreesPerSecond = KatePlayerPrefs.vinylDegreesPerSecond(),
+                    spinAngle = vinylSpin,
+                    modifier = Modifier.alpha(artAlpha).then(swipeModifier).then(sheetPullModifier).then(artGestures)
+                )
+            } else {
+                ArtBox(
+                    artSide,
+                    vm.currentSongTitle,
+                    vm.currentVideoId,
+                    vm.currentSong()?.thumbnailUrl,
+                    playing = vm.isPlaying,
+                    modifier = Modifier.alpha(artAlpha).then(swipeModifier).then(sheetPullModifier).then(artGestures)
+                )
+            }
             if (showLyrics || artAlpha < 1f) {
                 LyricsScreen(
                     vm = vm,
                     onFullScreen = { showLyricsFull = true },
+                    onProviderPicked = { vm.applyLyricsProviderOverride(it) },
+                    centerActiveLine = true,
                     // Same animated height as the box, so the card shrinks WITH it on
                     // hide instead of hanging 80dp past the container and over the title.
                     height = boxHeight,
@@ -487,106 +677,104 @@ fun FullSheetPlayer(
             // directly under the cover. Jukebox keeps its chunky yellow plate
             // instead of copying Echo's plain text-over-art treatment.
             Box(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = 5.dp, y = 5.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.outline)
-                )
+                if (!glassOn) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 5.dp, y = 5.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.tertiary)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                        .then(if (glassOn) Modifier.liquidGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(plateColor))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
                     Text(
                         vm.currentSongTitle,
                         fontWeight = FontWeight.Black,
                         fontSize = 20.sp,
-                        color = MaterialTheme.colorScheme.onTertiary
+                        color = plateInk
                     )
                     Text(
                         if (vm.isLoading) "Loading..."
                         else vm.currentArtist.ifBlank { "Unknown artist" },
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f)
+                        color = plateInk.copy(alpha = 0.72f)
                     )
                 }
             }
         } else {
+            // Title plate + artist as one anchored block: the column takes
+            // the widest child's width (the title plate), and the artist
+            // fills that same width left-aligned under the plate instead
+            // of floating wherever its own short text happens to land.
+            Column(modifier = Modifier.width(IntrinsicSize.Max)) {
             Box {
-                Box(
-                    modifier = Modifier
-                        .offset(x = 5.dp, y = 5.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.outline)
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                ) {
-                    Text(vm.currentSongTitle, color = MaterialTheme.colorScheme.onSurface)
+                // Extrusion plate: same size as the foreground plate
+                // (matchParentSize), with NO text of its own. It used to
+                // carry a second copy of the title in the default font,
+                // measured wider than the foreground (Dot Matrix face in
+                // Nothing style) — the duplicate text overlapped the
+                // plate edges.
+                if (!glassOn) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .offset(x = 5.dp, y = 5.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.tertiary)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                        .then(if (glassOn) Modifier.liquidGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(plateColor))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                         .padding(horizontal = 20.dp, vertical = 10.dp)
                 ) {
-                    Text(
-                        vm.currentSongTitle,
-                        fontFamily = if (nothingStyle) DotMatrixFontFamily else FontFamily.Default,
-                        fontWeight = if (nothingStyle) FontWeight.Normal else FontWeight.Black,
-                        fontSize = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        modifier = Modifier.basicMarquee(
-                            iterations = 1,
-                            initialDelayMillis = 3000,
-                            velocity = 30.dp
+                    Column {
+                        Text(
+                            vm.currentSongTitle,
+                            fontFamily = if (nothingStyle) DotMatrixFontFamily else FontFamily.Default,
+                            fontWeight = if (nothingStyle) FontWeight.Normal else FontWeight.Black,
+                            fontSize = 16.sp,
+                            color = plateInk,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(
+                                iterations = 1,
+                                initialDelayMillis = 3000,
+                                velocity = 30.dp
+                            )
                         )
-                    )
+                        // Artist inside the plate (like Apple Inspired) so it
+                        // never floats detached below the title plate.
+                        Text(
+                            if (vm.isLoading) "Loading..."
+                            else vm.currentArtist.ifBlank { "Unknown artist" },
+                            fontSize = 12.sp,
+                            color = plateInk.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(
+                                iterations = 1,
+                                initialDelayMillis = 3000,
+                                velocity = 30.dp
+                            )
+                        )
+                    }
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (vm.isLoading) {
-                Text("Loading...", fontWeight = FontWeight.Black, fontSize = 14.sp, color = MaterialTheme.colorScheme.onBackground)
-            } else if (vm.currentArtist.isNotBlank()) {
-                Text(
-                    vm.currentArtist,
-                    fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(
-                        iterations = 1,
-                        initialDelayMillis = 3000,
-                        velocity = 30.dp
-                    )
-                )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ChunkyBtn(
-                    Icons.Filled.ThumbDown, "Dislike",
-                    if (currentDisliked) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface, 48.dp,
-                    tint = if (currentDisliked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    onClick = { vm.toggleDislike() }
-                )
-                ChunkyBtn(
-                    if (currentLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Like",
-                    if (currentLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, 48.dp,
-                    tint = if (currentLiked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    onClick = { vm.toggleLike() }
-                )
-            }
+            // No like/dislike row here: in this (Apple Inspired off) layout
+            // the two buttons floated left under the artist with dead space
+            // beside them. Dislike lives in the 3-dot menu (PlayerShared-
+            // Dialogs wires it for both layouts) and Like shares the
+            // Start Radio row below, half and half.
         }
         }
         }
@@ -605,11 +793,35 @@ fun FullSheetPlayer(
                     isPlaying = vm.isPlaying,
                     dotted = nothingStyle,
                     enabled = controlsShown,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    markers = if (KatePlayerPrefs.seekLyricMarkers && duration > 0L)
+                        lyricsNow?.lines?.map { it.timeMs.toFloat() / duration } ?: emptyList()
+                    else emptyList()
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(fmtTime(vm.positionMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground)
-                    Text(fmtTime(vm.durationMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground)
+                    Text(
+                        fmtTime(vm.positionMs), fontSize = 12.sp,
+                        color = if (PlayerAppearancePrefs.liquidPlayerEffective) Color.White.copy(alpha = 0.85f)
+                        else MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        if (KatePlayerPrefs.showRemainingTime) "-" + fmtTime((vm.durationMs - vm.positionMs).coerceAtLeast(0L))
+                        else fmtTime(vm.durationMs),
+                        fontSize = 12.sp,
+                        color = if (PlayerAppearancePrefs.liquidPlayerEffective) Color.White.copy(alpha = 0.85f)
+                        else MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                // Stats-for-nerds badge: live codec/depth/rate of the playing stream.
+                if (jukebox.music.data.AppSettings.statsForNerds.value && vm.liveAudioLabel.isNotBlank()) {
+                    Text(
+                        vm.liveAudioLabel,
+                        fontSize = 11.sp,
+                        color = if (PlayerAppearancePrefs.liquidPlayerEffective) Color.White.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 3.dp)
+                    )
                 }
             }
         }
@@ -619,16 +831,21 @@ fun FullSheetPlayer(
 
         if (controlsShown || controlsAlpha > 0.05f) {
         Row(
-            modifier = Modifier.fillMaxWidth().alpha(controlsAlpha),
+            modifier = Modifier.fillMaxWidth().alpha(controlsAlpha).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ChunkyBtn(
-                Icons.Filled.Shuffle, "Shuffle",
-                if (vm.shuffleOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, 52.dp,
-                onClick = { vm.toggleShuffle() }
-            )
-            ChunkyBtn(Icons.Filled.SkipPrevious, "Previous", MaterialTheme.colorScheme.surface, 56.dp, onClick = { vm.previous() })
+            KateSlotButton(vm, KatePlayerPrefs.slotLeft, 52.dp,
+                onLyrics = { showLyrics = !showLyrics }, onQueue = onOpenQueue,
+                onMenu = { if (vm.currentSong() != null) showSongMenu = true },
+                onEqualizer = { eqOpen = true })
+            KateSlotButton(vm, KatePlayerPrefs.slotInnerLeft, 56.dp,
+                onLyrics = { showLyrics = !showLyrics }, onQueue = onOpenQueue,
+                onMenu = { if (vm.currentSong() != null) showSongMenu = true },
+                onEqualizer = { eqOpen = true })
+            if (showSeekButtons) {
+                ChunkyBtn(Icons.Filled.Replay10, "Back ${KatePlayerPrefs.seekStepSeconds} seconds", MaterialTheme.colorScheme.surface, 52.dp, onClick = { vm.seekBy(-KatePlayerPrefs.seekStepSeconds * 1000L) })
+            }
             // Square transport stamp, filled by the chosen button palette.
             ChunkyPlayButton(
                 playing = vm.isPlaying,
@@ -637,40 +854,54 @@ fun FullSheetPlayer(
                 fill = transportFill,
                 contentColor = transportInk
             )
-            ChunkyBtn(Icons.Filled.SkipNext, "Next", MaterialTheme.colorScheme.surface, 56.dp, onClick = { vm.next() })
-            ChunkyBtn(
-                if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                "Repeat",
-                if (vm.repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                52.dp,
-                onClick = { vm.toggleRepeat() }
-            )
+            if (showSeekButtons) {
+                ChunkyBtn(Icons.Filled.Forward10, "Forward ${KatePlayerPrefs.seekStepSeconds} seconds", MaterialTheme.colorScheme.surface, 52.dp, onClick = { vm.seekBy(KatePlayerPrefs.seekStepSeconds * 1000L) })
+            }
+            KateSlotButton(vm, KatePlayerPrefs.slotInnerRight, 56.dp,
+                onLyrics = { showLyrics = !showLyrics }, onQueue = onOpenQueue,
+                onMenu = { if (vm.currentSong() != null) showSongMenu = true },
+                onEqualizer = { eqOpen = true })
+            KateSlotButton(vm, KatePlayerPrefs.slotRight, 52.dp,
+                onLyrics = { showLyrics = !showLyrics }, onQueue = onOpenQueue,
+                onMenu = { if (vm.currentSong() != null) showSongMenu = true },
+                onEqualizer = { eqOpen = true })
         }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         // Start Radio — Echo's one-tap radio: fresh related songs replace
-        // everything after the current one.
-        Box {
-            Box(
-                modifier = Modifier
-                    .offset(x = 4.dp, y = 4.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Text("Start Radio", color = BorderBlack)
+        // everything after the current one. In this (Apple Inspired off)
+        // layout the row splits half and half with Like: Start Radio on
+        // the left, the heart on the right. Dislike is not here — it lives
+        // in the 3-dot menu. (The Apple-Inspired layout keeps its
+        // title-row dislike/heart pair untouched.)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+        Box(modifier = Modifier.weight(1f)) {
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 4.dp, y = 4.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text("Start Radio", color = BorderBlack)
+                }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
+                    .then(if (glassOn) Modifier.liquidGlassSurface(RoundedCornerShape(14.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
                     .clickable { vm.startRadio() }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (vm.isLoadingRadio) {
@@ -678,7 +909,8 @@ fun FullSheetPlayer(
                         "Finding songs...",
                         fontWeight = FontWeight.Black,
                         fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
                     )
                 } else {
                     Icon(Icons.Filled.QueueMusic, contentDescription = "Start Radio", tint = MaterialTheme.colorScheme.onSurface)
@@ -687,10 +919,53 @@ fun FullSheetPlayer(
                         "Start Radio",
                         fontWeight = FontWeight.Black,
                         fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
                     )
                 }
             }
+        }
+        Box(modifier = Modifier.weight(1f)) {
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 4.dp, y = 4.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(if (currentLiked) "Liked" else "Like", color = BorderBlack)
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .then(if (glassOn) Modifier.liquidGlassSurface(RoundedCornerShape(14.dp), surfaceTint = if (currentLiked) glassIndicatorTint() else null) else Modifier.background(if (currentLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
+                    .clickable { vm.toggleLike() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    if (currentLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = "Like",
+                    tint = if (currentLiked) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    if (currentLiked) "Liked" else "Like",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 14.sp,
+                    color = if (currentLiked) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+            }
+        }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -699,22 +974,24 @@ fun FullSheetPlayer(
         // panel (LyricsScreen's onFullScreen), so this card is a single target
         // and needs no second affordance of its own.
         Box {
-            Box(
-                modifier = Modifier
-                    .offset(x = 4.dp, y = 4.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Text("Lyrics", color = BorderBlack)
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 4.dp, y = 4.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text("Lyrics", color = BorderBlack)
+                }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
+                    .then(if (glassOn) Modifier.liquidGlassSurface(RoundedCornerShape(14.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
                     .clickable { showLyrics = !showLyrics }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -736,25 +1013,27 @@ fun FullSheetPlayer(
         // Download state is read once at the top of FullSheetPlayer so both layouts share it.
 
         Box {
-            Box(
-                modifier = Modifier
-                    .offset(x = 4.dp, y = 4.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    if (alreadySaved) "Downloaded" else "Download",
-                    color = BorderBlack
-                )
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 4.dp, y = 4.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        if (alreadySaved) "Downloaded" else "Download",
+                        color = BorderBlack
+                    )
+                }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
+                    .then(if (glassOn) Modifier.liquidGlassSurface(RoundedCornerShape(14.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
                     .clickable(enabled = !alreadySaved && vm.currentSong() != null) {
                         // The whole song, so artist and artwork reach the download index
                         // and can populate the Downloaded playlist later.
@@ -789,20 +1068,22 @@ fun FullSheetPlayer(
         // slider" is on, but the system stream keeps its current level.
         if (!hideVolume) {
             Box {
-                Box(
-                    modifier = Modifier
-                        .offset(x = 4.dp, y = 4.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.outline)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                ) { Text("Volume", color = BorderBlack) }
+                if (!glassOn) {
+                    Box(
+                        modifier = Modifier
+                            .offset(x = 4.dp, y = 4.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.outline)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) { Text("Volume", color = BorderBlack) }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
+                        .then(if (glassOn) Modifier.liquidGlassSurface(RoundedCornerShape(14.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
                         .clickable { volumeOpen = !volumeOpen }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -831,22 +1112,24 @@ fun FullSheetPlayer(
         // this verticalScroll Column) and highlighted by videoId, lighting up every copy of a
         // duplicated song. Replaced by the shared QueueSheet.
         Box {
-            Box(
-                modifier = Modifier
-                    .offset(x = 4.dp, y = 4.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Text("Up Next (${vm.queueList.size})", color = BorderBlack)
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 4.dp, y = 4.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.outline)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text("Up Next (${vm.queueList.size})", color = BorderBlack)
+                }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(3.dp, BorderBlack, RoundedCornerShape(14.dp))
+                    .then(if (glassOn) Modifier.liquidGlassSurface(RoundedCornerShape(14.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(14.dp))
                     .clickable { onOpenQueue() }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -903,43 +1186,50 @@ fun FullSheetPlayer(
                 }
             } else {
                 null
-            }
+            },
+            onOpenAmbient = { onOpenAmbient() },
+            onBrowse = onBrowse
         )
     }
     }
 
-    // Equalizer studio: a full-screen Dialog, kept OUT of the scrollable Column so it
-    // is not nested inside verticalScroll (which can stop the dialog window showing).
+    // Equalizer studio: full-screen overlay in the activity window (not a
+    // Dialog — the Dialog's status-bar inset left a transparent strip above
+    // its header), kept OUT of the scrollable Column so it is not nested
+    // inside verticalScroll.
     if (eqOpen) {
-        EqualizerScreen(onDismiss = { eqOpen = false })
+        EqualizerContent(onDismiss = { eqOpen = false })
     }
 }
 
 
 
 @Composable
-private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: String? = null, modifier: Modifier = Modifier) {
+private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: String? = null, playing: Boolean = false, modifier: Modifier = Modifier) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(24.dp)
     // modifier rides the OUTER box so the alpha fades the art and its extrusion together.
     Box(modifier = modifier.size(side)) {
         // The extrusion every other chunky element in this sheet has. The artwork was the
         // one that lacked it, which is why the big art read flat next to the buttons.
-        Box(
-            modifier = Modifier
-                .offset(x = 6.dp, y = 6.dp)
-                .size(side)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 6.dp, y = 6.dp)
+                    .size(side)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         Box(
             modifier = Modifier
                 .size(side)
                 .clip(shape)
                 .background(MintTeal)
-                .border(4.dp, BorderBlack, shape),
+                .border(if (glassOn) GlassEdgeWidth else 4.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape),
             contentAlignment = Alignment.Center
         ) {
-            ArtImage(artUrls(videoId, thumbnailUrl), title)
+            ArtImage(artUrls(videoId, thumbnailUrl), title, animate = playing)
             // Nothing hardware crop marks over the cover, under the ink frame.
             if (isNothingTheme()) {
                 NothingCropMarks(Modifier.fillMaxSize())
@@ -947,7 +1237,7 @@ private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: Strin
             // The black frame, redrawn ON TOP. A child draws after the parent's own draw
             // modifiers, so the border above was painted over by the fillMaxSize photo and
             // by the letter tile — the art had no black edge at all. Sibling, declared last.
-            Box(modifier = Modifier.fillMaxSize().clip(shape).border(4.dp, BorderBlack, shape))
+            Box(modifier = Modifier.fillMaxSize().clip(shape).border(if (glassOn) GlassEdgeWidth else 4.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape))
         }
     }
 }
@@ -955,11 +1245,14 @@ private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: Strin
 /**
  * Album-art URLs, best first. [ArtImage] renders the first one that loads.
  *
- * The queue's own [thumbnailUrl] is an InnerTube `lh3.googleusercontent.com`
- * thumbnail that tops out around 544px, and it was being tried FIRST — so a 280dp
- * box upscaled a ~544px image and the art read soft. `maxresdefault.jpg` is
- * 1280x720 and has to lead. It does not exist for every track, so the queue
- * thumbnail stays as the second try rather than the art falling to a letter tile.
+ * Echo's order: the song's own artwork resized large first — a square
+ * `lh3.googleusercontent.com` album cover at `=w1200-h1200` beats the
+ * 16:9 video frame for a square/portrait box, and resizing is what makes
+ * it large (the stored URL tops out around 544px). Then the ytimg ladder
+ * maxresdefault -> hq720 (same 16:9 frame, still sharp), then the stored
+ * URL untouched as the last resort before the letter tile. For non-Google
+ * queue art (already a ytimg variant or an unknown host) maxres leads,
+ * as before.
  *
  * Local songs are the exception and keep the queue URL first: their videoId is
  * `local:content://…`, so i.ytimg.com has nothing for them and the MediaStore uri
@@ -975,7 +1268,16 @@ internal fun artUrls(videoId: String, thumbnailUrl: String?): List<String> {
         val track = videoId.removePrefix("local:")
         listOfNotNull(queueArt?.takeIf { !it.endsWith("/albumart/0") } ?: track)
     } else {
-        listOfNotNull("https://i.ytimg.com/vi/$videoId/maxresdefault.jpg", queueArt)
+        val out = LinkedHashSet<String>()
+        val queueHiRes = hiResArtUrl(queueArt)
+        val queueIsGoogleArt = queueArt != null &&
+            (queueArt.contains("googleusercontent.com") || queueArt.contains("yt3.ggpht.com"))
+        if (queueIsGoogleArt && queueHiRes != null) out.add(queueHiRes)
+        out.add("https://i.ytimg.com/vi/$videoId/maxresdefault.jpg")
+        out.add("https://i.ytimg.com/vi/$videoId/hq720.jpg")
+        queueHiRes?.let(out::add)
+        queueArt?.let(out::add)
+        out.toList()
     }
 }
 
@@ -985,7 +1287,9 @@ internal fun artUrls(videoId: String, thumbnailUrl: String?): List<String> {
  * to reset and no request goes out until the one before it has actually failed.
  */
 @Composable
-private fun ArtImage(urls: List<String>, title: String) {
+// Internal (not private) so Ambient mode can reuse the same hi-res ladder
+// instead of stretching the small stored queue thumbnail full-screen.
+internal fun ArtImage(urls: List<String>, title: String, animate: Boolean = false) {
     val url = urls.firstOrNull()
     if (url == null) {
         SheetLetter(title, 64)
@@ -995,9 +1299,9 @@ private fun ArtImage(urls: List<String>, title: String) {
         model = url,
         contentDescription = title,
         contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().then(Modifier.animatedCoverArt(animate)),
         loading = { SheetLetter(title, 64) },
-        error = { ArtImage(urls.drop(1), title) }
+        error = { ArtImage(urls.drop(1), title, animate) }
     )
 }
 
@@ -1011,6 +1315,125 @@ private fun ArtImage(urls: List<String>, title: String) {
  * in Classic80s Vox that is 3.8:1, while the MiniPlayer's same action on `secondary` is
  * well clear. Passing the pair keeps the two screens identical by construction.
  */
+/**
+ * Kate-style artwork gestures: double-tap (centre = configured action, sides
+ * seek by the configured step when sides are on) and long-press. Resolution
+ * of the action string is the caller's [runKatePlayerAction].
+ */
+private fun Modifier.kateGestures(
+    vm: PlayerViewModel,
+    enabled: Boolean = true,
+    runAction: (String) -> Unit
+): Modifier = pointerInput(vm, enabled) {
+    if (!enabled) return@pointerInput
+    detectTapGestures(
+        onDoubleTap = { offset ->
+            val sides = KatePlayerPrefs.doubleTapSides
+            val action = when {
+                sides && offset.x < size.width / 3f -> "rewind"
+                sides && offset.x > size.width * 2f / 3f -> "forward"
+                else -> KatePlayerPrefs.doubleTapAction
+            }
+            if (action.isNotBlank() && action != KatePlayerPrefs.GESTURE_NONE) runAction(action)
+        },
+        onLongPress = {
+            val action = KatePlayerPrefs.longPressAction
+            if (action.isNotBlank() && action != KatePlayerPrefs.GESTURE_NONE) runAction(action)
+        }
+    )
+}
+
+/** Kate PlayerActions.run, mapped onto Jukebox's player + host callbacks. */
+private fun runKatePlayerAction(
+    action: String,
+    vm: PlayerViewModel,
+    context: android.content.Context,
+    onLyrics: () -> Unit,
+    onQueue: () -> Unit,
+    onMenu: () -> Unit,
+    onEqualizer: () -> Unit
+) {
+    val stepMs = KatePlayerPrefs.seekStepSeconds * 1000L
+    when (action) {
+        KatePlayerPrefs.SLOT_SHUFFLE -> vm.toggleShuffle()
+        KatePlayerPrefs.SLOT_REPEAT -> vm.toggleRepeat()
+        KatePlayerPrefs.SLOT_FAVORITE -> vm.toggleLike()
+        KatePlayerPrefs.SLOT_LYRICS -> onLyrics()
+        KatePlayerPrefs.SLOT_QUEUE -> onQueue()
+        KatePlayerPrefs.SLOT_MENU -> onMenu()
+        KatePlayerPrefs.SLOT_REWIND -> vm.seekBy(-stepMs)
+        KatePlayerPrefs.SLOT_FORWARD -> vm.seekBy(stepMs)
+        KatePlayerPrefs.SLOT_PREVIOUS -> vm.previous()
+        KatePlayerPrefs.SLOT_NEXT -> vm.next()
+        KatePlayerPrefs.SLOT_VISUALIZER -> {
+            val next = if (KatePlayerPrefs.visualizerStyle == KatePlayerPrefs.VIS_OFF) {
+                KatePlayerPrefs.VIS_BARS
+            } else {
+                KatePlayerPrefs.VIS_OFF
+            }
+            KatePlayerPrefs.visualizerStyle = next
+            android.widget.Toast.makeText(
+                context,
+                if (next == KatePlayerPrefs.VIS_OFF) "Visualiser off" else "Visualiser on",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+        KatePlayerPrefs.GESTURE_PLAY_PAUSE -> vm.togglePlay()
+        KatePlayerPrefs.GESTURE_QUEUE -> onQueue()
+        KatePlayerPrefs.GESTURE_MENU -> onMenu()
+        KatePlayerPrefs.GESTURE_LYRICS -> onLyrics()
+    }
+}
+
+/** One configurable classic-transport slot (Kate's side/inner slots). */
+@Composable
+private fun KateSlotButton(
+    vm: PlayerViewModel,
+    action: String,
+    size: androidx.compose.ui.unit.Dp,
+    onLyrics: () -> Unit,
+    onQueue: () -> Unit,
+    onMenu: () -> Unit,
+    onEqualizer: () -> Unit
+) {
+    if (action == KatePlayerPrefs.SLOT_NONE || action.isBlank()) {
+        // Reserve the slot's space so NONE doesn't shift the play button.
+        Spacer(Modifier.size(size))
+        return
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val likedIds by LikeStore.liked.collectAsState()
+    val surface = MaterialTheme.colorScheme.surface
+    val primary = MaterialTheme.colorScheme.primary
+    fun run() = runKatePlayerAction(action, vm, context, onLyrics, onQueue, onMenu, onEqualizer)
+    when (action) {
+        KatePlayerPrefs.SLOT_SHUFFLE -> ChunkyBtn(
+            Icons.Filled.Shuffle, "Shuffle",
+            if (vm.shuffleOn) primary else surface, size
+        ) { run() }
+        KatePlayerPrefs.SLOT_REPEAT -> ChunkyBtn(
+            if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+            "Repeat",
+            if (vm.repeatMode != Player.REPEAT_MODE_OFF) primary else surface, size
+        ) { run() }
+        KatePlayerPrefs.SLOT_FAVORITE -> ChunkyBtn(
+            if (vm.currentVideoId in likedIds) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            "Favourite",
+            if (vm.currentVideoId in likedIds) primary else surface, size
+        ) { run() }
+        KatePlayerPrefs.SLOT_LYRICS -> ChunkyBtn(Icons.Filled.Lyrics, "Lyrics", surface, size) { run() }
+        KatePlayerPrefs.SLOT_QUEUE -> ChunkyBtn(Icons.AutoMirrored.Filled.QueueMusic, "Queue", surface, size) { run() }
+        KatePlayerPrefs.SLOT_MENU -> ChunkyBtn(Icons.Filled.MoreVert, "More options", surface, size) { run() }
+        KatePlayerPrefs.SLOT_REWIND -> ChunkyBtn(Icons.Filled.Replay10, "Back", surface, size) { run() }
+        KatePlayerPrefs.SLOT_FORWARD -> ChunkyBtn(Icons.Filled.Forward10, "Forward", surface, size) { run() }
+        KatePlayerPrefs.SLOT_PREVIOUS -> ChunkyBtn(Icons.Filled.SkipPrevious, "Previous", surface, size) { run() }
+        KatePlayerPrefs.SLOT_NEXT -> ChunkyBtn(Icons.Filled.SkipNext, "Next", surface, size) { run() }
+        KatePlayerPrefs.SLOT_VISUALIZER -> ChunkyBtn(Icons.Filled.BarChart, "Visualiser", surface, size) { run() }
+        else -> Unit
+    }
+}
+
+@Composable
 private fun ChunkyBtn(
     icon: ImageVector,
     description: String,
@@ -1019,21 +1442,34 @@ private fun ChunkyBtn(
     tint: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit
 ) {
+    KatePlayerPrefs.version
+    val preset = KatePlayerPrefs.buttonPreset
+    // Liquid glass everywhere: glass circles sampling the player backdrop
+    // (Echo-style), no chunky paint/border/shadow underneath.
+    val glass = glassEnabled()
+    val shape = if (glass) CircleShape else chunkyButtonShape(preset, size)
+    val shadowOff = if (glass || preset == KatePlayerPrefs.BUTTON_MINIMAL) 0.dp else 4.dp
     Box {
-        Box(
-            modifier = Modifier
-                .offset(x = 4.dp, y = 4.dp)
-                .size(size)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glass) {
+            Box(
+                modifier = Modifier
+                    .offset(x = shadowOff, y = shadowOff)
+                    .size(size)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         IconButton(
             onClick = onClick,
             modifier = Modifier
                 .size(size)
-                .clip(RoundedCornerShape(16.dp))
-                .background(bg)
-                .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                .clip(shape)
+                .then(
+                    // App-wide glass: player circles are full glass surfaces.
+                    if (glass) Modifier.liquidGlassSurface(shape)
+                        .border(GlassEdgeWidth, GlassEdgeColor, shape)
+                    else Modifier.background(bg).border(chunkyButtonBorderWidth(preset), BorderBlack, shape)
+                )
         ) {
             Icon(icon, contentDescription = description, tint = tint)
         }
@@ -1121,13 +1557,20 @@ private fun PlayerSharedDialogs(
     onDismissLyricsFull: () -> Unit,
     // Player-scope equalizer hook: the menu row closes the sheet and opens the
     // studio. Null when the equalizer is switched off in Home preferences.
-    onOpenEqualizer: (() -> Unit)? = null
+    onOpenEqualizer: (() -> Unit)? = null,
+    // Ambient mode entry in the overflow menu (moved out of the top row).
+    onOpenAmbient: (() -> Unit)? = null,
+    // Detail navigation for View artist / View album (same route MainActivity wires).
+    onBrowse: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val likedIds by LikeStore.liked.collectAsState()
     val dislikedIds by LikeStore.disliked.collectAsState()
     val menuSong = vm.currentSong()
+    var showingInfo by remember { mutableStateOf<SearchResult?>(null) }
+    var offsetFor by remember { mutableStateOf<SearchResult?>(null) }
+    var showLyricsProviderPicker by remember { mutableStateOf(false) }
 
     if (showSongMenu && menuSong != null) {
         SongMenuSheet(
@@ -1159,23 +1602,146 @@ private fun PlayerSharedDialogs(
             // something else. Left off rather than wired to a surprising action.
             onShare = {
                 onDismissMenu()
-                context.startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(
-                                Intent.EXTRA_TEXT,
-                                "https://music.youtube.com/watch?v=${menuSong.videoId}"
-                            )
-                        },
-                        null
-                    )
-                )
+                scope.launch { jukebox.music.data.Odesli.share(context, menuSong) }
             },
             onDownload = { JukeboxDownloads.enqueue(menuSong); onDismissMenu() },
             onRemoveDownload = { JukeboxDownloads.remove(menuSong.videoId); onDismissMenu() },
-            onOpenEqualizer = onOpenEqualizer
+            onOpenEqualizer = onOpenEqualizer,
+            onOpenAmbient = onOpenAmbient?.let { ambient -> { onDismissMenu(); ambient() } },
+            onAdjustLyricsOffset = { offsetFor = menuSong; onDismissMenu() },
+            onLyricsProvider = { onDismissMenu(); showLyricsProviderPicker = true },
+            onViewArtist = {
+                onDismissMenu()
+                val bid = menuSong.artistBrowseId
+                if (bid.isNotBlank()) {
+                    onBrowse(bid, menuSong.artist)
+                } else {
+                    scope.launch {
+                        val results = SearchRepository().search(menuSong.artist, SearchRepository.SearchFilter.ARTISTS).items
+                        val found = results.firstOrNull { it.browseId.isNotBlank() && it.title.equals(menuSong.artist, ignoreCase = true) }
+                            ?: results.firstOrNull { it.browseId.isNotBlank() }
+                        if (found != null) onBrowse(found.browseId, found.title.ifBlank { menuSong.artist })
+                        else android.widget.Toast.makeText(context, "No artist found", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onViewAlbum = {
+                onDismissMenu()
+                val bid = menuSong.albumBrowseId
+                if (bid.isNotBlank()) {
+                    onBrowse(bid, menuSong.title)
+                } else {
+                    scope.launch {
+                        val found = SearchRepository().search(menuSong.title, SearchRepository.SearchFilter.ALBUMS)
+                            .items.firstOrNull { it.browseId.isNotBlank() }
+                        if (found != null) onBrowse(found.browseId, found.title.ifBlank { menuSong.title })
+                        else android.widget.Toast.makeText(context, "No album found", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onShowInfo = { showingInfo = menuSong; onDismissMenu() },
+            onRefetch = {
+                onDismissMenu()
+                SearchRepository.invalidateStream(menuSong.videoId)
+                if (menuSong.videoId == vm.currentVideoId) vm.retryPlayback()
+                android.widget.Toast.makeText(context, "Refetched", android.widget.Toast.LENGTH_SHORT).show()
+            }
         )
+    }
+
+    val currentLyricsResponse by vm.lyrics.collectAsState()
+    if (showLyricsProviderPicker) {
+        LyricsProviderPickerDialog(
+            currentProviderLabel = currentLyricsResponse?.provider,
+            onPick = { vm.applyLyricsProviderOverride(it) },
+            onFetch = { vm.applyLyricsProviderOverride(it) },
+            onDismiss = { showLyricsProviderPicker = false },
+            hasOverride = vm.lyricsProviderOverride != null,
+            onReset = { vm.clearLyricsProviderOverride() },
+            states = vm.lyricsProviderStates
+        )
+    }
+
+    showingInfo?.let { song ->
+        SongInfoDialog(
+            title = song.title,
+            artist = song.artist,
+            artworkUrl = song.thumbnailUrl,
+            videoId = song.videoId,
+            onDismiss = { showingInfo = null }
+        )
+    }
+
+    offsetFor?.let { song ->
+        var offset by remember(song.videoId) {
+            mutableStateOf(AppSettings.songLyricsOffset(song.videoId) ?: AppSettings.lyricsOffsetMs.value)
+        }
+        var hasOverride by remember(song.videoId) {
+            mutableStateOf(AppSettings.songLyricsOffset(song.videoId) != null)
+        }
+        ChunkyWindow(
+            title = "Lyrics offset",
+            onDismissRequest = { offsetFor = null }
+        ) {
+            Text(
+                song.title,
+                fontWeight = FontWeight.Black,
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "Offset for this song only: ${if (offset > 0) "+" else ""}$offset ms" +
+                    if (hasOverride) "" else " (following the global offset)",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ChunkyAction(
+                    label = "-100 ms",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        offset = (offset - 100).coerceIn(-3000, 3000)
+                        AppSettings.setSongLyricsOffset(song.videoId, offset)
+                        hasOverride = true
+                    }
+                )
+                ChunkyAction(
+                    label = "+100 ms",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        offset = (offset + 100).coerceIn(-3000, 3000)
+                        AppSettings.setSongLyricsOffset(song.videoId, offset)
+                        hasOverride = true
+                    }
+                )
+            }
+            if (hasOverride) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ChunkyAction(
+                    label = "Reset to global offset",
+                    modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    onClick = {
+                        AppSettings.clearSongLyricsOffset(song.videoId)
+                        offset = AppSettings.lyricsOffsetMs.value
+                        hasOverride = false
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            ChunkyAction(
+                label = "Done",
+                modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
+                onClick = { offsetFor = null }
+            )
+        }
     }
 
     if (addingToPlaylist && menuSong != null && playlistsVm != null) {
@@ -1211,8 +1777,15 @@ private fun PlayerSharedDialogs(
         val modernFs = LyricsStyleStore.getPageStyle(context) == LyricsPageStyle.MODERN
         var fsControlsVisible by remember { mutableStateOf(true) }
         var fsShowPulse by remember { mutableIntStateOf(0) }
+        // Auto-hide off: the close control stays up, so the sung line
+        // centres in the fullscreen viewport (same rule as the inline
+        // Apple-Inspired lyrics). Exception: with Apple Inspired OFF the
+        // fullscreen back button always auto-hides — that layout has no
+        // other transient chrome, so a permanent button sits on the lyrics.
+        val fsAutoHide = LyricsStyleStore.getAutoHide(context) ||
+            !PlayerAppearancePrefs.appleMusicInspired
         LaunchedEffect(showLyricsFull, fsControlsVisible, fsShowPulse) {
-            if (showLyricsFull && fsControlsVisible && LyricsStyleStore.getAutoHide(context)) {
+            if (showLyricsFull && fsControlsVisible && fsAutoHide) {
                 delay(2500)
                 fsControlsVisible = false
             }
@@ -1294,6 +1867,17 @@ private fun PlayerSharedDialogs(
                             )
                         }
                 )
+                // Kate lyrics placement: full-size behind fullscreen lyrics,
+                // bars grow from the bottom edge. (Bars stay bottom-anchored
+                // by the draw itself; the canvas fills the screen.)
+                if (KatePlayerPrefs.VIS_PLACE_LYRICS in KatePlayerPrefs.visualizerPlacements) {
+                    AudioVisualizer(
+                        modifier = Modifier.fillMaxSize(),
+                        alpha = 0.28f,
+                        playing = vm.isPlaying,
+                        placement = KatePlayerPrefs.VIS_PLACE_LYRICS
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1317,6 +1901,11 @@ private fun PlayerSharedDialogs(
                             plain = true,
                             modernStyle = modernFs,
                             plainInk = if (modernFs && !PlayerAppearancePrefs.nothingStyle) Color.White else null,
+                            centerActiveLine = true,
+                            // Match the inline hero: active line sits ~35% down
+                            // the screen instead of jumping to mid-screen.
+                            centerFraction = 0.35f,
+                            onProviderPicked = { vm.applyLyricsProviderOverride(it) },
                             onInteract = {
                                 fsControlsVisible = true
                                 fsShowPulse++
@@ -1349,16 +1938,25 @@ private fun AppleInspiredPlayerBody(
     volMax: Int,
     onVolChange: (Int) -> Unit,
     onShowMenu: () -> Unit,
+    onOpenAmbient: () -> Unit,
     transportFill: Color,
     transportInk: Color,
     alreadySaved: Boolean,
     onDownload: () -> Unit,
     swipeSongs: Boolean,
     backdropStyle: PlayerBackgroundStyle,
-    closeRequested: Boolean
+    closeRequested: Boolean,
+    vinylSpin: Float = 0f
 ) {
+    val glassOn = glassEnabled()
     val bg = MaterialTheme.colorScheme.background
     val context = LocalContext.current
+    // Title plate tint sampled from the cover (see FullSheetPlayerContent).
+    val plateAccent = jukebox.music.ui.components.rememberArtworkAccentOrNull(
+        vm.currentSong()?.thumbnailUrl
+    )
+    val plateColor = plateAccent ?: MaterialTheme.colorScheme.tertiary
+    val plateInk = if (plateColor.luminance() > 0.45f) Color.Black else Color.White
     var showSleepDialog by remember { mutableStateOf(false) }
     val outputName = rememberOutputDeviceName()
     val modernLyrics = LyricsStyleStore.getPageStyle(context) == LyricsPageStyle.MODERN
@@ -1369,6 +1967,10 @@ private fun AppleInspiredPlayerBody(
     val dislikedIds by LikeStore.disliked.collectAsState()
     val isLiked = vm.currentVideoId in likedIds
     val isDisliked = vm.currentVideoId in dislikedIds
+    val showSeekButtons by AppSettings.showSeekButtons.state.collectAsState()
+    KatePlayerPrefs.version
+    val vinylOnApple = KatePlayerPrefs.playerLayout == KatePlayerPrefs.LAYOUT_VINYL
+    val lyricsNowApple by vm.lyrics.collectAsState()
     // Lyrics crossfade, Echo-style: the artwork (and the backdrop art under
     // the bare-background layer below) fades out over 500ms while the plain
     // lyrics fade in. Keyed off showLyrics, same as the classic layout.
@@ -1417,14 +2019,16 @@ private fun AppleInspiredPlayerBody(
         // The hero IS the backdrop paint (Echo): every background style gets
         // to show — Apple sharp layer, blur wash, gradient, glow, mesh. An
         // opaque artwork box here covered all of them, which made the style
-        // picker do nothing with Apple Inspired on. Only Default (flat
-        // theme background) draws the sharp cover, so the player is never
-        // an empty sheet.
+        // picker do nothing with Apple Inspired on. Default (flat theme
+        // background) draws the sharp cover here; Liquid Glass draws its
+        // sharp thumbnail as a bounded square in the hero box below (Echo
+        // hides its thumbnail only for Apple Music, whose backdrop carries
+        // the sharp layer itself). Apple Music needs neither.
         Box(modifier = Modifier.fillMaxSize().alpha(artAlpha)) {
-            if (backdropStyle == PlayerBackgroundStyle.DEFAULT) {
+            if (backdropStyle == PlayerBackgroundStyle.DEFAULT && !vinylOnApple) {
                 val heroUrls = artUrls(vm.currentVideoId, vm.currentSong()?.thumbnailUrl)
                 if (heroUrls.isNotEmpty()) {
-                    ArtImage(heroUrls, vm.currentSongTitle)
+                    ArtImage(heroUrls, vm.currentSongTitle, animate = vm.isPlaying)
                 }
             }
         }
@@ -1457,6 +2061,11 @@ private fun AppleInspiredPlayerBody(
                     )
                 )
         )
+        // Background visualiser: inside this body because its opaque
+        // layers above cover the root-level draw in FullSheetPlayer.
+        if (KatePlayerPrefs.VIS_PLACE_BACKGROUND in KatePlayerPrefs.visualizerPlacements) {
+            AudioVisualizer(modifier = Modifier.fillMaxSize(), alpha = 0.55f, playing = vm.isPlaying)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1472,22 +2081,43 @@ private fun AppleInspiredPlayerBody(
         // mode both are off — the auto-hiding back button (tapped back into
         // view from empty space) exits lyrics instead; the lyric list owns
         // vertical drags there.
+        val heroSwipeAnim = remember { Animatable(0f) }
+        val heroSwipeScope = rememberCoroutineScope()
         val heroSwipe = if (swipeSongs && !showLyrics) {
-            Modifier.pointerInput(swipeSongs, showLyrics) {
-                var totalDrag = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { totalDrag = 0f },
-                    onDragEnd = {
-                        if (totalDrag > 64.dp.toPx()) vm.previous()
-                        else if (totalDrag < -64.dp.toPx()) vm.next()
-                    },
-                    onDragCancel = { totalDrag = 0f },
-                    onHorizontalDrag = { change, amount ->
-                        change.consume()
-                        totalDrag += amount
-                    }
-                )
-            }
+            Modifier
+                .graphicsLayer { translationX = heroSwipeAnim.value }
+                .pointerInput(swipeSongs, showLyrics) {
+                    var totalDrag = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { totalDrag = 0f },
+                        onDragEnd = {
+                            val t = totalDrag
+                            heroSwipeScope.launch {
+                                if (t > 64.dp.toPx()) vm.previous()
+                                else if (t < -64.dp.toPx()) vm.next()
+                                heroSwipeAnim.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.9f, stiffness = 400f)
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            totalDrag = 0f
+                            heroSwipeScope.launch {
+                                heroSwipeAnim.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.9f, stiffness = 400f)
+                                )
+                            }
+                        },
+                        onHorizontalDrag = { change, amount ->
+                            change.consume()
+                            totalDrag += amount
+                            val clamped = totalDrag.coerceIn(-size.width.toFloat(), size.width.toFloat())
+                            heroSwipeScope.launch { heroSwipeAnim.snapTo(clamped) }
+                        }
+                    )
+                }
         } else {
             Modifier
         }
@@ -1543,7 +2173,34 @@ private fun AppleInspiredPlayerBody(
                 .then(heroSwipe)
                 .then(pullDown)
                 .then(lyricsTap)
+                .then(Modifier.kateGestures(vm, enabled = !showLyrics) { action ->
+                    runKatePlayerAction(action, vm, context,
+                        onLyrics = onToggleLyrics,
+                        onQueue = onOpenQueue,
+                        onMenu = onShowMenu,
+                        onEqualizer = onShowMenu)
+                })
         ) {
+            // The bounded square thumbnail shown over non-Apple backdrops
+            // was only for the removed mesh style; Apple Music already paints
+            // the sharp full-bleed cover, so no hero thumb is needed here.
+            if (vinylOnApple && artAlpha > 0f) {
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize().alpha(artAlpha),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val discSize = (minOf(maxWidth, maxHeight) - 32.dp).coerceAtLeast(0.dp)
+                    VinylPanel(
+                        size = discSize,
+                        artUrl = vm.currentSong()?.thumbnailUrl,
+                        isPlaying = vm.isPlaying && !showLyrics,
+                        playbackFraction = if (vm.durationMs > 0L) vm.positionMs.toFloat() / vm.durationMs else 0f,
+                        tonearm = KatePlayerPrefs.vinylTonearm,
+                        degreesPerSecond = KatePlayerPrefs.vinylDegreesPerSecond(),
+                        spinAngle = vinylSpin
+                    )
+                }
+            }
             if (showLyrics || artAlpha < 1f) {
                 LyricsScreen(
                     vm = vm,
@@ -1557,6 +2214,10 @@ private fun AppleInspiredPlayerBody(
                         lyricsShowPulse++
                     },
                     onFullScreen = onOpenLyricsFull,
+                    onProviderPicked = { vm.applyLyricsProviderOverride(it) },
+                    // Always centred (user report): with auto-hide on the
+                    // top-anchored follow put the sung line down by the title.
+                    centerActiveLine = true,
                     modifier = Modifier.fillMaxSize().alpha(1f - artAlpha)
                 )
             }
@@ -1573,46 +2234,13 @@ private fun AppleInspiredPlayerBody(
         }
 
         // Floating controls over the artwork scrim — no opaque deck. Every
-        // control is still the solid chunky 3D family. With Liquid Glass the
-        // mesh backdrop shows through (hero art skipped above) and the
-        // controls sit on a frosted glass plate: blurred saturated cover
-        // under a theme tint, fading with the artwork when lyrics open.
+        // control is still the solid chunky 3D family.
         if (playerControlsShown || playerControlsAlpha > 0.05f) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(playerControlsAlpha)
         ) {
-            if (backdropStyle == PlayerBackgroundStyle.LIQUID_GLASS) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .alpha(artAlpha)
-                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                ) {
-                    val glassUrl = artUrls(vm.currentVideoId, vm.currentSong()?.thumbnailUrl).firstOrNull()
-                    if (!glassUrl.isNullOrBlank()) {
-                        SubcomposeAsyncImage(
-                            model = glassUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            colorFilter = ColorFilter.colorMatrix(
-                                ColorMatrix().apply { setToSaturation(1.5f) }
-                            ),
-                            modifier = Modifier.fillMaxSize().blur(28.dp),
-                            loading = {},
-                            error = {}
-                        )
-                    }
-                    Box(Modifier.fillMaxSize().background(bg.copy(alpha = 0.45f)))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .background(BorderBlack)
-                    )
-                }
-            }
                 Column(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -1623,19 +2251,21 @@ private fun AppleInspiredPlayerBody(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .offset(x = 5.dp, y = 5.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.outline)
-                            )
+                            if (!glassOn) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .offset(x = 5.dp, y = 5.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.outline)
+                                )
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.tertiary)
-                                    .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                                    .then(if (glassOn) Modifier.liquidGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(plateColor))
+                                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                             ) {
                                 Text(
@@ -1643,7 +2273,7 @@ private fun AppleInspiredPlayerBody(
                                     fontFamily = if (PlayerAppearancePrefs.nothingStyle) DotMatrixFontFamily else FontFamily.Default,
                                     fontWeight = if (PlayerAppearancePrefs.nothingStyle) FontWeight.Normal else FontWeight.Black,
                                     fontSize = 20.sp,
-                                    color = MaterialTheme.colorScheme.onTertiary,
+                                    color = plateInk,
                                     maxLines = 1,
                                     modifier = Modifier.basicMarquee(
                                         iterations = 1,
@@ -1655,7 +2285,7 @@ private fun AppleInspiredPlayerBody(
                                     text = if (vm.isLoading) "Loading..."
                                     else vm.currentArtist.ifBlank { "Unknown artist" },
                                     fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f),
+                                    color = plateInk.copy(alpha = 0.72f),
                                     maxLines = 1,
                                     modifier = Modifier.basicMarquee(
                                         iterations = 1,
@@ -1663,6 +2293,15 @@ private fun AppleInspiredPlayerBody(
                                         velocity = 30.dp
                                     )
                                 )
+                                if (vm.audioSourceLabel.isNotBlank() && vm.audioSourceLabel != "YouTube Music") {
+                                    Text(
+                                        text = vm.audioSourceLabel,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = plateInk.copy(alpha = 0.9f),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                         if (vm.currentSong() != null) {
@@ -1695,14 +2334,38 @@ private fun AppleInspiredPlayerBody(
                         style = PlayerAppearancePrefs.sliderStyle,
                         isPlaying = vm.isPlaying,
                         dotted = PlayerAppearancePrefs.nothingStyle,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        markers = if (KatePlayerPrefs.seekLyricMarkers && duration > 0L)
+                            lyricsNowApple?.lines?.map { it.timeMs.toFloat() / duration } ?: emptyList()
+                        else emptyList()
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(fmtTime(vm.positionMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground)
-                        Text(fmtTime(duration), fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground)
+                        Text(
+                            fmtTime(vm.positionMs), fontSize = 12.sp,
+                            color = if (PlayerAppearancePrefs.liquidPlayerEffective) Color.White.copy(alpha = 0.85f)
+                            else MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            if (KatePlayerPrefs.showRemainingTime) "-" + fmtTime((duration - vm.positionMs).coerceAtLeast(0L))
+                            else fmtTime(duration),
+                            fontSize = 12.sp,
+                            color = if (PlayerAppearancePrefs.liquidPlayerEffective) Color.White.copy(alpha = 0.85f)
+                            else MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    // Stats-for-nerds badge: live codec/depth/rate of the playing stream.
+                    if (jukebox.music.data.AppSettings.statsForNerds.value && vm.liveAudioLabel.isNotBlank()) {
+                        Text(
+                            vm.liveAudioLabel,
+                            fontSize = 11.sp,
+                            color = if (PlayerAppearancePrefs.liquidPlayerEffective) Color.White.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 3.dp)
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -1715,6 +2378,9 @@ private fun AppleInspiredPlayerBody(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ChunkyBtn(Icons.Filled.SkipPrevious, "Previous", MaterialTheme.colorScheme.surface, 64.dp, onClick = { vm.previous() })
+                        if (showSeekButtons) {
+                            ChunkyBtn(Icons.Filled.Replay10, "Back ${KatePlayerPrefs.seekStepSeconds} seconds", MaterialTheme.colorScheme.surface, 56.dp, onClick = { vm.seekBy(-KatePlayerPrefs.seekStepSeconds * 1000L) })
+                        }
                         ChunkyPlayButton(
                             playing = vm.isPlaying,
                             onClick = { vm.togglePlay() },
@@ -1722,6 +2388,9 @@ private fun AppleInspiredPlayerBody(
                             fill = transportFill,
                             contentColor = transportInk
                         )
+                        if (showSeekButtons) {
+                            ChunkyBtn(Icons.Filled.Forward10, "Forward ${KatePlayerPrefs.seekStepSeconds} seconds", MaterialTheme.colorScheme.surface, 56.dp, onClick = { vm.seekBy(KatePlayerPrefs.seekStepSeconds * 1000L) })
+                        }
                         ChunkyBtn(Icons.Filled.SkipNext, "Next", MaterialTheme.colorScheme.surface, 64.dp, onClick = { vm.next() })
                     }
 
@@ -1772,19 +2441,29 @@ private fun AppleInspiredPlayerBody(
                             MaterialTheme.colorScheme.surface, 52.dp,
                             onClick = onOpenQueue
                         )
+                        val glassPill = PlayerAppearancePrefs.liquidPlayerEffective &&
+                            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                            LocalLiquidBackdrop.current != null
                         Box {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .offset(x = 4.dp, y = 4.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.outline)
-                            )
+                            if (!glassPill) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .offset(x = 4.dp, y = 4.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(MaterialTheme.colorScheme.outline)
+                                )
+                            }
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                                    .clip(if (glassPill) RoundedCornerShape(percent = 50) else RoundedCornerShape(16.dp))
+                                    .then(
+                                        if (glassPill) Modifier.liquidGlassSurface(
+                                            RoundedCornerShape(percent = 50)
+                                        ).border(GlassEdgeWidth, GlassEdgeColor, RoundedCornerShape(percent = 50))
+                                        else Modifier.background(MaterialTheme.colorScheme.surface)
+                                            .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
+                                    )
                                     .padding(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1825,13 +2504,17 @@ private fun AppleInspiredPlayerBody(
                                     modifier = Modifier
                                         .width(3.dp)
                                         .height(28.dp)
-                                        .background(BorderBlack)
+                                        .background(
+                                            if (glassPill) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+                                            else BorderBlack
+                                        )
                                 )
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(
                                             if (vm.sleepTimerActive) MaterialTheme.colorScheme.primary
+                                            else if (glassPill) Color.Transparent
                                             else MaterialTheme.colorScheme.surface
                                         )
                                         .clickable { showSleepDialog = true }
@@ -1847,7 +2530,11 @@ private fun AppleInspiredPlayerBody(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (vm.sleepTimerActive) fmtTime(vm.sleepTimerRemainingMs) else "Timer",
+                                        text = when {
+                                            vm.sleepTimerActive -> fmtTime(vm.sleepTimerRemainingMs)
+                                            vm.sleepAfterTrack -> "End"
+                                            else -> "Timer"
+                                        },
                                         fontWeight = FontWeight.Black,
                                         fontSize = 12.sp,
                                         color = if (vm.sleepTimerActive) MaterialTheme.colorScheme.onPrimary
@@ -1876,28 +2563,7 @@ private fun AppleInspiredPlayerBody(
 
 @Composable
 private fun SleepTimerDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
-        Box {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = 4.dp, y = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.outline)
-                )
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(16.dp))
-                        .padding(20.dp)
-                ) {
-                    Text(
-                        text = "Sleep timer",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+    ChunkyWindow(title = "Sleep timer", onDismissRequest = onDismiss) {
                     if (vm.sleepTimerActive) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -1905,8 +2571,31 @@ private fun SleepTimerDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
+                    } else if (vm.sleepAfterTrack) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Stops after this track",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                vm.startSleepAfterTrack()
+                                onDismiss()
+                            }
+                            .padding(vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "After this track",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                     listOf(5, 10, 15, 20, 30, 45, 60).forEach { mins ->
                         Row(
                             modifier = Modifier
@@ -1925,7 +2614,7 @@ private fun SleepTimerDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
                             )
                         }
                     }
-                    if (vm.sleepTimerActive) {
+                    if (vm.sleepTimerActive || vm.sleepAfterTrack) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1958,7 +2647,5 @@ private fun SleepTimerDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
                                 .padding(8.dp)
                         )
                     }
-                }
-            }
-        }
     }
+}

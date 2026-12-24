@@ -60,6 +60,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import jukebox.music.ui.components.ChunkyAction
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.components.ChunkyWindow
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.data.download.JukeboxDownloads
@@ -263,7 +268,7 @@ private fun DownloadQueueContent(
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 8.dp)
+                contentPadding = PaddingValues(bottom = 8.dp + jukebox.music.ui.components.LocalBarsBottomPadding.current)
             ) {
                 items(downloads, key = { it.videoId }) { item ->
                     DownloadRow(
@@ -315,6 +320,7 @@ private fun DownloadRow(
     onRequestRemove: (String) -> Unit,
     onRequestAddToPlaylist: (String) -> Unit
 ) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(14.dp)
     // Three accents, one job each: pink = in flight, teal = done, yellow = needs attention.
     // Idle states stay in plain ink so a still queue does not shout.
@@ -326,19 +332,21 @@ private fun DownloadRow(
     }
 
     Box {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 4.dp, y = 4.dp)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(3.dp, BorderBlack, shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
                 .padding(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -370,7 +378,7 @@ private fun DownloadRow(
                                 .size(10.dp)
                                 .clip(CircleShape)
                                 .background(accent)
-                                .border(2.5.dp, BorderBlack, CircleShape)
+                                .border(if (glassOn) GlassEdgeWidth else 2.5.dp, if (glassOn) GlassEdgeColor else BorderBlack, CircleShape)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -421,6 +429,7 @@ private fun DownloadRow(
  */
 @Composable
 private fun ChunkyProgressBar(item: DownloadItem, accent: Color) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(10.dp)
     val known = item.percent >= 0
     Box(
@@ -428,8 +437,8 @@ private fun ChunkyProgressBar(item: DownloadItem, accent: Color) {
             .fillMaxWidth()
             .height(20.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.background)
-            .border(3.dp, BorderBlack, shape)
+            .then(if (glassOn) Modifier.lightweightGlassSurface(shape) else Modifier.background(MaterialTheme.colorScheme.background))
+            .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
     ) {
         if (known) {
             // Skip the fill entirely at 0% rather than passing 0f to fillMaxWidth.
@@ -459,22 +468,25 @@ private fun ChunkyProgressBar(item: DownloadItem, accent: Color) {
 
 @Composable
 private fun QueueEmptyState(modifier: Modifier = Modifier) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(18.dp)
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .offset(x = 4.dp, y = 4.dp)
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.outline)
-            )
+            if (!glassOn) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .offset(x = 4.dp, y = 4.dp)
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.outline)
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(3.dp, BorderBlack, shape)
+                    .then(if (glassOn) Modifier.lightweightGlassSurface(shape) else Modifier.background(MaterialTheme.colorScheme.surface))
+                    .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
                     .padding(horizontal = 20.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -482,14 +494,14 @@ private fun QueueEmptyState(modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.tertiary)
-                        .border(3.dp, BorderBlack, CircleShape),
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(CircleShape, surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Filled.CloudDownload,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = MaterialTheme.colorScheme.onTertiary,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -515,29 +527,32 @@ private fun QueueEmptyState(modifier: Modifier = Modifier) {
 /** Screen-title banner: offset shadow box behind a bordered, filled one. */
 @Composable
 private fun ChunkyBanner(text: String) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(12.dp)
     Box {
-        Box(
-            modifier = Modifier
-                .offset(x = 5.dp, y = 5.dp)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.outline)
-                .padding(horizontal = 20.dp, vertical = 10.dp)
-        ) {
-            Text(text, color = MaterialTheme.colorScheme.onSurface)
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 5.dp, y = 5.dp)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.outline)
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            ) {
+                Text(text, color = MaterialTheme.colorScheme.onSurface)
+            }
         }
         Box(
             modifier = Modifier
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.tertiary)
-                .border(3.dp, BorderBlack, shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.tertiary))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
             Text(
                 text,
                 fontWeight = FontWeight.Black,
                 fontSize = 16.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onTertiary
             )
         }
     }
@@ -553,22 +568,25 @@ private fun ChunkyIconBtn(
     radius: Dp,
     onClick: () -> Unit
 ) {
+    val glassOn = glassEnabled()
     val shape = RoundedCornerShape(radius)
     Box {
-        Box(
-            modifier = Modifier
-                .offset(x = 3.dp, y = 3.dp)
-                .size(size)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.outline)
-        )
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 3.dp, y = 3.dp)
+                    .size(size)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
         IconButton(
             onClick = onClick,
             modifier = Modifier
                 .size(size)
                 .clip(shape)
-                .background(bg)
-                .border(3.dp, BorderBlack, shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(bg))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, shape)
         ) {
             Icon(
                 icon,

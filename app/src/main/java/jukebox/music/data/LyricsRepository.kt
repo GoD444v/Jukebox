@@ -1,8 +1,15 @@
 ﻿package jukebox.music.data
 
 import android.util.Log
+import jukebox.music.data.lyrics.BetterLyricsLyrics
+import jukebox.music.data.lyrics.BiniLyrics
+import jukebox.music.data.lyrics.artistForLyricsSearch
+import jukebox.music.data.lyrics.forLyricsSearch
 import jukebox.music.data.lyrics.KpoeLyrics
 import jukebox.music.data.lyrics.KugouLyrics
+import jukebox.music.data.lyrics.LrcRedLyrics
+import jukebox.music.data.lyrics.MegalobizLyrics
+import jukebox.music.data.lyrics.MusixmatchLyrics
 import jukebox.music.data.lyrics.LyricsProviderRegistry
 import jukebox.music.data.lyrics.PaxsenixLyrics
 import jukebox.music.data.lyrics.SimpMusicLyrics
@@ -94,45 +101,115 @@ class LyricsRepository(
     private val cache = mutableMapOf<String, LyricsResponse>()
     private val diskScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** The key every provider lookup agrees on. */
-    private fun cacheKey(title: String, artist: String) =
-        "${title.trim().lowercase()}|${artist.trim().lowercase()}"
+    // Recording identity per video (Laya): the automatic race's Bini
+    // identify hands an ISRC to lrc.red/Bini so they ask for the recording
+    // instead of the name. In-memory LRU, bounded — losing one costs one
+    // fuzzy match, keeping a wrong one on disk would cost more.
+    private val isrcLock = Any()
+    private val rememberedIsrcs = LinkedHashMap<String, String>()
+
+    private fun rememberedIsrc(videoId: String): String? {
+        if (videoId.isBlank()) return null
+        return synchronized(isrcLock) {
+            rememberedIsrcs.remove(videoId)?.also { rememberedIsrcs[videoId] = it }
+        }
+    }
+
+    private fun rememberIsrc(videoId: String, isrc: String?) {
+        if (videoId.isBlank() || isrc.isNullOrBlank()) return
+        synchronized(isrcLock) {
+            rememberedIsrcs.remove(videoId)
+            rememberedIsrcs[videoId] = isrc
+            if (rememberedIsrcs.size > 100) rememberedIsrcs.remove(rememberedIsrcs.keys.first())
+        }
+    }
+
+    // Every provider result from the automatic race, by videoId then
+    // provider id (Laya's providerHits): tapping a FOUND row in the picker
+    // serves its already-fetched lyrics with no second request.
+    private val providerHits = mutableMapOf<String, MutableMap<String, LyricsResponse>>()
+
+    fun providerHit(videoId: String, providerId: String): LyricsResponse? =
+        synchronized(providerHits) { providerHits[videoId]?.get(providerId) }
+
+    private fun recordProviderHit(videoId: String, providerId: String, result: LyricsResponse) {
+        if (videoId.isBlank()) return
+        synchronized(providerHits) {
+            providerHits.getOrPut(videoId) { mutableMapOf() }[providerId] = result
+        }
+    }
+
+    /** The key every provider lookup agrees on. Video id when known (Echo
+     *  keys by media id): title|artist alone merges different recordings
+     *  that share a name and poisons both with the first fetch's timing. */
+    private fun cacheKey(title: String, artist: String, videoId: String = ""): String {
+        // A local/exported file's id is "local:<path>", not a recording identity:
+        // keying on it meant exported .m4a copies never found the lyrics cached
+        // under the original videoId (or its title|artist alias below), so they
+        // showed no lyrics offline. Local copies resolve by title|artist.
+        val effective = videoId.takeIf { it.isNotBlank() && !it.startsWith("local:") }
+        return if (effective != null) "v:$effective"
+        else "${title.trim().lowercase()}|${artist.trim().lowercase()}"
+    }
+
+    private fun fitsDuration(lyrics: LyricsResponse, durationMs: Long): Boolean =
+        durationMs <= 0 || lyrics.lines.isEmpty() ||
+            lyrics.lines.maxOf { it.timeMs } <= durationMs + 5_000L
 
     /**
      * Call after a successful fetch so the next play of this song needs no network:
      * memory immediately, disk on the IO scope so a process death an hour later (or
      * the next cold start offline) still finds it.
      */
-    fun remember(title: String, artist: String, lyrics: LyricsResponse) {
+    fun remember(title: String, artist: String, lyrics: LyricsResponse, videoId: String = "") {
         if (title.isBlank()) return
-        cache[cacheKey(title, artist)] = lyrics
-        diskScope.launch { runCatching { saveToDisk(title, artist, lyrics) } }
+        cache[cacheKey(title, artist, videoId)] = lyrics
+        diskScope.launch { runCatching { saveToDisk(title, artist, lyrics, videoId) } }
+        // Title|artist alias beside the videoId entry: an exported/local copy of
+        // this recording is keyed by its tags, not the videoId, and Echo's
+        // offline-lyrics behaviour (DB row by media id, found at download time)
+        // only reaches those copies through this alias.
+        if (videoId.isNotBlank() && !videoId.startsWith("local:")) {
+            val aliasKey = cacheKey(title, artist, "")
+            if (aliasKey != cacheKey(title, artist, videoId)) {
+                cache[aliasKey] = lyrics
+                diskScope.launch { runCatching { saveToDisk(title, artist, lyrics, "") } }
+            }
+        }
     }
 
     /** One JSON file per song under the cache dir; null when no dir was supplied. */
-    private fun diskFile(title: String, artist: String): File? {
+    private fun diskFile(title: String, artist: String, videoId: String = ""): File? {
         val dir = cacheDirProvider() ?: return null
+        val key = cacheKey(title, artist, videoId)
         val encoded = runCatching {
-            URLEncoder.encode(cacheKey(title, artist), "UTF-8")
+            URLEncoder.encode(key, "UTF-8")
         }.getOrNull() ?: return null
         val safe = if (encoded.length <= 120) encoded
-        else encoded.take(100) + "_" + cacheKey(title, artist).hashCode().toString(16)
+        else encoded.take(100) + "_" + key.hashCode().toString(16)
         // _v2 orphans caches written before syllable joining (spaceAfter):
         // those files render "gold en brown" forever if kept.
-        return File(dir, "$safe.v2.json")
+        // _v3 orphans duration-blind fetches (durationMs was always passed as
+        // 0, so providers picked wrong-cut lyrics whose timestamps drift
+        // against the audio): those files stay shifted forever if kept.
+        // _v4 orphans fetches made before the duration-fit guard: a provider
+        // can still return a longer cut's lyrics (Unison matched a 2:46 cut
+        // for a 2:24 track), and those files are loaded before any refetch.
+        // _v5: keys now include videoId; title-keyed files orphaned.
+        return File(dir, "$safe.v5.json")
     }
 
     /** Synchronous disk write. Internal so the round-trip test can pin the format. */
-    internal fun saveToDisk(title: String, artist: String, lyrics: LyricsResponse) {
+    internal fun saveToDisk(title: String, artist: String, lyrics: LyricsResponse, videoId: String = "") {
         if (lyrics.lines.isEmpty() && lyrics.plainText.isBlank()) return
-        val file = diskFile(title, artist) ?: return
+        val file = diskFile(title, artist, videoId) ?: return
         file.parentFile?.mkdirs()
         file.writeText(lyrics.toJsonText())
     }
 
     /** Synchronous disk read; null when never saved, unreadable, or empty. */
-    internal fun loadFromDisk(title: String, artist: String): LyricsResponse? {
-        val file = diskFile(title, artist) ?: return null
+    internal fun loadFromDisk(title: String, artist: String, videoId: String = ""): LyricsResponse? {
+        val file = diskFile(title, artist, videoId) ?: return null
         if (!file.isFile) return null
         return runCatching { parseLyricsJson(file.readText()) }.getOrNull()
             ?.takeIf { it.lines.isNotEmpty() || it.plainText.isNotBlank() }
@@ -193,12 +270,108 @@ class LyricsRepository(
     }
 
     /** Stored lyrics for this song, or null if never fetched this session. */
-    fun cached(title: String, artist: String): LyricsResponse? {
+    fun cached(title: String, artist: String, videoId: String = ""): LyricsResponse? {
         if (title.isBlank()) return null
-        return cache[cacheKey(title, artist)]
+        return cache[cacheKey(title, artist, videoId)]
+    }
+
+    /**
+     * Cache-only probe (memory, then disk): lets the player publish lyrics
+     * instantly for a song fetched or downloaded before, instead of holding
+     * the "Finding lyrics…" state behind its duration-aware network fetch.
+     * Null = never fetched, so the caller falls through to a real fetch.
+     */
+    suspend fun cachedLyrics(title: String, artist: String, videoId: String = ""): LyricsResponse? {
+        cached(title, artist, videoId)?.let { return it }
+        val fromDisk = withContext(Dispatchers.IO) { loadFromDisk(title, artist, videoId) }
+            ?: return null
+        cache[cacheKey(title, artist, videoId)] = fromDisk
+        return fromDisk
+    }
+
+    /**
+     * Which providers actually have lyrics for this song (Laya-style picker
+     * probing): every registry provider raced once, winners only. Null
+     * results and timeouts are simply absent from the returned list.
+     */
+    suspend fun availableProviders(
+        title: String,
+        artist: String,
+        durationMs: Long,
+        videoId: String = ""
+    ): List<LyricsProviderRegistry.ProviderInfo> = withContext(Dispatchers.IO) {
+        // Same cleaned name every other lookup uses (see getSyncedLyrics).
+        val cleanTitle = title.forLyricsSearch()
+        val cleanArtist = artist.artistForLyricsSearch()
+        val providers = LyricsProviderRegistry.orderedAll()
+        // Chunked probing: 17 providers at once on mobile data starved each
+        // other's timeouts and everything read as not-found. Waves of five
+        // with a 10s budget each keeps the picker honest and bounded.
+        val found = mutableListOf<LyricsProviderRegistry.ProviderInfo>()
+        for (chunk in providers.chunked(5)) {
+            val results = kotlinx.coroutines.coroutineScope {
+                chunk.map { provider ->
+                    async {
+                        val started = System.currentTimeMillis()
+                        val result = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                            fetchOne(provider.id, cleanTitle, cleanArtist, durationMs, videoId)
+                        }
+                        PlaybackDiagnostics.log(
+                            "probe ${provider.id} ${if (result != null) "found" else "miss"} " +
+                                "${System.currentTimeMillis() - started}ms artist='$cleanArtist'"
+                        )
+                        provider to result
+                    }
+                }.awaitAll()
+            }
+            results.mapNotNullTo(found) { (provider, result) ->
+                provider.takeIf { result != null }
+            }
+        }
+        found
+    }
+
+    /**
+     * The catalogue's own artist name for a title (LRCLIB title search,
+     * closest length wins). Fallback for when the queue carried no usable
+     * artist at all (view counts, channel handles): "The Stranglers" is
+     * what Bini/lrc.red/BetterLyrics actually filed the recording under,
+     * and none of them answer to the handle a video channel goes by.
+     */
+    suspend fun canonicalArtist(title: String, durationMs: Long): String? =
+        withContext(Dispatchers.IO) {
+            val clean = title.forLyricsSearch()
+            if (clean.isBlank()) return@withContext null
+            val hits = search(trackName = cleanTitle(clean))
+                .ifEmpty { search(trackName = clean) }
+            val targetSec = durationMs / 1000
+            val best = if (targetSec > 0) {
+                hits.filter { !it.artistName.isNullOrBlank() }
+                    .minByOrNull { abs((it.duration ?: 0.0) - targetSec) }
+                    ?.takeIf { abs((it.duration ?: 0.0) - targetSec) <= 5.0 }
+            } else {
+                hits.firstOrNull { !it.artistName.isNullOrBlank() }
+            }
+            best?.artistName?.let { cleanArtist(it) }
+                ?.takeIf { it.isNotBlank() && it != "Unknown artist" }
+        }
+
+    /** Drops memory+disk cache for one song (player provider reset). */
+    fun forget(title: String, artist: String, videoId: String) = evict(title, artist, videoId)
+
+    /** Evicts a cached entry (duration-fit failure) from memory and disk. */
+    private fun evict(title: String, artist: String, videoId: String) {
+        cache.remove(cacheKey(title, artist, videoId))
+        diskScope.launch { runCatching { diskFile(title, artist, videoId)?.delete() } }
     }
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Providers that must never be retried title-only (see fetchOne). */
+    private val APPLE_PROVIDERS = setOf("lrc_red", "bini", "betterlyrics", "betterlyrics_portato")
+
+    /** Providers whose chains legitimately outlast the flat 6s race budget. */
+    private val LONG_PROVIDERS = setOf("youlyplus", "kpoe", "genius", "youtube_transcript")
 
     private val http = HttpClient(OkHttp) {
         install(HttpTimeout) {
@@ -219,36 +392,120 @@ class LyricsRepository(
         title: String,
         artist: String,
         durationMs: Long,
-        videoId: String = ""
+        videoId: String = "",
+        forceProviderId: String? = null,
+        onProviderStarted: ((String) -> Unit)? = null,
+        onProviderResult: ((String, Boolean) -> Unit)? = null,
     ): LyricsResponse? {
+        // Laya cleans the name once, here, rather than per provider:
+        // YouTube titles carry credits/packaging no catalogue filed the
+        // recording under, and "- Topic" channels are not artist names.
+        val searchTitle = title.forLyricsSearch()
+        val searchArtist = artist.artistForLyricsSearch()
+        // Player provider switch (Laya-style): one forced provider only,
+        // bypassing the cache tiers so the pick actually takes effect.
+        if (forceProviderId != null) {
+            return withContext(Dispatchers.IO) {
+                val label = LyricsProviderRegistry.all
+                    .firstOrNull { it.id == forceProviderId }?.label.orEmpty()
+                // FOUND in the picker: the automatic race already fetched
+                // this provider — serve it without another request.
+                providerHit(videoId, forceProviderId)?.let { hit ->
+                    val labelled = pick(searchTitle, searchArtist, hit, label, videoId)
+                    cache[cacheKey(searchTitle, searchArtist, videoId)] = labelled
+                    return@withContext labelled
+                }
+                onProviderStarted?.invoke(forceProviderId)
+                // Apple providers ask for the recording when one is known:
+                // remembered ISRC first, else one capped Bini identify.
+                var isrc = rememberedIsrc(videoId)
+                var biniHit: BiniLyrics.Hit? = null
+                if (forceProviderId == "lrc_red" || forceProviderId == "bini") {
+                    if (isrc == null) {
+                        biniHit = kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+                            BiniLyrics.identify(searchTitle, searchArtist, durationMs)
+                        }
+                        isrc = biniHit?.isrc
+                        rememberIsrc(videoId, isrc)
+                    }
+                }
+                val result = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                    fetchOne(forceProviderId, searchTitle, searchArtist, durationMs, videoId, isrc, biniHit)
+                }
+                onProviderResult?.invoke(forceProviderId, result != null)
+                result ?: return@withContext null
+                recordProviderHit(videoId, forceProviderId, result)
+                // Stamp the provider label (the fan-out path does this via
+                // pick(); a forced result bypassing it showed no provider).
+                val labelled = pick(searchTitle, searchArtist, result, label, videoId)
+                cache[cacheKey(searchTitle, searchArtist, videoId)] = labelled
+                labelled
+            }
+        }
         // Cache first, and never for the blank-title case below it — a cached miss must
         // not short-circuit into returning null without trying the network once.
-        cached(title, artist)?.let { return it }
+        cached(searchTitle, searchArtist, videoId)?.let { hit ->
+            if (fitsDuration(hit, durationMs)) return hit
+            evict(searchTitle, searchArtist, videoId)
+        }
         // Disk tier: lyrics saved at download time (or any earlier successful fetch)
         // survive process death, so an offline cold start still finds them.
-        val fromDisk = withContext(Dispatchers.IO) { loadFromDisk(title, artist) }
+        val fromDisk = withContext(Dispatchers.IO) { loadFromDisk(searchTitle, searchArtist, videoId) }
         if (fromDisk != null) {
-            cache[cacheKey(title, artist)] = fromDisk
-            return fromDisk
+            if (fitsDuration(fromDisk, durationMs)) {
+                cache[cacheKey(searchTitle, searchArtist, videoId)] = fromDisk
+                return fromDisk
+            }
+            evict(searchTitle, searchArtist, videoId)
         }
-        return fetchFromProviders(title, artist, durationMs, videoId)
+        return fetchFromProviders(
+            searchTitle, searchArtist, durationMs, videoId, onProviderStarted, onProviderResult
+        )
     }
 
     private suspend fun fetchFromProviders(
         title: String,
         artist: String,
         durationMs: Long,
-        videoId: String = ""
+        videoId: String = "",
+        onProviderStarted: ((String) -> Unit)? = null,
+        onProviderResult: ((String, Boolean) -> Unit)? = null,
     ): LyricsResponse? =
         withContext(Dispatchers.IO) {
             if (title.isBlank()) return@withContext null
             // The registry owns which providers run and in what
             // order; the order only breaks ties inside a tier.
             val providers = LyricsProviderRegistry.orderedEnabled()
+            val names0 = providers.map { it.id }
+            // Laya settles the recording before anyone asks for words: one
+            // capped Bini identify whose ISRC lrc.red/Bini then ask for
+            // directly. Skipped when Bini is off — a source the user turned
+            // off is not contacted at all, even to help the others.
+            var isrc = rememberedIsrc(videoId)
+            var biniHit: BiniLyrics.Hit? = null
+            if (isrc == null && "bini" in names0) {
+                biniHit = kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+                    BiniLyrics.identify(title, artist, durationMs)
+                }
+                isrc = biniHit?.isrc
+                rememberIsrc(videoId, isrc)
+            }
             val results = coroutineScope {
+                // Bound each provider: a dead/slow endpoint must not hold the
+                // lyrics spinner hostage when a winner already answered.
                 providers.map { provider ->
                     async {
-                        fetchOne(provider.id, title, artist, durationMs, videoId)
+                        onProviderStarted?.invoke(provider.id)
+                        // LyricsPlus mirrors answer sequentially and Genius
+                        // makes two requests; a flat 6s cap starved both
+                        // into false NOT_FOUNDs while slower mirror chains
+                        // were still answering.
+                        val budgetMs = if (provider.id in LONG_PROVIDERS) 10_000L else 6_000L
+                        val found = kotlinx.coroutines.withTimeoutOrNull(budgetMs) {
+                            fetchOne(provider.id, title, artist, durationMs, videoId, isrc, biniHit)
+                        }
+                        onProviderResult?.invoke(provider.id, found != null)
+                        found
                     }
                 }.awaitAll()
             }
@@ -261,25 +518,47 @@ class LyricsRepository(
                     if (text.isNotBlank()) LyricsResponse(emptyList(), text) else null
                 } else r
             }
+            // Duration-fit guard: synced lyrics that run past the end of the
+            // track being played are timed for a longer cut (a provider matched
+            // the wrong recording — e.g. Unison returned a 2:46 cut's TTML for
+            // a 2:24 track, last line at 166s). Their timestamps drift against
+            // this audio the whole song, which is exactly the reported
+            // "lyrics lag the audio" mismatch. Demote to plain text so another
+            // provider's correctly-fitting synced lyrics win instead.
+            val fitted = if (durationMs > 0) sane.mapIndexed { i, r ->
+                if (r != null && r.isSynced && r.lines.isNotEmpty() &&
+                    r.lines.maxOf { it.timeMs } > durationMs + 5_000L
+                ) {
+                    diag("${names[i]} demoted: lyrics end ${r.lines.maxOf { it.timeMs }}ms past track duration ${durationMs}ms (wrong cut?)")
+                    val text = r.plainText.ifBlank { r.lines.joinToString("\n") { it.text } }.trim()
+                    if (text.isNotBlank()) LyricsResponse(emptyList(), text) else null
+                } else r
+            } else sane
+            // Remember every provider's (sanity/fit-checked) answer for
+            // this song: the picker serves FOUND rows from here with no
+            // second request (Laya's providerHits).
+            fitted.forEachIndexed { i, r ->
+                if (r != null) recordProviderHit(videoId, names[i], r)
+            }
             // Ranked in three tiers, provider priority (names order) kept inside
             // each: a word-timed result beats a wordless synced one, which beats
             // plain text. isSynced alone is not enough — plain LRC satisfies it
             // while carrying no words, and every word-level highlight style
             // degrades to the same whole-line look without them, which is the
             // "all styles look same" bug.
-            sane.forEachIndexed { i, r ->
+            fitted.forEachIndexed { i, r ->
                 if (r != null && r.isSynced && r.hasWordTimings) {
                     diag("${names[i]} won synced+words (${r.lines.size} lines)")
-                    return@withContext pick(title, artist, r, providers[i].label)
+                    return@withContext pick(title, artist, r, providers[i].label, videoId)
                 }
             }
-            sane.forEachIndexed { i, r ->
+            fitted.forEachIndexed { i, r ->
                 if (r != null && r.isSynced) {
                     diag("${names[i]} won synced (wordless, ${r.lines.size} lines)")
-                    return@withContext pick(title, artist, r, providers[i].label)
+                    return@withContext pick(title, artist, r, providers[i].label, videoId)
                 }
             }
-            sane.forEachIndexed { i, r ->
+            fitted.forEachIndexed { i, r ->
                 if (r != null && r.plainText.isNotBlank()) {
                     diag("${names[i]} won plain")
                     return@withContext pick(
@@ -299,13 +578,44 @@ class LyricsRepository(
      * contract); this repository owns parsing, so it turns the
      * text into lines here.
      */
+    /**
+     * One provider attempt, with a title-only retry: queue metadata for
+     * video results often carries a view count ("189M plays") where the
+     * artist belongs, and every artist-filtered search then misses a song
+     * that is plainly in the catalogue under its title. Providers that
+     * ignore the artist (video-id based) just repeat a cheap null.
+     */
     private suspend fun fetchOne(
         id: String,
         title: String,
         artist: String,
         durationMs: Long,
-        videoId: String
+        videoId: String,
+        isrc: String? = null,
+        biniHit: BiniLyrics.Hit? = null,
+    ): LyricsResponse? {
+        val first = fetchOneOnce(id, title, artist, durationMs, videoId, isrc, biniHit)
+        if (first != null || artist.isBlank()) return first
+        // Title-only retry helps fuzzy title+duration providers survive a
+        // junk queue artist — but never the Apple/TTML three: BetterLyrics
+        // only answers cached exact-artist queries, and a title-only Bini
+        // or lrc.red search can return a different artist's same-title,
+        // same-length recording (wrong words, confidently in sync).
+        if (id in APPLE_PROVIDERS) return null
+        return fetchOneOnce(id, title, "", durationMs, videoId, isrc, biniHit)
+    }
+
+    private suspend fun fetchOneOnce(
+        id: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        videoId: String,
+        isrc: String? = null,
+        biniHit: BiniLyrics.Hit? = null,
     ): LyricsResponse? = when (id) {
+        "youtube_transcript" -> SearchRepository().captionsFor(videoId)
+            ?.let { LyricsResponse(it) }
         "youtubemusic" -> YouTubeMusicLyrics.fetch(videoId)?.let { raw ->
             parseLrc(raw)?.let { LyricsResponse(it) } ?: LyricsResponse(emptyList(), raw)
         }
@@ -316,6 +626,18 @@ class LyricsRepository(
         "kpoe" -> KpoeLyrics.fetch(title, artist, durationMs)
         "paxsenix" -> PaxsenixLyrics.fetch(title, artist, durationMs)
         "simpmusic" -> SimpMusicLyrics.fetch(videoId, durationMs)
+        "lrc_red" -> LrcRedLyrics.fetch(title, artist, durationMs, isrc)
+        "bini" -> biniHit?.let { BiniLyrics.fetchByHit(it) }
+            ?: BiniLyrics.fetch(title, artist, durationMs)
+        "betterlyrics" -> BetterLyricsLyrics.fetch(title, artist, durationMs)
+        "betterlyrics_portato" -> BetterLyricsLyrics.fetch(
+            title, artist, durationMs, BetterLyricsLyrics.PORTATO_BASE
+        )
+        "paxsenix_spotify" -> PaxsenixLyrics.fetchSpotify(title, artist)
+        "paxsenix_musixmatch" -> PaxsenixLyrics.fetchMusixmatch(title, artist)
+        "megalobiz" -> MegalobizLyrics.fetch(title, artist)
+        "musixmatch" -> MusixmatchLyrics.fetch(title, artist, durationMs)
+        "genius" -> Genius.fetchLyrics(title, artist)
         "kugou" -> KugouLyrics.fetch(title, artist, durationMs)
         "lrclib" -> fetchLrclib(title, artist, durationMs)
         else -> null
@@ -334,11 +656,12 @@ class LyricsRepository(
         title: String,
         artist: String,
         lyrics: LyricsResponse,
-        providerLabel: String = ""
+        providerLabel: String = "",
+        videoId: String = ""
     ): LyricsResponse {
         val filled = WordTiming.fill(lyrics)
         val labelled = if (providerLabel.isNotBlank()) filled.copy(provider = providerLabel) else filled
-        remember(title, artist, labelled)
+        remember(title, artist, labelled, videoId)
         return labelled
     }
 
@@ -464,20 +787,29 @@ class LyricsRepository(
     private fun parseLrc(raw: String?): List<LyricLine>? {
         if (raw.isNullOrBlank()) return null
         val tag = Regex("""\[(\d+):(\d+)(?:[.:](\d+))?]""")
+        val offsetTag = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
+        // Kate convention: timestamps shift by -offset.
+        val offsetMs = offsetTag.find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val out = ArrayList<LyricLine>(64)
         for (line in raw.lineSequence()) {
-            val match = tag.find(line) ?: continue
-            val text = line.substring(match.range.last + 1).trim()
-            if (text.isBlank()) continue
-            val min = match.groupValues[1].toLongOrNull() ?: continue
-            val sec = match.groupValues[2].toLongOrNull() ?: continue
-            val frac = match.groupValues[3]
-            val ms = min * 60_000 + sec * 1_000 + when (frac.length) {
-                0 -> 0L
-                2 -> frac.toLongOrNull()?.times(10) ?: 0L // centiseconds
-                else -> frac.take(3).toLongOrNull() ?: 0L // milliseconds
+            // All leading timestamps (repeated-chorus lines carry several).
+            var cursor = 0
+            val times = mutableListOf<Long>()
+            while (true) {
+                val m = tag.find(line, cursor) ?: break
+                if (m.range.first != cursor) break
+                val min = m.groupValues[1].toLongOrNull() ?: break
+                val sec = m.groupValues[2].toLongOrNull() ?: break
+                val frac = m.groupValues[3]
+                val fracMs = frac.take(3).padEnd(3, '0').toLongOrNull()?.takeIf { frac.isNotEmpty() } ?: 0L
+                val ms = min * 60_000 + sec * 1_000 + fracMs
+                times.add((ms - offsetMs).coerceAtLeast(0L))
+                cursor = m.range.last + 1
             }
-            out.add(LyricLine(ms, text))
+            if (times.isEmpty()) continue
+            val text = line.substring(cursor).trim()
+            if (text.isBlank()) continue
+            times.forEach { out.add(LyricLine(it, text)) }
         }
         if (out.isEmpty()) return null
         out.sortBy { it.timeMs }

@@ -46,6 +46,12 @@ import jukebox.music.data.UpdatePrefs
 import jukebox.music.data.UpdateResult
 import jukebox.music.ui.components.ChangelogBody
 import jukebox.music.ui.components.UpdateDialog
+import jukebox.music.ui.components.GlassEdgeColor
+import jukebox.music.ui.components.GlassEdgeWidth
+import jukebox.music.ui.components.glassEnabled
+import jukebox.music.ui.components.glassIndicatorTint
+import jukebox.music.ui.components.glassOnColor
+import jukebox.music.ui.components.lightweightGlassSurface
 import jukebox.music.ui.theme.BorderBlack
 import jukebox.music.ui.theme.VoxPalette
 import jukebox.music.updater.autoClearOldApks
@@ -64,6 +70,7 @@ import jukebox.music.updater.getDownloadedApkCount
 fun UpdateSettingsSection(
     pal: VoxPalette
 ) {
+    val glassOn = glassEnabled()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val autoCheck by UpdatePrefs.autoCheck.collectAsState()
@@ -140,6 +147,7 @@ fun UpdateSettingsSection(
 
     val cardShape = RoundedCornerShape(16.dp)
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -147,12 +155,13 @@ fun UpdateSettingsSection(
                 .clip(cardShape)
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .background(pal.surface)
-                .border(3.dp, BorderBlack, cardShape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(cardShape) else Modifier.background(pal.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, cardShape)
         ) {
             // Status row — installed version, or the last check's red flag.
             Row(
@@ -204,8 +213,8 @@ fun UpdateSettingsSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(BorderBlack)
+                    .height(if (glassOn) GlassEdgeWidth else 3.dp)
+                    .background(if (glassOn) GlassEdgeColor else BorderBlack)
             )
 
             Row(
@@ -219,8 +228,8 @@ fun UpdateSettingsSection(
                         .fillMaxWidth()
                         .height(44.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(pal.yellow)
-                        .border(3.dp, BorderBlack, RoundedCornerShape(12.dp))
+                        .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(12.dp), surfaceTint = glassIndicatorTint()) else Modifier.background(pal.yellow))
+                        .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp))
                         .clickable { showUpdateDialog = true },
                     contentAlignment = Alignment.Center
                 ) {
@@ -228,7 +237,7 @@ fun UpdateSettingsSection(
                         if (available) "VIEW UPDATE" else "CHECK FOR UPDATES",
                         fontWeight = FontWeight.Black,
                         fontSize = 14.sp,
-                        color = pal.onSurface
+                        color = if (glassOn) glassOnColor() else pal.onSurface
                     )
                 }
             }
@@ -245,8 +254,8 @@ fun UpdateSettingsSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(BorderBlack)
+                    .height(if (glassOn) GlassEdgeWidth else 3.dp)
+                    .background(if (glassOn) GlassEdgeColor else BorderBlack)
             )
 
             UpdateToggleRow(
@@ -280,8 +289,8 @@ fun UpdateSettingsSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(BorderBlack)
+                    .height(if (glassOn) GlassEdgeWidth else 3.dp)
+                    .background(if (glassOn) GlassEdgeColor else BorderBlack)
             )
 
             // Downloaded installers, with clearing. The public funnel no longer
@@ -337,6 +346,7 @@ fun UpdateSettingsSection(
 
     val release = latestRelease
     Box {
+        if (!glassOn) {
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -344,12 +354,13 @@ fun UpdateSettingsSection(
                 .clip(cardShape)
                 .background(MaterialTheme.colorScheme.outline)
         )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .background(pal.surface)
-                .border(3.dp, BorderBlack, cardShape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(cardShape) else Modifier.background(pal.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, cardShape)
                 .padding(14.dp)
         ) {
             if (loadingNotes) {

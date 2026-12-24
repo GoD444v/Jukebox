@@ -1,7 +1,9 @@
 package jukebox.music.data.lyrics
 
+import android.content.Context
 import jukebox.music.data.models.LyricLine
 import jukebox.music.data.models.LyricsResponse
+import jukebox.music.data.models.LyricsStyleStore
 
 /**
  * Hangul -> Latin reading, so a line can be followed by someone who cannot read
@@ -113,20 +115,87 @@ object Romanizer {
      * when no line needs it. Callers compare instances to skip a needless re-emit,
      * the same contract [LyricsTranslator.translate] keeps.
      */
-    fun fill(response: LyricsResponse): LyricsResponse {
+    /**
+     * Echo-exact coverage: every language Echo romanizes (Japanese, Korean,
+     * Chinese, Hindi, Punjabi, Cyrillic variants) via [EchoRomanizers],
+     * gated by the master switch + per-language toggles (Echo defaults).
+     * Cyrillic language is detected per song unless by-line mode is on.
+     * Romanize-as-main swaps text/romanized at the data level (word timings
+     * are dropped for swapped lines, so they render as static text).
+     * The Korean/Cyrillic helpers below stay for RomanizerTest; production
+     * readings come from Echo's tables, matching upstream exactly.
+     */
+    suspend fun fill(context: Context, response: LyricsResponse): LyricsResponse {
+        if (!LyricsStyleStore.getRomanize(context)) return response
         val lines = response.lines
         if (lines.isEmpty()) return response
+        fun langOn(key: String): Boolean = LyricsStyleStore.getRomanizeLang(context, key)
+        val byLine = LyricsStyleStore.getRomanizeCyrillicByLine(context)
+        val asMain = LyricsStyleStore.getRomanizeAsMain(context)
+        val cyrillicSongLang =
+            if (byLine) null else cyrillicLangOf(lines.joinToString("\n") { it.text })
         var changed = false
         val out = lines.map { line ->
-            val reading = when {
-                hasHangul(line.text) -> romanize(line.text)
-                hasCyrillic(line.text) -> transliterateCyrillic(line.text)
-                else -> return@map line
+            val text = line.text
+            val reading: String? = when {
+                EchoRomanizers.isJapanese(text) && !EchoRomanizers.isChinese(text) &&
+                    langOn(LyricsStyleStore.KEY_ROMANIZE_JAPANESE) ->
+                    EchoRomanizers.romanizeJapanese(text)
+                EchoRomanizers.isKorean(text) &&
+                    langOn(LyricsStyleStore.KEY_ROMANIZE_KOREAN) ->
+                    EchoRomanizers.romanizeKorean(text)
+                hasCyrillic(text) -> {
+                    val lang = if (byLine) cyrillicLangOf(text) else cyrillicSongLang
+                    if (lang != null && langOn(cyrillicKey(lang))) {
+                        EchoRomanizers.romanizeCyrillic(text)
+                    } else {
+                        null
+                    }
+                }
+                EchoRomanizers.isChinese(text) &&
+                    langOn(LyricsStyleStore.KEY_ROMANIZE_CHINESE) ->
+                    EchoRomanizers.romanizeChinese(text)
+                EchoRomanizers.isHindi(text) &&
+                    langOn(LyricsStyleStore.KEY_ROMANIZE_HINDI) ->
+                    EchoRomanizers.romanizeHindi(text)
+                EchoRomanizers.isPunjabi(text) &&
+                    langOn(LyricsStyleStore.KEY_ROMANIZE_PUNJABI) ->
+                    EchoRomanizers.romanizePunjabi(text)
+                else -> null
             }
-            changed = true
-            line.copy(romanized = reading)
+            if (reading.isNullOrEmpty() || reading == text) {
+                line
+            } else {
+                changed = true
+                if (asMain) {
+                    line.copy(text = reading, romanized = text, words = emptyList())
+                } else {
+                    line.copy(romanized = reading)
+                }
+            }
         }
         return if (changed) response.copy(lines = out) else response
+    }
+
+    private fun cyrillicLangOf(text: String): String? = when {
+        EchoRomanizers.isRussian(text) -> "russian"
+        EchoRomanizers.isUkrainian(text) -> "ukrainian"
+        EchoRomanizers.isSerbian(text) -> "serbian"
+        EchoRomanizers.isBulgarian(text) -> "bulgarian"
+        EchoRomanizers.isBelarusian(text) -> "belarusian"
+        EchoRomanizers.isKyrgyz(text) -> "kyrgyz"
+        EchoRomanizers.isMacedonian(text) -> "macedonian"
+        else -> null
+    }
+
+    private fun cyrillicKey(lang: String): String = when (lang) {
+        "russian" -> LyricsStyleStore.KEY_ROMANIZE_RUSSIAN
+        "ukrainian" -> LyricsStyleStore.KEY_ROMANIZE_UKRAINIAN
+        "serbian" -> LyricsStyleStore.KEY_ROMANIZE_SERBIAN
+        "bulgarian" -> LyricsStyleStore.KEY_ROMANIZE_BULGARIAN
+        "belarusian" -> LyricsStyleStore.KEY_ROMANIZE_BELARUSIAN
+        "kyrgyz" -> LyricsStyleStore.KEY_ROMANIZE_KYRGYZ
+        else -> LyricsStyleStore.KEY_ROMANIZE_MACEDONIAN
     }
 
     private fun hasCyrillic(text: String): Boolean =

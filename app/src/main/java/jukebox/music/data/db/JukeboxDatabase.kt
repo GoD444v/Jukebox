@@ -21,7 +21,7 @@ import jukebox.music.data.db.entities.SpeedDialItem
         LocalSong::class, PlaylistEntity::class, PlaylistSongEntity::class,
         PlayHistoryEntity::class, SpeedDialItem::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class JukeboxDatabase : RoomDatabase() {
@@ -53,7 +53,7 @@ abstract class JukeboxDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                     MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
-                    MIGRATION_9_10
+                    MIGRATION_9_10, MIGRATION_10_11
                 )
 
         fun getDatabase(context: Context): JukeboxDatabase {
@@ -209,6 +209,18 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
 val MIGRATION_9_10 = object : Migration(9, 10) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `playlists` ADD COLUMN `isHidden` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/**
+ * v10 -> v11 adds per-play duration + album snapshot to play_history for the
+ * Echo-style Stats page (plays • time subtitles, album grouping). Defaults
+ * keep every existing row valid; Stats resolves durations live when 0.
+ */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `play_history` ADD COLUMN `durationMs` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `play_history` ADD COLUMN `albumBrowseId` TEXT NOT NULL DEFAULT ''")
     }
 }
 
