@@ -676,7 +676,6 @@ h1,
   border-radius: 46% 54% 61% 39% / 43% 46% 54% 57%;
   box-shadow: 12px 12px 0 var(--ink);
   transform: rotate(8deg);
-  animation: blobDrift 14s ease-in-out infinite alternate;
 }
 
 .hero-orbit {
@@ -686,7 +685,6 @@ h1,
   aspect-ratio: 1;
   border: 2px dashed rgba(17, 17, 17, 0.36);
   border-radius: 50%;
-  animation: spin 50s linear infinite;
 }
 
 .hero-orbit::before {
@@ -716,7 +714,6 @@ h1,
 .hero-phone-wrap {
   position: relative;
   z-index: 2;
-  animation: floaty 7s ease-in-out infinite;
 }
 
 .hero-phone {
@@ -850,7 +847,6 @@ h1,
   stroke: var(--ink);
   stroke-width: 1.4;
   pointer-events: none;
-  animation: twinkle 5.5s ease-in-out infinite;
 }
 
 .star-deco--yellow {
@@ -911,6 +907,11 @@ h1,
   display: flex;
   width: max-content;
   animation: marquee 34s linear infinite;
+}
+
+.marquee:hover .marquee__track,
+.marquee:focus-within .marquee__track {
+  animation-play-state: paused;
 }
 
 .marquee__group {
@@ -1217,10 +1218,7 @@ h1,
   place-items: center;
   height: 426px;
   padding: 18px;
-  background:
-    radial-gradient(circle at 18% 14%, rgba(255, 0, 128, 0.09) 0 85px, transparent 86px),
-    radial-gradient(circle at 88% 84%, rgba(0, 255, 255, 0.15) 0 95px, transparent 96px),
-    var(--cream);
+  background: var(--cream);
 }
 
 .phone-frame {
@@ -1597,10 +1595,7 @@ h1,
   position: relative;
   overflow: hidden;
   padding: clamp(70px, 9vw, 120px) 0;
-  background:
-    radial-gradient(ellipse at 82% 18%, rgba(255, 0, 128, 0.2), transparent 52%),
-    radial-gradient(ellipse at 12% 88%, rgba(0, 255, 255, 0.14), transparent 50%),
-    #0a0a12;
+  background: #0a0a12;
   color: var(--cream);
   border-top: var(--line) solid var(--ink);
   border-bottom: var(--line) solid var(--ink);
@@ -1915,7 +1910,6 @@ h1,
   height: 12px;
   background: var(--cyan);
   border-radius: 50%;
-  box-shadow: 0 0 18px var(--cyan);
 }
 
 .together-star {
@@ -1923,7 +1917,6 @@ h1,
   fill: var(--yellow);
   stroke: none;
   pointer-events: none;
-  animation: twinkle 6s ease-in-out infinite;
 }
 
 .together-star--1 {
@@ -2046,6 +2039,11 @@ h1,
   font-size: clamp(22px, 3vw, 30px);
   letter-spacing: -0.04em;
   line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-meta [data-downloads-count] {
+  font-variant-numeric: tabular-nums;
 }
 
 .github-stat span {
@@ -2278,7 +2276,6 @@ h1,
   fill: var(--pink);
   stroke: var(--ink);
   stroke-width: 1.5;
-  animation: twinkle 6s ease-in-out infinite;
 }
 
 .download-star--1 {
@@ -2325,7 +2322,7 @@ h1,
 }
 
 .faq-intro p {
-  max-width: 38ch;
+  max-width: 58ch;
   margin-top: 18px;
   color: var(--soft);
   font-size: 15px;
@@ -2477,7 +2474,6 @@ h1,
   fill: var(--yellow);
   stroke: var(--ink);
   stroke-width: 1.5;
-  animation: twinkle 5s ease-in-out infinite;
 }
 
 .support-star--1 {
@@ -2729,7 +2725,7 @@ h1,
 }
 
 .dl-copy p {
-  max-width: 40ch;
+  max-width: 58ch;
   margin: 8px auto 0;
   color: var(--soft);
   font-size: 12.5px;
@@ -3035,38 +3031,6 @@ h1,
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes floaty {
-  0%,
-  100% {
-    transform: translateY(0) rotate(0deg);
-  }
-  50% {
-    transform: translateY(-11px) rotate(-0.5deg);
-  }
-}
-
-/* Rotate and scale only: animating border-radius repaints the whole blob. */
-@keyframes blobDrift {
-  0% {
-    transform: rotate(8deg) scale(1);
-  }
-  100% {
-    transform: rotate(3deg) scale(1.03);
-  }
-}
-
-@keyframes twinkle {
-  0%,
-  100% {
-    opacity: 0.65;
-    transform: scale(0.94) rotate(0deg);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.06) rotate(8deg);
   }
 }
 

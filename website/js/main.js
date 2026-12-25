@@ -420,41 +420,6 @@
     });
   }
 
-  /* ---------- Decorative parallax ---------- */
-  function initParallax() {
-    if (prefersReducedMotion()) return;
-
-    const layers = $$("[data-parallax]");
-    if (!layers.length) return;
-
-    let ticking = false;
-
-    function update() {
-      ticking = false;
-      const viewport = window.innerHeight;
-      layers.forEach(function (layer) {
-        const rect = layer.getBoundingClientRect();
-        if (rect.bottom < -160 || rect.top > viewport + 160) return;
-        const speed = parseFloat(layer.getAttribute("data-parallax")) || 0.04;
-        const current = layer._parallaxY || 0;
-        const baseCenter = rect.top - current + rect.height / 2;
-        const offset = (baseCenter - viewport / 2) * speed;
-        layer._parallaxY = offset;
-        layer.style.translate = "0 " + offset.toFixed(1) + "px";
-      });
-    }
-
-    function requestUpdate() {
-      if (ticking) return;
-      ticking = true;
-      window.requestAnimationFrame(update);
-    }
-
-    window.addEventListener("scroll", requestUpdate, { passive: true });
-    window.addEventListener("resize", requestUpdate);
-    update();
-  }
-
   /* ---------- Pinned flight scene ---------- */
   function initFlightScene() {
     const scene = $("[data-flight]");
@@ -1283,7 +1248,6 @@
     initMasks();
     initKickers();
     initDrawn();
-    initParallax();
     initFlightScene();
     initScrollJourney();
     initMediaLoaders();

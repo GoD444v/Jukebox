@@ -1130,8 +1130,6 @@ html:not(.js) .marquee__group[aria-hidden="true"] {
   opacity: 0.55;
   transform-box: fill-box;
   transform-origin: center;
-  animation: twinkle 5.2s ease-in-out infinite;
-  animation-delay: var(--d, 0s);
 }
 
 .room-sticker {
@@ -1555,11 +1553,6 @@ html:not(.js) .marquee__group[aria-hidden="true"] {
 @keyframes dataTravel {
   from { stroke-dashoffset: 1; }
   to { stroke-dashoffset: 0; }
-}
-
-@keyframes twinkle {
-  0%, 100% { opacity: 0.22; transform: scale(0.7); }
-  50% { opacity: 0.95; transform: scale(1.15); }
 }
 
 @keyframes stickerSway {
@@ -2009,26 +2002,6 @@ html:not(.js) .marquee__group[aria-hidden="true"] {
   opacity: 0.45;
 }
 
-.hero-sky__wash {
-  position: absolute;
-  width: min(720px, 74vw);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  opacity: 0.6;
-}
-
-.hero-sky__wash--pink {
-  top: -34%;
-  right: -14%;
-  background: radial-gradient(circle, rgba(255, 0, 128, 0.2), rgba(255, 0, 128, 0.06) 42%, transparent 68%);
-}
-
-.hero-sky__wash--cyan {
-  bottom: -34%;
-  left: -16%;
-  background: radial-gradient(circle, rgba(0, 255, 255, 0.28), rgba(0, 255, 255, 0.07) 44%, transparent 68%);
-}
-
 .hero-sky__star {
   position: absolute;
   width: 24px;
@@ -2392,28 +2365,6 @@ html:not(.js) .marquee__group[aria-hidden="true"] {
 
 .flight__stars--near {
   opacity: 0.48;
-}
-
-.flight__wash {
-  position: absolute;
-  width: min(860px, 84vw);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  opacity: 0.5;
-}
-
-.flight__wash--pink {
-  top: -38%;
-  right: -18%;
-  background: radial-gradient(circle, rgba(255, 0, 128, 0.42), rgba(255, 0, 128, 0.12) 40%, transparent 68%);
-  transform: translate3d(0, calc(var(--p, 0) * -74px), 0);
-}
-
-.flight__wash--cyan {
-  bottom: -48%;
-  left: -22%;
-  background: radial-gradient(circle, rgba(0, 255, 255, 0.22), rgba(0, 255, 255, 0.06) 42%, transparent 68%);
-  transform: translate3d(0, calc(var(--p, 0) * 60px), 0);
 }
 
 .flight__record {
@@ -2808,7 +2759,6 @@ html:not(.js) .marquee__group[aria-hidden="true"] {
   fill: var(--pink);
   stroke: var(--ink);
   stroke-width: 1.5;
-  animation: twinkle 6s ease-in-out infinite;
 }
 
 .download-landing__star--1 {
@@ -3153,7 +3103,6 @@ html:not(.js) .marquee__group[aria-hidden="true"] {
 
   .flight__ring--outer,
   .flight__stars,
-  .flight__wash,
   .flight__record,
   .flight__phone,
   .flight__chip,
