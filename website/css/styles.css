@@ -1386,6 +1386,11 @@ h1,
   background: var(--paper);
 }
 
+.feature--themes {
+  grid-column: span 12;
+  background: var(--pink-soft);
+}
+
 .feature__deco {
   position: relative;
   pointer-events: none;
@@ -2023,7 +2028,7 @@ h1,
 
 .github-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin-top: 20px;
 }
@@ -3310,7 +3315,8 @@ h1,
   .feature--eq,
   .feature--local,
   .feature--open,
-  .feature--more {
+  .feature--more,
+  .feature--themes {
     grid-column: auto;
   }
 
@@ -3473,7 +3479,7 @@ h1,
   }
 
   .github-stats {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
   }
 
   .github-card {

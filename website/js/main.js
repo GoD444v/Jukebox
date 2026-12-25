@@ -1059,6 +1059,29 @@
       }
     }
 
+    // Total release downloads (Echo-style stat): sum every asset's
+    // download_count across all published releases. The HTML carries a
+    // static fallback, so a failed/rate-limited fetch keeps that value.
+    function applyDownloadTotal(total) {
+      const text = total.toLocaleString("en-US") + (total >= 1000 ? "+" : "");
+      $$("[data-downloads-count]").forEach(function (el) {
+        el.textContent = text;
+      });
+    }
+
+    function applyDownloadCount(releases) {
+      if (!Array.isArray(releases)) return null;
+      let total = 0;
+      releases.forEach(function (release) {
+        const assets = Array.isArray(release.assets) ? release.assets : [];
+        assets.forEach(function (asset) {
+          if (typeof asset.download_count === "number") total += asset.download_count;
+        });
+      });
+      applyDownloadTotal(total);
+      return total;
+    }
+
     function readCache() {
       try {
         const raw = window.localStorage.getItem(cacheKey);
@@ -1100,6 +1123,7 @@
     if (cached && Date.now() - cached.ts < cacheTtl) {
       applyRelease(cached.release);
       applyRepo(cached.repo);
+      if (typeof cached.downloads === "number") applyDownloadTotal(cached.downloads);
       return;
     }
 
@@ -1109,13 +1133,20 @@
       : repoUrl + "/releases/latest";
 
     setMetaLoading(true);
-    Promise.allSettled([fetchJson(repoUrl), fetchJson(releaseUrl)]).then(function (results) {
+    const wantsDownloads = !!document.querySelector("[data-downloads-count]");
+    Promise.allSettled([
+      fetchJson(repoUrl),
+      fetchJson(releaseUrl),
+      wantsDownloads ? fetchJson(repoUrl + "/releases?per_page=100") : Promise.resolve(null)
+    ]).then(function (results) {
       const info = results[0].status === "fulfilled" ? results[0].value : null;
       const release = results[1].status === "fulfilled" ? results[1].value : null;
+      const releases = results[2].status === "fulfilled" ? results[2].value : null;
       applyRepo(info);
       applyRelease(release);
-      if (info || release) {
-        writeCache({ repo: info, release: release });
+      const downloads = applyDownloadCount(releases);
+      if (info || release || downloads !== null) {
+        writeCache({ repo: info, release: release, downloads: downloads });
       }
     }).finally(function () {
       setMetaLoading(false);
