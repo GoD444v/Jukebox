@@ -18,7 +18,7 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_icon1"
+        android:icon="@mipmap/ic_icon2"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Jukebox">
@@ -80,13 +80,14 @@
             </intent-filter>
         </activity>
         <!-- The LAUNCHER intent lives on the aliases, not on the activity: enabling one
-             alias (Settings -> App icon) is what swaps the icon at runtime. Icon 1 is
-             the default (enabled="true"); the others start disabled. Alias 3 is legacy:
-             it carried the removed Retro icon, is not offered in the picker, and now
-             points at Glass Finish so upgraders who had it enabled keep a working icon. -->
+             alias (Settings -> App icon) is what swaps the icon at runtime. Icon 2
+             (Glass Finish) is the default (enabled="true"); the others start disabled.
+             Alias 3 is legacy: it carried the removed Retro icon, is not offered in
+             the picker, and now points at Glass Finish so upgraders who had it
+             enabled keep a working icon. -->
         <activity-alias
             android:name=".LauncherIcon1"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_icon1"
             android:label="@string/app_name"
@@ -99,7 +100,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherIcon2"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_icon2"
             android:label="@string/app_name"

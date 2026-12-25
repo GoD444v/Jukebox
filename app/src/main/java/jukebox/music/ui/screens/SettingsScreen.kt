@@ -1399,8 +1399,8 @@ private fun ThemeColoursSection(pal: VoxPalette) {
 
     // App icon switcher — the launcher icon is one of the activity-aliases in
     // AndroidManifest.xml, so enabling an alias literally swaps the home-screen
-    // icon. Alias 1 (Icon 1) is the default; the picker lives in a window so
-    // the thumbnails do not bloat this list.
+    // icon. Alias 2 (Glass Finish, picker position 2) is the default; the
+    // picker lives in a window so the thumbnails do not bloat this list.
     var icon by remember { mutableStateOf(currentIcon(context)) }
     var showIconPicker by remember { mutableStateOf(false) }
     val iconShape = RoundedCornerShape(16.dp)
@@ -1524,7 +1524,7 @@ private fun ThemeColoursSection(pal: VoxPalette) {
                     .fillMaxWidth()
                     .clickable {
                         resetAppIcon(context)
-                        icon = 1
+                        icon = 2
                     }
                     .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1544,7 +1544,7 @@ private fun ThemeColoursSection(pal: VoxPalette) {
                         color = pal.onSurface
                     )
                     Text(
-                        "Back to Icon 1 — fixes Run failing after picking another icon",
+                        "Back to Glass Finish (Icon 2) — fixes Run failing after picking another icon",
                         fontSize = 11.sp,
                         color = pal.onSurface
                     )
@@ -5009,19 +5009,19 @@ private fun currentIcon(context: Context): Int {
     pickerIconAliases.forEachIndexed { i, name ->
         when (pm.getComponentEnabledSetting(ComponentName(context, name))) {
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> return i + 1
-            // DEFAULT only returns here for alias 1, which the manifest enables.
-            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> if (i == 0) return 1
+            // DEFAULT only returns here for alias 2, which the manifest enables.
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> if (i == 1) return 2
         }
     }
     // Legacy alias 3 enabled on an older build: it now points at Glass Finish
     // in the manifest, i.e. picker position 2.
     if (pm.getComponentEnabledSetting(ComponentName(context, LEGACY_ICON_ALIAS)) ==
         PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return 2
-    return 1
+    return 2
 }
 
-/** Escape hatch: re-enables alias 1, which is what Android Studio's Run button targets. */
-private fun resetAppIcon(context: Context) = setAppIcon(context, 1)
+/** Escape hatch: re-enables alias 2 (Glass Finish), the default icon. */
+private fun resetAppIcon(context: Context) = setAppIcon(context, 2)
 
 // Enable the picked alias FIRST, so the launcher never sees a moment with zero icons.
 // Chosen is a 1-based picker position (1..6), not an alias number.
@@ -5035,10 +5035,10 @@ private fun setAppIcon(context: Context, chosen: Int) {
     )
     appIconAliases.forEach { name ->
         // Every non-picked alias is disabled, so exactly one icon shows on the home screen.
-        // That includes alias 1 — and Android Studio launches the FIRST main/launcher entry
-        // BY NAME from the merged manifest, ignoring device state, so picking another icon
-        // breaks the Run button until "Reset launcher icon" is tapped. See resetAppIcon above.
-        // The legacy alias is disabled here too.
+        // That includes the default alias (2) — and Android Studio launches the FIRST
+        // main/launcher entry BY NAME from the merged manifest, ignoring device state, so
+        // picking another icon breaks the Run button until "Reset launcher icon" is tapped.
+        // See resetAppIcon above. The legacy alias is disabled here too.
         if (name != picked) pm.setComponentEnabledSetting(
             ComponentName(context, name),
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED,

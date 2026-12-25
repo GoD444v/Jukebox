@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/app-icons/icon1-liquid-glass.png" alt="Jukebox Logo" width="120"/>
+  <img src="assets/app-icons/icon2-glass-finish.png" alt="Jukebox Logo" width="120"/>
 
   <h1>Jukebox</h1>
 
