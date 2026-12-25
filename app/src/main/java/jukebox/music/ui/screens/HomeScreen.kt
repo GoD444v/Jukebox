@@ -439,10 +439,11 @@ fun HomeScreen(
                     // QuickPicks hero carousel (Echo style) when the toggle is on.
                     if (heroSection != null) {
                         item(key = "quickpicks-hero") {
-                            // Keyed on the hero list's first card: a refresh that
-                            // brings a new first card resets the pager to page 0
-                            // instead of leaving it parked on the old card.
-                            key(heroSection.cards.firstOrNull()?.videoId ?: heroSection.title) {
+                            // Keyed on the hero list's first card AND the refresh
+                            // nonce: a manual refresh always resets the pager to
+                            // the new first card (Echo behavior) instead of staying
+                            // parked on whichever auto-rotated page it had reached.
+                            key(heroSection.cards.firstOrNull()?.videoId ?: heroSection.title, refreshNonce) {
                                 QuickPicksHeroCarousel(
                                     cards = heroSection.cards.filter { it.isPlayableSong },
                                     vm = vm,
@@ -1409,7 +1410,7 @@ private fun QuickPicksHeroCarousel(
                     }
                     coil3.compose.AsyncImage(
                         model = ImageRequest.Builder(LocalContext.current)
-                            .data(card.thumbnailUrl)
+                            .data(heroUrl)
                             .memoryCacheKey("${card.videoId}#$refreshNonce")
                             .diskCacheKey("${card.videoId}#$refreshNonce")
                             .build(),

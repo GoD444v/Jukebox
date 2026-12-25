@@ -416,14 +416,32 @@ fun PlaylistsScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
                     )
-                    filteredYt.forEach { row ->
-                        YtPlaylistRowItem(
-                            title = row.title,
-                            subtitle = row.subtitle,
-                            thumbnailUrl = row.thumbnailUrl,
-                            onClick = { onOpenYtPlaylist(row.browseId, row.title) }
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
+                    if (horizontalMode) {
+                        // Laya/Echo horizontal mode: scrolling square cards, same
+                        // shape as the local-playlists row below — not vertical rows.
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 16.dp)
+                        ) {
+                            items(filteredYt, key = { "hyt-" + it.browseId + it.title }) { row ->
+                                HorizontalYtPlaylistCard(
+                                    title = row.title,
+                                    subtitle = row.subtitle,
+                                    thumbnailUrl = row.thumbnailUrl,
+                                    onClick = { onOpenYtPlaylist(row.browseId, row.title) }
+                                )
+                            }
+                        }
+                    } else {
+                        filteredYt.forEach { row ->
+                            YtPlaylistRowItem(
+                                title = row.title,
+                                subtitle = row.subtitle,
+                                thumbnailUrl = row.thumbnailUrl,
+                                onClick = { onOpenYtPlaylist(row.browseId, row.title) }
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -464,14 +482,30 @@ fun PlaylistsScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
                 )
-                likedAlbums!!.take(50).forEach { row ->
-                    YtPlaylistRowItem(
-                        title = row.title,
-                        subtitle = row.subtitle,
-                        thumbnailUrl = row.thumbnailUrl,
-                        onClick = { onOpenYtPlaylist(row.browseId, row.title) }
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+                if (horizontalMode) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 16.dp)
+                    ) {
+                        items(likedAlbums!!.take(50), key = { "hal-" + it.browseId + it.title }) { row ->
+                            HorizontalYtPlaylistCard(
+                                title = row.title,
+                                subtitle = row.subtitle,
+                                thumbnailUrl = row.thumbnailUrl,
+                                onClick = { onOpenYtPlaylist(row.browseId, row.title) }
+                            )
+                        }
+                    }
+                } else {
+                    likedAlbums!!.take(50).forEach { row ->
+                        YtPlaylistRowItem(
+                            title = row.title,
+                            subtitle = row.subtitle,
+                            thumbnailUrl = row.thumbnailUrl,
+                            onClick = { onOpenYtPlaylist(row.browseId, row.title) }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
             }
@@ -483,14 +517,30 @@ fun PlaylistsScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
                 )
-                subscriptions!!.take(50).forEach { row ->
-                    YtPlaylistRowItem(
-                        title = row.title,
-                        subtitle = row.subtitle,
-                        thumbnailUrl = row.thumbnailUrl,
-                        onClick = { onOpenArtist(row.browseId, row.title) }
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+                if (horizontalMode) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 16.dp)
+                    ) {
+                        items(subscriptions!!.take(50), key = { "hsub-" + it.browseId + it.title }) { row ->
+                            HorizontalYtPlaylistCard(
+                                title = row.title,
+                                subtitle = row.subtitle,
+                                thumbnailUrl = row.thumbnailUrl,
+                                onClick = { onOpenArtist(row.browseId, row.title) }
+                            )
+                        }
+                    }
+                } else {
+                    subscriptions!!.take(50).forEach { row ->
+                        YtPlaylistRowItem(
+                            title = row.title,
+                            subtitle = row.subtitle,
+                            thumbnailUrl = row.thumbnailUrl,
+                            onClick = { onOpenArtist(row.browseId, row.title) }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
             }
@@ -1455,6 +1505,96 @@ private fun HorizontalPlaylistCard(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
             maxLines = 1
         )
+    }
+}
+
+/**
+ * Horizontal-mode (Laya/Echo) card for a YouTube account playlist / liked
+ * album / subscription: the same square-cover anatomy as [HorizontalPlaylistCard]
+ * (which could not be reused — it takes a local [PlaylistWithCount]), fed from
+ * browse rows instead.
+ */
+@Composable
+private fun HorizontalYtPlaylistCard(
+    title: String,
+    subtitle: String,
+    thumbnailUrl: String,
+    onClick: () -> Unit
+) {
+    val glassOn = glassEnabled()
+    Column(
+        modifier = Modifier
+            .width(150.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Box {
+        if (!glassOn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .offset(x = 4.dp, y = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(16.dp))
+                .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp)) else Modifier.background(MaterialTheme.colorScheme.surface))
+                .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (thumbnailUrl.isNotBlank()) {
+                coil3.compose.SubcomposeAsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = title,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    loading = {
+                        Text(
+                            title.firstOrNull()?.uppercase() ?: "?",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 28.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    error = {
+                        Text(
+                            title.firstOrNull()?.uppercase() ?: "?",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 28.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                )
+            } else {
+                Text(
+                    title.firstOrNull()?.uppercase() ?: "?",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 28.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            title,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                subtitle,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                maxLines = 1
+            )
+        }
     }
 }
 
