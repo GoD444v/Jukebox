@@ -145,7 +145,10 @@ fun SongMenuSheet(
     // Player-only per-song lyrics offset (Echo's clock menu action).
     onAdjustLyricsOffset: (() -> Unit)? = null,
     // Player-only lyrics provider switch (Laya's row): opens the picker.
-    onLyricsProvider: (() -> Unit)? = null
+    onLyricsProvider: (() -> Unit)? = null,
+    // Player-only Edit lyrics (Echo): opens the custom-lyrics editor for the
+    // playing song. Same null-means-not-from-player rule as the rows above.
+    onEditLyrics: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -206,6 +209,9 @@ fun SongMenuSheet(
             }
             if (onLyricsProvider != null) {
                 MenuItem("Lyrics provider", Icons.Filled.Lyrics, onLyricsProvider)
+            }
+            if (onEditLyrics != null && song.videoId.isNotBlank()) {
+                MenuItem("Edit lyrics", Icons.Filled.Lyrics, onEditLyrics)
             }
             MenuItem("Start radio", Icons.Filled.Radio, onStartRadio)
             MenuItem("Add to playlist", Icons.Filled.PlaylistAdd, onAddToPlaylist)

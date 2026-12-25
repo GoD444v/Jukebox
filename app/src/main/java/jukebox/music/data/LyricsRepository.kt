@@ -78,7 +78,11 @@ data class LyricsSearchHit(
  * disables the disk tier.
  */
 class LyricsRepository(
-    private val cacheDirProvider: () -> File? = { null }
+    private val cacheDirProvider: () -> File? = { null },
+    // User-edited lyrics (Echo's Custom Lyrics) keyed by videoId. Injected
+    // rather than read here because this holder has no Android context; the
+    // player ViewModel owns both the context and the prefs-backed store.
+    private val customLyricsProvider: ((String, Long) -> LyricsResponse?)? = null
 ) {
 
     /**
@@ -397,6 +401,12 @@ class LyricsRepository(
         onProviderStarted: ((String) -> Unit)? = null,
         onProviderResult: ((String, Boolean) -> Unit)? = null,
     ): LyricsResponse? {
+        // Custom lyrics (Edit lyrics in the player menu) beat every provider,
+        // the forced-provider switch, and both cache tiers: the user wrote
+        // them for this exact videoId.
+        if (videoId.isNotBlank()) {
+            customLyricsProvider?.invoke(videoId, durationMs)?.let { return it }
+        }
         // Laya cleans the name once, here, rather than per provider:
         // YouTube titles carry credits/packaging no catalogue filed the
         // recording under, and "- Topic" channels are not artist names.

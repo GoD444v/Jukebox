@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -39,6 +42,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -161,12 +166,21 @@ fun DownloadedPlaylistScreen(
     var addToPlaylistFor by remember { mutableStateOf<List<SearchResult>?>(null) }
     // The search-and-pick sheet for adding songs to this playlist.
     var addingSongs by remember { mutableStateOf(false) }
+    var showAiModify by remember { mutableStateOf(false) }
+    var aiBusy by remember { mutableStateOf(false) }
+    var aiLog by remember { mutableStateOf<List<String>>(emptyList()) }
+    val syncProgress by vm.syncProgress.collectAsState()
 
     // Shuffle and repeat belong to this playlist and nothing else. Named playlistScope
     // because `scope` above is the coroutine scope the dialogs launch in. Null until a
     // playlist is selected, and the header only offers these buttons with a real one,
     // so a null key can never match [playerVm.queueScope] and light the buttons.
     val playlistScope = selectedId?.let { "playlist:$it" }
+
+    // Songs can only be added to or taken out of a playlist the user made. The
+    // built-in Downloaded list mirrors the download index and is rebuilt from it, so
+    // a song taken out of it would simply reappear.
+    val canEditSongs = playlists.firstOrNull { it.playlist.id == selectedId }?.playlist?.isSystem == false
 
     DownloadedPlaylistContent(
         name = name,
@@ -195,14 +209,27 @@ fun DownloadedPlaylistScreen(
             onBack()
         },
         canDelete = playlists.firstOrNull { it.playlist.id == selectedId }?.playlist?.isSystem == false,
-        // Songs can only be added to or taken out of a playlist the user made. The
-        // built-in Downloaded list mirrors the download index and is rebuilt from it, so
-        // a song taken out of it would simply reappear.
-        canEditSongs = playlists.firstOrNull { it.playlist.id == selectedId }?.playlist?.isSystem == false,
+        // (same rule as canEditSongs above)
+        canEditSongs = canEditSongs,
         onPlayNext = { playerVm.playNext(items) },
         onAddToQueue = { playerVm.addToQueue(items) },
         onAddToPlaylist = { addToPlaylistFor = items },
         onAddSongs = { addingSongs = true },
+        onSyncToYouTube = if (
+            canEditSongs &&
+                playlistEntity?.remoteId.isNullOrBlank() &&
+                jukebox.music.data.AppSettings.youtubeSync.value &&
+                jukebox.music.data.auth.YtCookieStore.hasSapisid()
+        ) {
+            { selectedId?.let { vm.syncToYouTube(it) } }
+        } else {
+            null
+        },
+        onModifyWithAi = if (canEditSongs && songs.isNotEmpty()) {
+            { showAiModify = true }
+        } else {
+            null
+        },
         isPinned = selectedId?.let { id -> pinnedPlaylists.any { it.playlistId == id } } == true,
         onTogglePin = {
             selectedId?.let { id ->
@@ -245,6 +272,35 @@ fun DownloadedPlaylistScreen(
                 }
             },
             onDismiss = { addingSongs = false }
+        )
+    }
+
+    if (showAiModify) {
+        AiModifyDialog(
+            busy = aiBusy,
+            log = aiLog,
+            onDismiss = { showAiModify = false },
+            onApply = { instruction ->
+                aiBusy = true
+                aiLog = listOf("Connecting to AI provider...")
+                scope.launch {
+                    selectedId?.let { id ->
+                        vm.modifyPlaylistWithAi(id, instruction) { line -> aiLog = aiLog + line }
+                    }
+                    aiBusy = false
+                }
+            }
+        )
+    }
+
+    syncProgress?.let { (done, total) ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Syncing playlist") },
+            text = { Text("Syncing $done of $total songs to YouTube Music…") },
+            confirmButton = {
+                TextButton(onClick = {}, enabled = false) { Text("Syncing…") }
+            }
         )
     }
 
@@ -411,6 +467,10 @@ private fun DownloadedPlaylistContent(
     // built-in Downloaded list, which mirrors the download index.
     canEditSongs: Boolean,
     onAddSongs: () -> Unit,
+    // Null = absent: built-in Downloaded list, already linked to YouTube, or
+    // signed out / sync off (Echo shows Sync only for an unlinked playlist).
+    onSyncToYouTube: (() -> Unit)? = null,
+    onModifyWithAi: (() -> Unit)? = null,
     onMove: (Int, Int) -> Unit,
     onPlaySong: (SearchResult) -> Unit,
     onShowInfo: (SearchResult) -> Unit,
@@ -651,6 +711,38 @@ private fun DownloadedPlaylistContent(
                             exportLauncher.launch("${name}.csv")
                         }
                     )
+                    if (onSyncToYouTube != null) {
+                        DropdownMenuItem(
+                            text = { Text("Sync", color = MaterialTheme.colorScheme.onSurface) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.Sync,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = {
+                                overflowOpen = false
+                                onSyncToYouTube.invoke()
+                            }
+                        )
+                    }
+                    if (onModifyWithAi != null) {
+                        DropdownMenuItem(
+                            text = { Text("Modify with AI", color = MaterialTheme.colorScheme.onSurface) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = {
+                                overflowOpen = false
+                                onModifyWithAi.invoke()
+                            }
+                        )
+                    }
                     // Share moved to the inline button below the Play all row.
                     // Download all, above Delete: it is additive (nothing is lost, cancel is one tap away)
                     // where Delete is permanent. Offer it only when there is something to
@@ -1293,6 +1385,59 @@ private fun RenameDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+/**
+ * Echo's Modify-with-AI prompt: one instruction field, then the working log
+ * (Connecting… / Removing… / Searching [i/n]… / Done) in the same dialog, so
+ * a slow provider reads as progress instead of a frozen screen.
+ */
+@Composable
+private fun AiModifyDialog(
+    busy: Boolean,
+    log: List<String>,
+    onDismiss: () -> Unit,
+    onApply: (String) -> Unit
+) {
+    var instruction by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Modify with AI") },
+        text = {
+            Column {
+                Text("e.g. Remove sad songs, add some 90s hits", fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = instruction,
+                    onValueChange = { instruction = it },
+                    label = { Text("Instruction") },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (log.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 160.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        log.forEach { line -> Text(line, fontSize = 12.sp) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onApply(instruction.trim()) },
+                enabled = instruction.isNotBlank() && !busy
+            ) {
+                Text(if (busy) "Working…" else "Modify")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
         }
     )
 }

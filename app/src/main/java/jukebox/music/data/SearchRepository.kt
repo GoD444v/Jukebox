@@ -1666,15 +1666,14 @@ class SearchRepository {
      * ATV track, and a playlist row has no `videoId` — only a playlist browseId,
      * a song count and cover art. Tapping one opens getDetail on its browseId.
      */
-    suspend fun accountPlaylists(): List<YtPlaylistRow> = try {
-        libraryPageRows("FEmusic_liked_playlists").also {
-            diag("accountPlaylists: parsed=${it.size}")
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        diag("accountPlaylists: failed ${e::class.simpleName} ${e.message}")
-        emptyList()
+    suspend fun accountPlaylists(): List<YtPlaylistRow> {
+        // Failures propagate (no empty-list catch): AccountLibrary treats an
+        // empty success as a genuine empty account and caches it, which is
+        // how one transient empty page blanked the Playlists tab for the
+        // whole 30-minute sync cooldown.
+        val rows = libraryPageRows("FEmusic_liked_playlists")
+        diag("accountPlaylists: parsed=${rows.size}")
+        return rows
     }
 
     /**
@@ -1725,8 +1724,9 @@ class SearchRepository {
                 ?: page.obj("contents")?.obj("twoColumnBrowseResultsRenderer"))
                 ?.arr("tabs")?.firstOrNull().let { it as? JsonObject }
             val sections = tab?.obj("tabRenderer")?.obj("content")
-                ?.obj("sectionListRenderer")?.arr("contents").orEmpty()
-            parseLibraryRows(libraryItems(sections.filterIsInstance<JsonObject>()))
+                ?.obj("sectionListRenderer")?.arr("contents")
+                ?: throw IllegalStateException("library page $pageBrowseId has no tab/section structure")
+            return@withContext parseLibraryRows(libraryItems(sections.filterIsInstance<JsonObject>()))
         }
 
     /** The account's liked albums (`FEmusic_liked_albums`, Echo's sync source). */
@@ -1801,6 +1801,14 @@ class SearchRepository {
                 }
                 s.obj("gridRenderer")?.arr("items")?.forEach { i ->
                     (i as? JsonObject)?.obj("musicTwoRowItemRenderer")?.let { out.add(it) }
+                }
+                // Library pages increasingly render their grids as carousel
+                // shelves of two-row cards; without this branch they parse to
+                // zero rows even though the account has playlists.
+                s.obj("musicCarouselShelfRenderer")?.arr("contents")?.forEach { c ->
+                    val obj = c as? JsonObject ?: return@forEach
+                    obj.obj("musicTwoRowItemRenderer")?.let { out.add(it) }
+                        ?: obj.obj("musicResponsiveListItemRenderer")?.let { out.add(it) }
                 }
                 s.obj("itemSectionRenderer")?.arr("contents")
                     ?.filterIsInstance<JsonObject>()

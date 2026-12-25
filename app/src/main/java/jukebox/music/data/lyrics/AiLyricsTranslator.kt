@@ -117,6 +117,49 @@ object AiLyricsTranslator {
         }
     }
 
+    /**
+     * One raw chat completion (system + user) through the configured preset —
+     * the playlist AI-modify feature's transport (Echo's AiPlaylistModifier
+     * shape: strict JSON-only replies). DeepL has no chat endpoint and is
+     * rejected; an unconfigured key fails with the settings pointer.
+     */
+    suspend fun chatRaw(context: Context, system: String, user: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val config = config(context)
+                require(config.configured) {
+                    "Add an AI API key in Settings → Lyrics, or pick the free Kilo provider"
+                }
+                require(!config.preset.deepL) { "AI playlist modify needs a chat provider, not DeepL" }
+                postChat(config, system, user)
+            }
+        }
+
+    private suspend fun postChat(config: Config, system: String, userContent: String): String {
+        val model = config.model.ifBlank { config.preset.defaultModel }
+        require(model.isNotBlank()) { "No model set for ${config.preset.name}" }
+        val body = buildJsonObject {
+            put("model", model)
+            put("temperature", 0)
+            put("messages", buildJsonArray {
+                add(buildJsonObject { put("role", "system"); put("content", system) })
+                add(buildJsonObject { put("role", "user"); put("content", userContent) })
+            })
+        }.toString()
+        val response = http.post(config.preset.url) {
+            contentType(ContentType.Application.Json)
+            if (config.apiKey.isNotBlank()) {
+                header("Authorization", "Bearer ${config.apiKey}")
+            }
+            setBody(body)
+        }.bodyAsText()
+        return runCatching {
+            json.parseToJsonElement(response).jsonObject["choices"]?.jsonArray
+                ?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
+                ?.get("content")?.jsonPrimitive?.contentOrNull
+        }.getOrNull() ?: error("Unexpected AI response")
+    }
+
     /** Cached translations for this song/lang/mode, or null. No network. */
     fun loadCache(dir: File?, cacheKey: String, config: Config): List<String>? {
         val file = cacheFile(dir, cacheKey, config) ?: return null
@@ -155,57 +198,17 @@ object AiLyricsTranslator {
         }
         val system = "You translate song lyrics. $modeGuide " +
             "Reply ONLY with a JSON array of strings: exactly one translated string per input line, same order and count, no explanation, no fences."
-        val model = config.model.ifBlank { config.preset.defaultModel }
-        require(model.isNotBlank()) { "No model set for ${config.preset.name}" }
-        val body = buildJsonObject {
-            put("model", model)
-            put("temperature", 0)
-            put("messages", buildJsonArray {
-                add(buildJsonObject { put("role", "system"); put("content", system) })
-                add(buildJsonObject {
-                    put("role", "user")
-                    put("content", buildJsonArray { lines.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }.toString())
-                })
-            })
-        }.toString()
-        val response = http.post(config.preset.url) {
-            contentType(ContentType.Application.Json)
-            if (config.apiKey.isNotBlank()) {
-                header("Authorization", "Bearer ${config.apiKey}")
-            }
-            setBody(body)
-        }.bodyAsText()
-        val content = runCatching {
-            json.parseToJsonElement(response).jsonObject["choices"]?.jsonArray
-                ?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
-                ?.get("content")?.jsonPrimitive?.contentOrNull
-        }.getOrNull() ?: error("Unexpected AI response")
+        val content = postChat(
+            config, system,
+            buildJsonArray { lines.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }.toString()
+        )
         parseChatContent(content, lines.size)?.let { return it }
         // Count mismatch or unparseable batch: fall back to one line per call.
         return lines.map { single ->
-            val singleBody = buildJsonObject {
-                put("model", model)
-                put("temperature", 0)
-                put("messages", buildJsonArray {
-                    add(buildJsonObject { put("role", "system"); put("content", system) })
-                    add(buildJsonObject {
-                        put("role", "user")
-                        put("content", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(single)) }.toString())
-                    })
-                })
-            }.toString()
-            val singleResponse = http.post(config.preset.url) {
-                contentType(ContentType.Application.Json)
-                if (config.apiKey.isNotBlank()) {
-                    header("Authorization", "Bearer ${config.apiKey}")
-                }
-                setBody(singleBody)
-            }.bodyAsText()
-            val singleContent = runCatching {
-                json.parseToJsonElement(singleResponse).jsonObject["choices"]?.jsonArray
-                    ?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
-                    ?.get("content")?.jsonPrimitive?.contentOrNull
-            }.getOrNull() ?: error("Unexpected AI response")
+            val singleContent = postChat(
+                config, system,
+                buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(single)) }.toString()
+            )
             // An unparseable reply must fail the whole batch (and cache
             // nothing) instead of caching the original line as its own
             // "translation" forever.

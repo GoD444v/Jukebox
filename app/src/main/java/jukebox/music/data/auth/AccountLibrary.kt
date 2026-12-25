@@ -147,17 +147,22 @@ object AccountLibrary {
             runCatching { repo.accountPlaylists() }
                 .onSuccess { rows ->
                     // A clear() (sync off) during flight wins over this result.
-                    if (gen == generation &&
-                        (rows.isNotEmpty() || YtCookieStore.hasSapisid())
-                    ) {
-                        _playlists.value = rows
-                        fromCache = false
-                        playlistsOk = true
-                        // commit(), not apply(): this snapshot is the offline
-                        // fallback, and apply()'s async flush is exactly what a
-                        // force-stop after browsing would lose.
-                        prefs?.edit()?.putString(KEY_PLAYLISTS, write(rows))?.commit()
-                        prefetchDetails(rows)
+                    if (gen == generation) {
+                        if (rows.isEmpty() && !_playlists.value.isNullOrEmpty()) {
+                            // Transient empty page: keep the known list (and
+                            // its disk cache) instead of blanking the tab for
+                            // the whole cooldown window.
+                            failed += "playlists"
+                        } else if (rows.isNotEmpty() || YtCookieStore.hasSapisid()) {
+                            _playlists.value = rows
+                            fromCache = false
+                            playlistsOk = true
+                            // commit(), not apply(): this snapshot is the offline
+                            // fallback, and apply()'s async flush is exactly what a
+                            // force-stop after browsing would lose.
+                            prefs?.edit()?.putString(KEY_PLAYLISTS, write(rows))?.commit()
+                            prefetchDetails(rows)
+                        }
                     }
                 }
                 .onFailure {

@@ -768,8 +768,7 @@ fun SearchScreen(
                                 thumbnailUrl = top.thumbnailUrl,
                                 onPlay = { playResult(top) },
                                 onMore = if (top.videoId.isBlank()) null else ({ menuFor = top }),
-                                isPlaying = top.videoId.isNotBlank() && top.videoId == vm.currentVideoId,
-                                large = true
+                                isPlaying = top.videoId.isNotBlank() && top.videoId == vm.currentVideoId
                             )
                         }
                     }
@@ -1347,8 +1346,7 @@ private fun ResultCard(
     thumbnailUrl: String,
     onPlay: () -> Unit,
     onMore: (() -> Unit)? = null,
-    isPlaying: Boolean = false,
-    large: Boolean = false
+    isPlaying: Boolean = false
 ) {
     val glassOn = glassEnabled()
     Box {
@@ -1357,7 +1355,7 @@ private fun ResultCard(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
                 .fillMaxWidth()
-                .height(if (large) 112.dp else 76.dp)
+                .height(76.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
@@ -1365,7 +1363,7 @@ private fun ResultCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (large) 112.dp else 76.dp)
+                .height(76.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = if (isPlaying) glassIndicatorTint() else null) else Modifier.background(
                     if (isPlaying) MaterialTheme.colorScheme.tertiary
@@ -1380,7 +1378,7 @@ private fun ResultCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(if (large) 88.dp else 56.dp)
+                    .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MintTeal)
                     .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp)),
@@ -1420,8 +1418,8 @@ private fun ResultCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Black, fontSize = if (large) 16.sp else 14.sp, maxLines = 1, color = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface)
-                Text(artist, fontSize = if (large) 14.sp else 12.sp, maxLines = 1, color = if (glassOn && isPlaying) glassOnColor().copy(alpha = 0.72f) else if (isPlaying) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurface)
+                Text(title, fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1, color = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface)
+                Text(artist, fontSize = 12.sp, maxLines = 1, color = if (glassOn && isPlaying) glassOnColor().copy(alpha = 0.72f) else if (isPlaying) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurface)
             }
             // Its own tap target, so opening the menu does not also start playback.
             // Browse rows carry none — tap opens the detail page instead.

@@ -313,7 +313,10 @@ class PlayerViewModel : ViewModel() {
     private val searchRepository = SearchRepository()
     // Provider, not a File: appContext is handed over after construction.
     private val lyricsRepository = LyricsRepository(
-        cacheDirProvider = { appContext?.let { java.io.File(it.cacheDir, "lyrics") } }
+        cacheDirProvider = { appContext?.let { java.io.File(it.cacheDir, "lyrics") } },
+        customLyricsProvider = { vid, dur ->
+            appContext?.let { jukebox.music.data.CustomLyricsStore.parse(it, vid, dur) }
+        }
     )
     private var syncManager: SyncManager? = null
     private var lyricsJob: Job? = null
@@ -1923,6 +1926,23 @@ fun addToQueue(item: SearchResult) {
     /** Reset button: drop the forced provider (and its cached result) and refetch normally. */
     fun clearLyricsProviderOverride() {
         val item = currentSong() ?: return
+        lyricsProviderOverride = null
+        lyricsOverrideVideoId = null
+        lyricsRepository.forget(item.title, item.artist, item.videoId)
+        refetchLyrics(item, null)
+    }
+
+    /** After Edit-lyrics Save: the repository now serves the custom text first. */
+    fun refreshLyricsAfterCustomEdit() {
+        val item = currentSong() ?: return
+        refetchLyrics(item, null)
+    }
+
+    /** Edit-lyrics Reset: drop the custom text (and the cached custom result), refetch normally. */
+    fun clearCustomLyricsForCurrent() {
+        val ctx = appContext ?: return
+        val item = currentSong() ?: return
+        jukebox.music.data.CustomLyricsStore.remove(ctx, item.videoId)
         lyricsProviderOverride = null
         lyricsOverrideVideoId = null
         lyricsRepository.forget(item.title, item.artist, item.videoId)

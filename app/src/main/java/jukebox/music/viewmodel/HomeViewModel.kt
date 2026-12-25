@@ -40,6 +40,8 @@ class HomeViewModel(
 
     private val _selectedChip = MutableStateFlow<String?>(null)
     val selectedChip: StateFlow<String?> = _selectedChip.asStateFlow()
+    private val _refreshToken = MutableStateFlow(0)
+    val refreshToken: StateFlow<Int> = _refreshToken.asStateFlow()
 
     private val _isLoadingMore = MutableStateFlow(false)
     val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
@@ -129,6 +131,7 @@ class HomeViewModel(
 
     /** Pull-to-refresh keeps the active chip filter — or the personalized feed when unfiltered. */
     fun refresh() {
+        _refreshToken.value = _refreshToken.value + 1
         val chip = _selectedChip.value
         if (chip != null) load(chip) else reloadDefault()
     }
@@ -166,7 +169,10 @@ class HomeViewModel(
             _selectedChip.value = null
             if (home.sections.isNotEmpty() || personalizedSections.isNotEmpty()) {
                 showDefaultFeed()
-                _isLoading.value = false
+                // Keep the refresh spinner up until the personalized sections
+                // also land: stopping at the base feed made pull-to-refresh
+                // look like it did nothing while sections still changed after.
+                _isLoading.value = personalizedJob?.isActive == true
             } else if (personalizedJob?.isActive != true) {
                 if (_feed.value == null) _errorMessage.value = "Couldn't load your home feed"
                 _isLoading.value = false

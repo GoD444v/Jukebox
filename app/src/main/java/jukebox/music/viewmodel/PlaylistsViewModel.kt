@@ -31,6 +31,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+import jukebox.music.data.lyrics.AiLyricsTranslator
 
 /**
  * Outcome of adding songs to one playlist.
@@ -476,5 +480,146 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         return addedCount
+    }
+
+    /** (done, total) while a manual YouTube sync runs; null when idle. */
+    private val _syncProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    val syncProgress: StateFlow<Pair<Int, Int>?> = _syncProgress.asStateFlow()
+
+    private fun toast(msg: String) {
+        android.widget.Toast.makeText(getApplication(), msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Echo's Sync: push this local playlist to the signed-in YouTube Music
+     * account — create + link it first when it has no counterpart yet, then
+     * upload every song (mirrored adds afterwards keep it in step). Already
+     * linked playlists are mirrored on each edit, so the menu hides Sync for
+     * them instead of re-uploading duplicates.
+     */
+    fun syncToYouTube(id: Long) {
+        if (_syncProgress.value != null) return
+        viewModelScope.launch {
+            val entity = dao.getById(id) ?: return@launch
+            var remoteId = entity.remoteId?.takeIf { it.isNotBlank() }
+            if (remoteId == null) {
+                remoteId = repo.createYtPlaylist(entity.name)
+                if (remoteId == null) {
+                    toast("Couldn't create the playlist on YouTube Music")
+                    return@launch
+                }
+                if (dao.setRemoteId(id, remoteId) <= 0) return@launch
+            }
+            val rows = dao.observeSongs(id).first()
+                .filter { !it.videoId.startsWith("local:") }
+            _syncProgress.value = 0 to rows.size
+            var ok = 0
+            rows.forEachIndexed { index, row ->
+                if (repo.addSongToYtPlaylist(remoteId, row.videoId)) ok++
+                _syncProgress.value = (index + 1) to rows.size
+                delay(200)
+            }
+            _syncProgress.value = null
+            toast(
+                if (ok == rows.size) "Synced ${rows.size} songs to YouTube Music"
+                else "Synced $ok of ${rows.size} songs to YouTube Music"
+            )
+        }
+    }
+
+    /**
+     * Echo's Modify with AI, in place: the model answers with remove_ids
+     * (indexes into the current list as sent) and additions (title+artist,
+     * resolved through song search and appended). Removals/additions go
+     * through the same DAO paths as manual edits, so a linked playlist's
+     * YouTube counterpart mirrors them.
+     */
+    suspend fun modifyPlaylistWithAi(
+        id: Long,
+        instruction: String,
+        onLog: suspend (String) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        onLog("Connecting to AI provider...")
+        val current = dao.observeSongs(id).first()
+        val currentJson = JSONArray().apply {
+            current.forEachIndexed { index, row ->
+                put(
+                    JSONObject().apply {
+                        put("id", index)
+                        put("title", row.title)
+                        put("artist", row.artist)
+                    }
+                )
+            }
+        }.toString()
+        val system = """
+            You are a highly accurate and strict music historian. The user wants to modify an existing playlist based on a specific prompt.
+            The user will provide an INSTRUCTION.
+            The CURRENT playlist is:
+            $currentJson
+
+            You must output ONLY a valid JSON object containing exactly two arrays: "remove_ids" (list of internal IDs to remove) and "additions" (list of objects with "title" and "artist").
+
+            CRITICAL RULES:
+            1. YOU MUST VERIFY THE RELEASE YEAR, MOVIE, AND ARTIST/ACTOR for EVERY SINGLE TRACK you add or remove.
+            2. For removals, ONLY include the "id" from the CURRENT playlist that match the user's removal instruction.
+            3. For additions, ONLY include songs that match the user's addition instruction.
+            4. You MUST output ONLY raw JSON. Do NOT include any markdown formatting (like ```json), explanations, or conversational text.
+
+            Example format:
+            {
+              "remove_ids": [123, 456],
+              "additions": [
+                {"title": "Song Name", "artist": "Artist Name"}
+              ]
+            }
+        """.trimIndent()
+        val raw = AiLyricsTranslator.chatRaw(getApplication(), system, instruction)
+            .getOrElse { e ->
+                onLog(e.message ?: "AI request failed")
+                return@withContext
+            }
+        onLog("Parsing AI response...")
+        val parsed = try {
+            JSONObject(raw.replace("```json", "").replace("```", "").trim())
+        } catch (e: Exception) {
+            onLog("Failed to parse AI output.")
+            return@withContext
+        }
+        val removeIds = parsed.optJSONArray("remove_ids")
+        var removed = 0
+        if (removeIds != null) {
+            for (i in 0 until removeIds.length()) {
+                val row = current.getOrNull(removeIds.optInt(i, -1))
+                if (row != null) {
+                    removeSong(id, row.videoId)
+                    removed++
+                }
+            }
+        }
+        if (removed > 0) onLog("Removing $removed songs...")
+        val additions = parsed.optJSONArray("additions")
+        val totalAdd = additions?.length() ?: 0
+        val resolved = ArrayList<SearchResult>()
+        for (i in 0 until totalAdd) {
+            val item = additions?.optJSONObject(i) ?: continue
+            val title = item.optString("title")
+            val artist = item.optString("artist")
+            if (title.isNotEmpty()) {
+                onLog("Searching [${i + 1}/$totalAdd]: $title - $artist")
+                val hits = repo.search("$title $artist", SearchRepository.SearchFilter.SONGS).items
+                hits.firstOrNull { it.videoId.isNotBlank() && !it.isVideoSong }?.let { resolved.add(it) }
+            }
+        }
+        if (resolved.isNotEmpty()) {
+            onLog("Adding ${resolved.size} songs to playlist...")
+            addSongs(id, resolved)
+        } else if (totalAdd > 0) {
+            onLog("Failed to find any of the suggested additions.")
+        }
+        onLog(
+            if (removed == 0 && resolved.isEmpty()) "No modifications requested by AI."
+            else "Done! Playlist modified."
+        )
     }
 }

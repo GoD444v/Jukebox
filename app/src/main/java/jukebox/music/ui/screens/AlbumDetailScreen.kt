@@ -35,6 +35,13 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Sync
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import jukebox.music.data.export.AudioExport
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -162,8 +169,22 @@ fun AlbumDetailScreen(
     var confirmingDownload by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    // Export CSV: the picker is launched from the overflow, but its result
+    // callback fires later, so the rows are parked here first.
+    var pendingCsvSongs by remember { mutableStateOf<List<SearchResult>?>(null) }
     val pageContext = LocalContext.current
     val pageScope = rememberCoroutineScope()
+    val csvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val songs = pendingCsvSongs
+        if (uri != null && songs != null) {
+            pageContext.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(searchResultsCsv(songs).toByteArray())
+            }
+        }
+        pendingCsvSongs = null
+    }
     // The sorted list is computed up here, not inside the Column: the overflow's dialogs
     // sit outside the Column and need the same list the page is showing.
     val current = page
@@ -255,6 +276,39 @@ fun AlbumDetailScreen(
                         {
                             overflowOpen = false
                             confirmingDelete = true
+                        }
+                    } else {
+                        null
+                    },
+                    onAddToQueue = if (sortedTracks.isEmpty()) null else {
+                        {
+                            overflowOpen = false
+                            vm.addToQueue(sortedTracks)
+                        }
+                    },
+                    onExportFormat = if (sortedTracks.isEmpty()) null else { format ->
+                        overflowOpen = false
+                        AudioExport.exportPlaylist(pageContext, sortedTracks, format) { msg ->
+                            Toast.makeText(pageContext, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onExportCsv = if (sortedTracks.isEmpty()) null else {
+                        {
+                            overflowOpen = false
+                            pendingCsvSongs = sortedTracks
+                            csvLauncher.launch("${title.ifBlank { "playlist" }}.csv")
+                        }
+                    },
+                    // Sync on a YouTube playlist: refetch the detail page and
+                    // the account list now, bypassing every cache layer.
+                    onSync = if (browseId.startsWith("VL")) {
+                        {
+                            overflowOpen = false
+                            pageScope.launch {
+                                runCatching { repo.getDetail(browseId) }.onSuccess { page = it }
+                                AccountLibrary.load(force = true)
+                                Toast.makeText(pageContext, "Synced", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     } else {
                         null
@@ -714,7 +768,13 @@ private fun HeaderMenu(
     onSaveLocalCopy: (() -> Unit)? = null,
     // Null = not a playlist this account can delete (not VL..., or not owned). Null means
     // the item is absent, not inert.
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    // Null = nothing to act on yet (empty tracklist). Same absent-not-inert rule.
+    onAddToQueue: (() -> Unit)? = null,
+    onExportFormat: ((AudioExport.Format) -> Unit)? = null,
+    onExportCsv: (() -> Unit)? = null,
+    // Null = not a YouTube playlist; there is nothing to re-sync from the account.
+    onSync: (() -> Unit)? = null
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -763,6 +823,40 @@ private fun HeaderMenu(
             text = { Text("Download all", color = MaterialTheme.colorScheme.onSurface) },
             onClick = onDownloadAll
         )
+        // Same actions as the playlist card's menu and the local playlist
+        // screen: in-app downloads above, real MP3/m4a files below.
+        if (onAddToQueue != null) {
+            DropdownMenuItem(
+                text = { Text("Add to queue", color = MaterialTheme.colorScheme.onSurface) },
+                leadingIcon = { Icon(Icons.Filled.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                onClick = onAddToQueue
+            )
+        }
+        if (onExportFormat != null) {
+            DropdownMenuItem(
+                text = { Text("Save all as MP3", color = MaterialTheme.colorScheme.onSurface) },
+                leadingIcon = { Icon(Icons.Filled.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                onClick = { onExportFormat(AudioExport.Format.MP3) }
+            )
+            DropdownMenuItem(
+                text = { Text("Save all as m4a", color = MaterialTheme.colorScheme.onSurface) },
+                leadingIcon = { Icon(Icons.Filled.AudioFile, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                onClick = { onExportFormat(AudioExport.Format.M4A) }
+            )
+        }
+        if (onExportCsv != null) {
+            DropdownMenuItem(
+                text = { Text("Export CSV", color = MaterialTheme.colorScheme.onSurface) },
+                onClick = onExportCsv
+            )
+        }
+        if (onSync != null) {
+            DropdownMenuItem(
+                text = { Text("Sync", color = MaterialTheme.colorScheme.onSurface) },
+                leadingIcon = { Icon(Icons.Filled.Sync, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                onClick = onSync
+            )
+        }
         if (canRename) {
             DropdownMenuItem(
                 text = { Text("Rename", color = MaterialTheme.colorScheme.onSurface) },
@@ -783,6 +877,25 @@ private fun HeaderMenu(
             DropdownMenuItem(
                 text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) },
                 onClick = onDelete
+            )
+        }
+    }
+}
+
+/** Playlist interchange CSV (Title,Artist,Album,Duration,URL) from browse tracks. */
+private fun searchResultsCsv(songs: List<SearchResult>): String {
+    fun cell(v: String) = "\"" + v.replace("\"", "\"\"") + "\""
+    return buildString {
+        appendLine("Title,Artist,Album,Duration,URL")
+        for (s in songs) {
+            appendLine(
+                listOf(
+                    cell(s.title),
+                    cell(s.artist),
+                    cell(""),
+                    cell(""),
+                    cell("https://music.youtube.com/watch?v=${s.videoId}")
+                ).joinToString(",")
             )
         }
     }

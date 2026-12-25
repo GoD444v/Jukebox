@@ -617,7 +617,7 @@ object AudioExport {
      */
     private suspend fun cachedLyricsText(app: Context, song: SearchResult): String {
         val hit = runCatching {
-            LyricsRepository { File(app.cacheDir, "lyrics") }
+            LyricsRepository(cacheDirProvider = { File(app.cacheDir, "lyrics") })
                 .cachedLyrics(song.title, song.artist, song.videoId)
         }.getOrNull() ?: return ""
         return if (hit.isSynced) {

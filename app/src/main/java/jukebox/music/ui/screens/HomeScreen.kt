@@ -61,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import jukebox.music.data.AppSettings
 import jukebox.music.data.HomePrefs
 import jukebox.music.data.download.JukeboxDownloads
@@ -123,6 +125,7 @@ fun HomeScreen(
     val errorMessage by homeVm.errorMessage.collectAsState()
     val isLoadingMore by homeVm.isLoadingMore.collectAsState()
     val selectedChip by homeVm.selectedChip.collectAsState()
+    val refreshNonce by homeVm.refreshToken.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // Settings → Playback → Home icons toggles for the top-bar shortcuts.
@@ -436,13 +439,19 @@ fun HomeScreen(
                     // QuickPicks hero carousel (Echo style) when the toggle is on.
                     if (heroSection != null) {
                         item(key = "quickpicks-hero") {
-                            QuickPicksHeroCarousel(
-                                cards = heroSection.cards.filter { it.isPlayableSong },
-                                vm = vm,
-                                onMore = { card ->
-                                    menuFor = SearchResult(card.videoId, card.title, card.subtitle, card.thumbnailUrl)
-                                }
-                            )
+                            // Keyed on the hero list's first card: a refresh that
+                            // brings a new first card resets the pager to page 0
+                            // instead of leaving it parked on the old card.
+                            key(heroSection.cards.firstOrNull()?.videoId ?: heroSection.title) {
+                                QuickPicksHeroCarousel(
+                                    cards = heroSection.cards.filter { it.isPlayableSong },
+                                    vm = vm,
+                                    refreshNonce = refreshNonce,
+                                    onMore = { card ->
+                                        menuFor = SearchResult(card.videoId, card.title, card.subtitle, card.thumbnailUrl)
+                                    }
+                                )
+                            }
                         }
                     }
 
@@ -1333,6 +1342,7 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
 private fun QuickPicksHeroCarousel(
     cards: List<HomeCard>,
     vm: PlayerViewModel,
+    refreshNonce: Int = 0,
     onMore: (HomeCard) -> Unit
 ) {
     val glassOn = glassEnabled()
@@ -1356,6 +1366,10 @@ private fun QuickPicksHeroCarousel(
     ) { page ->
         val card = distinct[page]
         val isActive = card.isSong && card.videoId == vm.currentVideoId
+        // A refresh should re-fetch the hero art even when the first card (and its
+        // thumbnail URL) hasn't changed — otherwise Coil serves the stale disk cache
+        // and the big thumbnail looks frozen. refreshNonce (from HomeViewModel)
+        // suffixes the Coil cache keys below so each refresh forces a fresh fetch.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1390,11 +1404,15 @@ private fun QuickPicksHeroCarousel(
                     // (Echo's resize(1200)) instead of stretching the stored
                     // ~544px thumbnail across ~1240px, which read as blur.
                     // A failed hi-res request falls back to the stored URL.
-                    var heroUrl by remember(card.videoId, card.thumbnailUrl) {
+                    var heroUrl by remember(card.videoId, card.thumbnailUrl, refreshNonce) {
                         mutableStateOf(hiResArtUrl(card.thumbnailUrl) ?: card.thumbnailUrl)
                     }
-                    AsyncImage(
-                        model = heroUrl,
+                    coil3.compose.AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(card.thumbnailUrl)
+                            .memoryCacheKey("${card.videoId}#$refreshNonce")
+                            .diskCacheKey("${card.videoId}#$refreshNonce")
+                            .build(),
                         contentDescription = card.title,
                         contentScale = ContentScale.Crop,
                         onError = { heroUrl = card.thumbnailUrl },
