@@ -238,6 +238,7 @@ fun SearchScreen(
     val searchQuery by searchVm.searchQuery.collectAsState()
     val searchResults by searchVm.searchResults.collectAsState()
     val currentFilter by searchVm.filter.collectAsState()
+    val topResult by searchVm.topResult.collectAsState()
     val isLoading by searchVm.isLoading.collectAsState()
     val isLoadingMore by searchVm.isLoadingMore.collectAsState()
     val errorMessage by searchVm.errorMessage.collectAsState()
@@ -697,9 +698,18 @@ fun SearchScreen(
         } else if (submitted) {
             // Full results, Echo's grouped pattern; a chip filter keeps the
             // flat list. Pure function of the list, pagination regroups free.
-            val groups = remember(searchResults, currentFilter) {
-                if (currentFilter == null) groupSearchResults(searchResults)
-                else listOf("" to searchResults)
+            val groups = remember(searchResults, currentFilter, topResult) {
+                if (currentFilter == null) {
+                    // The Top result card shows its item above the groups;
+                    // keep it out of the grouped rows so it appears once.
+                    val topKey = topResult?.let {
+                        it.videoId.ifBlank { it.browseId + it.playlistId + it.title }
+                    }
+                    val rows = if (topKey == null) searchResults else searchResults.filter { r ->
+                        r.videoId.ifBlank { r.browseId + r.playlistId + r.title } != topKey
+                    }
+                    groupSearchResults(rows)
+                } else listOf("" to searchResults)
             }
             when {
                 isLoading -> Box(
@@ -746,10 +756,27 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    val top = if (currentFilter == null) topResult else null
+                    if (top != null) {
+                        item(key = "head-Top result") {
+                            SectionBanner(title = "Top result", isFirst = true)
+                        }
+                        item(key = "top-result") {
+                            ResultCard(
+                                title = top.title,
+                                artist = top.artist,
+                                thumbnailUrl = top.thumbnailUrl,
+                                onPlay = { playResult(top) },
+                                onMore = if (top.videoId.isBlank()) null else ({ menuFor = top }),
+                                isPlaying = top.videoId.isNotBlank() && top.videoId == vm.currentVideoId,
+                                large = true
+                            )
+                        }
+                    }
                     groups.forEachIndexed { groupIndex, (heading, rows) ->
                         if (heading.isNotBlank()) {
                             item(key = "head-$heading") {
-                                SectionBanner(title = heading, isFirst = groupIndex == 0)
+                                SectionBanner(title = heading, isFirst = groupIndex == 0 && topResult == null)
                             }
                         }
                         items(
@@ -1320,7 +1347,8 @@ private fun ResultCard(
     thumbnailUrl: String,
     onPlay: () -> Unit,
     onMore: (() -> Unit)? = null,
-    isPlaying: Boolean = false
+    isPlaying: Boolean = false,
+    large: Boolean = false
 ) {
     val glassOn = glassEnabled()
     Box {
@@ -1329,7 +1357,7 @@ private fun ResultCard(
             modifier = Modifier
                 .offset(x = 4.dp, y = 4.dp)
                 .fillMaxWidth()
-                .height(76.dp)
+                .height(if (large) 112.dp else 76.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.outline)
         )
@@ -1337,7 +1365,7 @@ private fun ResultCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(76.dp)
+                .height(if (large) 112.dp else 76.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .then(if (glassOn) Modifier.lightweightGlassSurface(RoundedCornerShape(16.dp), surfaceTint = if (isPlaying) glassIndicatorTint() else null) else Modifier.background(
                     if (isPlaying) MaterialTheme.colorScheme.tertiary
@@ -1352,7 +1380,7 @@ private fun ResultCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(if (large) 88.dp else 56.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MintTeal)
                     .border(if (glassOn) GlassEdgeWidth else 3.dp, if (glassOn) GlassEdgeColor else BorderBlack, RoundedCornerShape(12.dp)),
@@ -1392,8 +1420,8 @@ private fun ResultCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1, color = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface)
-                Text(artist, fontSize = 12.sp, maxLines = 1, color = if (glassOn && isPlaying) glassOnColor().copy(alpha = 0.72f) else if (isPlaying) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurface)
+                Text(title, fontWeight = FontWeight.Black, fontSize = if (large) 16.sp else 14.sp, maxLines = 1, color = if (glassOn && isPlaying) glassOnColor() else if (isPlaying) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface)
+                Text(artist, fontSize = if (large) 14.sp else 12.sp, maxLines = 1, color = if (glassOn && isPlaying) glassOnColor().copy(alpha = 0.72f) else if (isPlaying) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurface)
             }
             // Its own tap target, so opening the menu does not also start playback.
             // Browse rows carry none — tap opens the detail page instead.

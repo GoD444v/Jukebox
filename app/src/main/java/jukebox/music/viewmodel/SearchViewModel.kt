@@ -65,6 +65,11 @@ class SearchViewModel(
     private val _continuationToken = MutableStateFlow<String?>(null)
     val continuationToken: StateFlow<String?> = _continuationToken.asStateFlow()
 
+    // Unfiltered (All) searches only: the Top result card item, already
+    // track-promoted by the repository. Excluded from the grouped rows.
+    private val _topResult = MutableStateFlow<SearchResult?>(null)
+    val topResult: StateFlow<SearchResult?> = _topResult.asStateFlow()
+
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
@@ -256,6 +261,7 @@ class SearchViewModel(
         lastKey = key
 
         _errorMessage.value = null
+        _topResult.value = null
         searchJob?.cancel()
         _isLoading.value = true
 
@@ -269,6 +275,7 @@ class SearchViewModel(
                     maxPages = 3
                 )
                 _searchResults.value = BlockedSongs.filter(result.items.distinctBy { it.videoId.ifBlank { it.browseId + it.playlistId + it.title } })
+                _topResult.value = if (currentFilter == null) result.topResult else null
                 _continuationToken.value = result.continuationToken
             } catch (e: CancellationException) {
                 throw e
@@ -276,6 +283,7 @@ class SearchViewModel(
                 lastKey = null
                 _errorMessage.value = "Search failed — check connection"
                 _searchResults.value = emptyList()
+                _topResult.value = null
                 _continuationToken.value = null
             } finally {
                 _isLoading.value = false
@@ -286,7 +294,6 @@ class SearchViewModel(
     fun loadMore() {
         val token = _continuationToken.value ?: return
         if (_isLoading.value || _isLoadingMore.value) return
-        if (_searchResults.value.size >= 60) return // Cap at 60 results max
 
         loadMoreJob?.cancel()
         _isLoadingMore.value = true
@@ -296,8 +303,8 @@ class SearchViewModel(
                 val nextResult = repository.searchContinuation(token)
                 val currentList = _searchResults.value
                 val combined = (currentList + nextResult.items).distinctBy { it.videoId.ifBlank { it.browseId + it.playlistId + it.title } }
-                _searchResults.value = BlockedSongs.filter(combined).take(60)
-                _continuationToken.value = if (combined.size < 60) nextResult.continuationToken else null
+                _searchResults.value = BlockedSongs.filter(combined)
+                _continuationToken.value = nextResult.continuationToken
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

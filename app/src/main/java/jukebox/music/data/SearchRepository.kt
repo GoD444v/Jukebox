@@ -55,7 +55,9 @@ import kotlinx.serialization.json.jsonObject
 
 data class SearchResponseResult(
     val items: List<SearchResult>,
-    val continuationToken: String?
+    val continuationToken: String?,
+    /** First musicCardShelf (Top result) item of an unfiltered search, after track promotion. */
+    val topResult: SearchResult? = null
 )
 
 private const val PODCAST_HOME_PARAMS =
@@ -186,14 +188,27 @@ class SearchRepository {
     }
 
     private fun mapCardShelf(card: JsonObject): SearchResult? {
-        val header = card.obj("header")?.obj("musicCardShelfHeaderRenderer") ?: return null
-        val videoId = header.obj("navigationEndpoint")?.obj("watchEndpoint")?.str("videoId")
-            ?: header.obj("navigationEndpoint")?.obj("watchPlaylistEndpoint")?.str("videoId")
+        // WEB_REMIX card shelves carry the title/subtitle/thumbnail/onTap under
+        // header.musicCardShelfHeaderBasicRenderer (Echo's typed model reads the
+        // same fields as onTap/title/subtitle). The older Renderer key is kept as
+        // a fallback; reading only it dropped the Top result item entirely.
+        val header = card.obj("header")
+        val basic = header?.obj("musicCardShelfHeaderBasicRenderer")
+        val legacy = header?.obj("musicCardShelfHeaderRenderer")
+        val host = basic ?: legacy ?: card
+        val onTap = host.obj("onTap") ?: host.obj("navigationEndpoint") ?: card.obj("onTap")
+        val videoId = onTap?.obj("watchEndpoint")?.str("videoId")
+            ?: onTap?.obj("watchPlaylistEndpoint")?.str("videoId")
             ?: return null
         if (videoId.isBlank()) return null
-        val title = textOf(header.obj("title")).ifBlank { return null }
-        val artist = cleanArtist(runsText(header.obj("subtitle")))
-        val thumb = header.obj("thumbnail")
+        val title = textOf(host.obj("title")).ifBlank { textOf(card.obj("title")) }
+        if (title.isBlank()) return null
+        val subtitleRuns = host.obj("subtitle")?.arr("runs").orEmpty()
+            .mapNotNull { it as? JsonObject }
+        val artist = cleanArtist(
+            subtitleRuns.joinToString("") { it.str("text") ?: "" }
+        )
+        val thumb = host.obj("thumbnail")
             ?.obj("musicThumbnailRenderer")
             ?.obj("thumbnail")
             ?.arr("thumbnails")
@@ -201,8 +216,32 @@ class SearchRepository {
             .let { it as? JsonObject }
             ?.str("url")
             ?.takeIf { it.isNotBlank() }
+            ?: card.obj("thumbnail")
+                ?.obj("musicThumbnailRenderer")
+                ?.obj("thumbnail")
+                ?.arr("thumbnails")
+                ?.lastOrNull()
+                .let { it as? JsonObject }
+                ?.str("url")
+                ?.takeIf { it.isNotBlank() }
             ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-        return SearchResult(videoId, title, artist, thumb)
+        val musicVideoType = onTap?.obj("watchEndpoint")
+            ?.obj("watchEndpointMusicSupportedConfigs")
+            ?.obj("watchEndpointMusicConfig")?.str("musicVideoType")
+        val browseRuns = subtitleRuns.mapNotNull { run ->
+            run.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId")
+        }
+        diag(
+            "cardShelf title=$title subtitle=" +
+                subtitleRuns.joinToString("") { it.str("text") ?: "" } +
+                " artist=$artist type=$musicVideoType"
+        )
+        return SearchResult(
+            videoId, title, artist, thumb,
+            isVideoSong = musicVideoType != null && musicVideoType != "MUSIC_VIDEO_TYPE_ATV",
+            artistBrowseId = browseRuns.firstOrNull { it.startsWith("UC") }.orEmpty(),
+            albumBrowseId = browseRuns.firstOrNull { it.startsWith("MPREb_") }.orEmpty()
+        )
     }
 
     // Internal so the playlist-row regression test can feed it a captured row
@@ -301,6 +340,73 @@ class SearchRepository {
     }
 
     /**
+     * Parses one sectionList `contents` array (an initial search page or a
+     * sectionListContinuation page) into [out], returning the first
+     * continuation token found on any section/shelf host, or null.
+     */
+    private fun parseSearchSections(
+        sections: JsonArray,
+        out: MutableList<SearchResult>
+    ): Pair<String?, SearchResult?> {
+        var token: String? = null
+        var topResult: SearchResult? = null
+        for (section in sections) {
+            val s = section as? JsonObject ?: continue
+            s.obj("musicCardShelfRenderer")?.let { card ->
+                mapCardShelf(card)?.let { hit ->
+                    out.add(hit)
+                    if (topResult == null) topResult = hit
+                }
+                // The card also lists a few rows under its header (Echo adds
+                // them to the Top-result shelf); keep them in server order.
+                card.arr("contents").orEmpty().forEach { inner ->
+                    val obj = inner as? JsonObject ?: return@forEach
+                    obj.obj("musicResponsiveListItemRenderer")?.let {
+                        mapSearchItem(it)?.let { hit -> out.add(hit) }
+                    }
+                }
+            }
+            // Carousel shelves carry the album/playlist/artist cards in an
+            // unfiltered search (two-row items). Skipping them is why search
+            // showed songs only — the flat sections below hold songs alone.
+            s.obj("musicCarouselShelfRenderer")?.let { carousel ->
+                carousel.arr("contents").orEmpty().forEach { card ->
+                    val obj = card as? JsonObject ?: return@forEach
+                    obj.obj("musicResponsiveListItemRenderer")?.let {
+                        mapSearchItem(it)?.let { hit -> out.add(hit) }
+                    } ?: obj.obj("musicTwoRowItemRenderer")?.let {
+                        mapTwoRow(it)?.toSearchResult()?.let { hit -> out.add(hit) }
+                    }
+                }
+            }
+            val shelfList = ArrayList<JsonObject>(2)
+            s.obj("musicShelfRenderer")?.let { shelfList.add(it) }
+            if (token == null) token = continuationToken(s)
+
+            val itemSection = s.obj("itemSectionRenderer")
+            if (token == null && itemSection != null) token = continuationToken(itemSection)
+            itemSection?.arr("contents")?.forEach { inner ->
+                val innerObj = inner as? JsonObject ?: return@forEach
+                innerObj.obj("musicResponsiveListItemRenderer")?.let {
+                    mapSearchItem(it)?.let { hit -> out.add(hit) }
+                }
+                innerObj.obj("musicShelfRenderer")?.let { shelfList.add(it) }
+            }
+
+            for (shelf in shelfList) {
+                if (token == null) token = continuationToken(shelf)
+                val entries = shelf.arr("contents") ?: continue
+                for (entry in entries) {
+                    val renderer = (entry as? JsonObject)?.obj("musicResponsiveListItemRenderer")
+                        ?: continue
+                    mapSearchItem(renderer)?.let { out.add(it) }
+                }
+            }
+        }
+        return token to topResult
+    }
+
+    /**
      * STEP 1 & 2: Initial search with optional filter parameter.
      * Parses musicShelfRenderer / sections to extract items AND continuation token.
      */
@@ -318,49 +424,11 @@ class SearchRepository {
                 val sections = tab.obj("sectionListRenderer")?.arr("contents")
                     ?: return@withContext SearchResponseResult(emptyList(), null)
 
-                for (section in sections) {
-                    val s = section as? JsonObject ?: continue
-                    s.obj("musicCardShelfRenderer")?.let { card ->
-                        mapCardShelf(card)?.let { out.add(it) }
-                    }
-                    // Carousel shelves carry the album/playlist/artist cards in an
-                    // unfiltered search (two-row items). Skipping them is why search
-                    // showed songs only — the flat sections below hold songs alone.
-                    s.obj("musicCarouselShelfRenderer")?.let { carousel ->
-                        carousel.arr("contents").orEmpty().forEach { card ->
-                            val obj = card as? JsonObject ?: return@forEach
-                            obj.obj("musicResponsiveListItemRenderer")?.let {
-                                mapSearchItem(it)?.let { hit -> out.add(hit) }
-                            } ?: obj.obj("musicTwoRowItemRenderer")?.let {
-                                mapTwoRow(it)?.toSearchResult()?.let { hit -> out.add(hit) }
-                            }
-                        }
-                    }
-                    val shelfList = ArrayList<JsonObject>(2)
-                    s.obj("musicShelfRenderer")?.let { shelfList.add(it) }
-                    if (token == null) token = continuationToken(s)
-
-                    val itemSection = s.obj("itemSectionRenderer")
-                    if (token == null && itemSection != null) token = continuationToken(itemSection)
-                    itemSection?.arr("contents")?.forEach { inner ->
-                        val innerObj = inner as? JsonObject ?: return@forEach
-                        innerObj.obj("musicResponsiveListItemRenderer")?.let {
-                            mapSearchItem(it)?.let { hit -> out.add(hit) }
-                        }
-                        innerObj.obj("musicShelfRenderer")?.let { shelfList.add(it) }
-                    }
-
-                    for (shelf in shelfList) {
-                        if (token == null) token = continuationToken(shelf)
-                        val entries = shelf.arr("contents") ?: continue
-                        for (entry in entries) {
-                            val renderer = (entry as? JsonObject)?.obj("musicResponsiveListItemRenderer")
-                                ?: continue
-                            mapSearchItem(renderer)?.let { out.add(it) }
-                        }
-                    }
-                }
-                SearchResponseResult(out.distinctBy(::distinctKey), token)
+                val (parsedToken, topResult) = parseSearchSections(sections, out)
+                token = parsedToken
+                    ?: tab.obj("sectionListRenderer")?.let { continuationToken(it) }
+                diag("search filter=${filter ?: "ALL"} items=${out.size} token=${token != null}")
+                SearchResponseResult(out.distinctBy(::distinctKey), token, topResult)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -370,29 +438,100 @@ class SearchRepository {
 
     /**
      * STEP 3: Fetch next page of results using continuation token.
+     *
+     * Parses the raw response text because innertubex's SearchResponse model
+     * only exposes musicShelfContinuation (the filtered-tab format); the All
+     * tab continues as sectionListContinuation, which the typed model drops.
+     * Either format feeds the same item mappers, and an empty page ends
+     * pagination (null token) so the list cannot loop on a dead token.
      */
     suspend fun searchContinuation(continuation: String): SearchResponseResult =
         withContext(Dispatchers.IO) {
             try {
                 val out = ArrayList<SearchResult>()
-                val response = tube.search(YouTubeClient.WEB_REMIX, continuation = continuation)
-                    .body<SearchResponse>()
-                val shelf = response.continuationContents?.musicShelfContinuation
-                val entries = shelf?.get("contents") as? JsonArray ?: emptyList()
-
-                for (entry in entries) {
-                    val renderer = (entry as? JsonObject)?.obj("musicResponsiveListItemRenderer")
-                        ?: continue
-                    mapSearchItem(renderer)?.let { out.add(it) }
+                var token: String? = null
+                val text = tube.search(YouTubeClient.WEB_REMIX, continuation = continuation)
+                    .bodyAsText()
+                val cc = Json.parseToJsonElement(text).jsonObject.obj("continuationContents")
+                val shelf = cc?.obj("musicShelfContinuation")
+                if (shelf != null) {
+                    val entries = shelf.arr("contents").orEmpty()
+                    for (entry in entries) {
+                        val obj = entry as? JsonObject ?: continue
+                        obj.obj("musicResponsiveListItemRenderer")?.let {
+                            mapSearchItem(it)?.let { hit -> out.add(hit) }
+                        } ?: obj.obj("musicTwoRowItemRenderer")?.let {
+                            mapTwoRow(it)?.toSearchResult()?.let { hit -> out.add(hit) }
+                        }
+                    }
+                    token = continuationToken(shelf)
+                } else {
+                    val sectionList = cc?.obj("sectionListContinuation")
+                    if (sectionList != null) {
+                        val contents = sectionList.arr("contents")
+                        if (contents != null) {
+                            token = parseSearchSections(contents, out).first
+                        }
+                        if (token == null) token = continuationToken(sectionList)
+                    }
                 }
-                val nextToken = shelf?.let { continuationToken(it) }
-                SearchResponseResult(out.distinctBy(::distinctKey), nextToken)
+                diag("searchContinuation items=${out.size} token=${token != null}")
+                SearchResponseResult(
+                    out.distinctBy(::distinctKey),
+                    if (out.isEmpty()) null else token
+                )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
                 SearchResponseResult(emptyList(), null)
             }
         }
+
+    /** Echo's comparableText: diacritic/ punctuation-insensitive comparison key. */
+    private fun comparableText(text: String): String =
+        java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+
+    /** The album track of the same song as [video] and by the same artist, if there is one. */
+    private fun trackOf(video: SearchResult, items: List<SearchResult>): SearchResult? {
+        val title = comparableText(video.title)
+        val artists = video.artist.split('•', ',', '&')
+            .map { comparableText(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        return items.firstOrNull { track ->
+            track.videoId.isNotBlank() &&
+                !track.isVideoSong &&
+                !track.isPodcastEpisode &&
+                comparableText(track.title) == title &&
+                comparableText(track.artist) in artists
+        }
+    }
+
+    /**
+     * YouTube often ranks a song's video first: its album track, when there is
+     * one further down, comes first (Echo's tracksBeforeVideos).
+     */
+    private fun tracksBeforeVideos(items: List<SearchResult>): List<SearchResult> {
+        val ordered = items.toMutableList()
+        var index = 0
+        while (index < ordered.size) {
+            val item = ordered[index]
+            if (item.videoId.isNotBlank() && item.isVideoSong && !item.isPodcastEpisode) {
+                val track = trackOf(item, ordered.drop(index + 1))
+                if (track != null) {
+                    ordered.remove(track)
+                    ordered.add(index, track)
+                    index++
+                }
+            }
+            index++
+        }
+        return ordered
+    }
 
     /**
      * Helper to perform initial search and automatically fill 50+ results (up to targetCount / maxPages).
@@ -417,10 +556,15 @@ class SearchRepository {
             }
             accumulated.addAll(next.items)
             currentToken = next.continuationToken
+            diag("searchFill page=$pageCount added=${next.items.size} total=${accumulated.size} token=${currentToken != null}")
         }
 
-        val capped = accumulated.distinctBy(::distinctKey).take(60)
-        SearchResponseResult(capped, currentToken)
+        val ranked = tracksBeforeVideos(accumulated.distinctBy(::distinctKey))
+        // Echo's withTrackOnTop: a video top result shows its album track instead.
+        val top = initial.topResult?.let { t ->
+            if (t.isVideoSong && !t.isPodcastEpisode) trackOf(t, ranked) ?: t else t
+        }
+        SearchResponseResult(ranked, currentToken, top)
     }
 
     suspend fun searchYouTube(query: String, params: String? = SearchFilter.SONGS): List<SearchResult> {
