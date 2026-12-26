@@ -51,6 +51,39 @@ Our biggest update yet — the first release under the new name, with the Nothin
   - The app checks GitHub Releases at startup and from Settings (stable and beta channels); What's New is shown once after an update
   - Update prompts open the official website with the exact release tag pinned; the app never downloads or installs an APK silently
 
+### Fixed in this build (re-release of v2.5.0)
+
+- **Songs stuck on Loading… — fixed.** The stream extractor was upgraded (innertubex v0.7.0 → v0.11.9): YouTube rotated its player cipher and the old bundled solver could no longer mint stream URLs, so every song waited forever. Streams now resolve in under a second.
+- **Animated canvas is now off by default** (Settings → Player style to enable).
+- **Audio providers:** JioSaavn (320 kbps) and Monochrome (FLAC) now each have their own switch in Settings → Audio source, next to the Audio source picker and Audio extensions (your own addon servers). Monochrome now uses its current apiv2 host.
+
+### Everything in this build
+
+- **Playback & sound**
+  - Background playback (Media3 session + notification controls), queue with shuffle/repeat per playlist, autoplay radio, Up Next sheet, previous-track history
+  - Crossfade (Settings → Playback), sleep timer, audio-focus/headset auto-pause
+  - System Equalizer studio: 6 house presets, vertical faders, spatial FX (surround + reverb), persisted
+  - Loudness normalization, skip-silence, playback speed/pitch, volume card synced with hardware buttons
+  - **Audio visualizer**: real-time bars behind/over the player artwork — style, placement, bar count, sensitivity, smoothing, color (accent/theme/custom), 30/60 fps (Settings → Player style)
+- **Audio sources**
+  - YouTube Music streaming (Opus/AAC up to ~256 kbps by quality tier; Wi-Fi/cellular quality + data-saver downshift)
+  - **JioSaavn** AAC up to 320 kbps — own switch in Settings → Audio source
+  - **Monochrome** lossless FLAC — own switch, falls back automatically
+  - **Audio extensions**: your own Echo-style addon servers (`/manifest.json`, `/search`, `/stream`), optional prefer-extensions priority
+- **Look & themes**
+  - Six palettes (Classic, Cyberpunk, Sunset, Mono, AMOLED, Midnight) + custom palette editor, light/dark/system modes
+  - Player styles: Nothing (OLED), Liquid Glass, Apple Music wash/wavy seek; Material You dynamic color from wallpaper
+  - **Animated canvas** artwork (looping artist clip over the cover) — off by default, toggle in Settings → Player style
+  - Ambient mode, glass surfaces with reduce-blur option, 3 switchable app icons, reorderable bottom tabs
+- **Lyrics**
+  - Synced + word-by-word lyrics, 10 lyric styles, fullscreen lyrics, romanization (Japanese/Korean) and on-device English translation
+  - Multi-provider picker with FOUND/FETCHING/NOT_FOUND states and priorities; edit your own per-song lyrics from the player
+- **Library, local & downloads**
+  - Local songs (Songs/Albums/Artists/Folders, hold-menu: Play next, Share, Edit tags, Ringtone, Hide, Delete)
+  - Playlists: local Room playlists, YouTube account playlists (cookie login), import/export CSV + full backup/restore, bulk download, speed-dial pins
+  - Downloads with MP3 (tagged + cover) and .m4a export, Wi-Fi-only mode, auto-download liked/frequent
+  - Listen Together rooms with QR invite; Song DNA + rich Song info; ringtone maker (trim + preview, up to 5 min); Stats badges and virtual Top 50
+
 ## [v2.0.0] — 2026-10-19
 
 ### What's new
