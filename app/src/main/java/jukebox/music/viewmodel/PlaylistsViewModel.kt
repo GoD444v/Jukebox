@@ -81,6 +81,26 @@ class PlaylistsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             JukeboxDownloads.reconcileDownloadedPlaylist()
         }
+        // One-time migration (Echo parity): older builds auto-created a real
+        // "My Top 50" playlist on first tap of the entry; Top 50 is now a
+        // virtual screen computed from history, like Echo's. Remove that
+        // auto-created copy once. The prefs flag makes this run exactly once,
+        // so a playlist the user later creates under the same name is safe.
+        viewModelScope.launch {
+            val prefs = getApplication<Application>().getSharedPreferences(
+                "playlists_migration", android.content.Context.MODE_PRIVATE
+            )
+            if (!prefs.getBoolean("top50_autocreated_removed", false)) {
+                dao.observePlaylists().first()
+                    .firstOrNull { it.playlist.name == "My Top 50" && !it.playlist.isSystem }
+                    ?.let { victim ->
+                        if (dao.delete(victim.playlist.id) > 0) {
+                            speedDial.unpin(victim.playlist.id)
+                        }
+                    }
+                prefs.edit().putBoolean("top50_autocreated_removed", true).apply()
+            }
+        }
     }
 
     val playlists: StateFlow<List<PlaylistWithCount>> =

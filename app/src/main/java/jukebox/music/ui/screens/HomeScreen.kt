@@ -78,7 +78,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import jukebox.music.data.AppSettings
 import jukebox.music.data.HomePrefs
 import jukebox.music.data.download.JukeboxDownloads
@@ -125,7 +124,7 @@ fun HomeScreen(
     val errorMessage by homeVm.errorMessage.collectAsState()
     val isLoadingMore by homeVm.isLoadingMore.collectAsState()
     val selectedChip by homeVm.selectedChip.collectAsState()
-    val refreshNonce by homeVm.refreshToken.collectAsState()
+    val shuffleSeed by homeVm.heroShuffleSeed.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // Settings → Playback → Home icons toggles for the top-bar shortcuts.
@@ -439,20 +438,18 @@ fun HomeScreen(
                     // QuickPicks hero carousel (Echo style) when the toggle is on.
                     if (heroSection != null) {
                         item(key = "quickpicks-hero") {
-                            // Keyed on the hero list's first card AND the refresh
-                            // nonce: a manual refresh always resets the pager to
-                            // the new first card (Echo behavior) instead of staying
-                            // parked on whichever auto-rotated page it had reached.
-                            key(heroSection.cards.firstOrNull()?.videoId ?: heroSection.title, refreshNonce) {
-                                QuickPicksHeroCarousel(
-                                    cards = heroSection.cards.filter { it.isPlayableSong },
-                                    vm = vm,
-                                    refreshNonce = refreshNonce,
-                                    onMore = { card ->
-                                        menuFor = SearchResult(card.videoId, card.title, card.subtitle, card.thumbnailUrl)
-                                    }
-                                )
-                            }
+                            // Echo parity: the carousel is NOT recreated on
+                            // refresh. HomeViewModel re-seeds the hero shuffle
+                            // (carouselShuffleSeed), so the pager keeps its
+                            // position while the songs — and thumbnails — rotate.
+                            QuickPicksHeroCarousel(
+                                cards = heroSection.cards.filter { it.isPlayableSong },
+                                vm = vm,
+                                shuffleSeed = shuffleSeed,
+                                onMore = { card ->
+                                    menuFor = SearchResult(card.videoId, card.title, card.subtitle, card.thumbnailUrl)
+                                }
+                            )
                         }
                     }
 
@@ -1343,14 +1340,45 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
 private fun QuickPicksHeroCarousel(
     cards: List<HomeCard>,
     vm: PlayerViewModel,
-    refreshNonce: Int = 0,
+    shuffleSeed: Int = 0,
     onMore: (HomeCard) -> Unit
 ) {
     val glassOn = glassEnabled()
     if (cards.isEmpty()) return
-    val distinct = cards.distinctBy { it.videoId.ifBlank { it.title } }
+    // Echo's selectHeroCarouselSongs shape: dedup by id, shuffle by the refresh
+    // seed (new random on every pull-to-refresh), then prefer unique artwork —
+    // a refresh can never land on a card whose thumbnail duplicates the page
+    // already showing (funk edits often share art, which read as "not
+    // refreshing"). Repeats only fill the list when unique art runs out.
+    // Remembered on the seed + input so recompositions don't reshuffle.
+    val distinct = remember(cards, shuffleSeed) {
+        val pool = cards.distinctBy { it.videoId.ifBlank { it.title } }
+            .shuffled(kotlin.random.Random(shuffleSeed))
+        val seenArtwork = mutableSetOf<String>()
+        val picked = mutableListOf<HomeCard>()
+        val repeatedArtwork = mutableListOf<HomeCard>()
+        for (card in pool) {
+            val artworkKey = card.thumbnailUrl
+                .substringBefore('?')
+                .substringBefore('=')
+                .takeIf { it.isNotBlank() }
+            if (artworkKey == null || seenArtwork.add(artworkKey)) {
+                picked.add(card)
+                if (picked.size == 20) break
+            } else {
+                repeatedArtwork.add(card)
+            }
+        }
+        (picked + repeatedArtwork).take(20)
+    }
     val pagerState = rememberPagerState(pageCount = { distinct.size })
-    LaunchedEffect(pagerState) {
+    LaunchedEffect(pagerState, shuffleSeed) {
+        // New seed = manual refresh: restart at the first card so the whole
+        // reshuffled carousel reads as refreshed, instead of the pager just
+        // auto-cycling onward from wherever it was parked.
+        if (distinct.isNotEmpty()) {
+            pagerState.scrollToPage(0)
+        }
         while (true) {
             kotlinx.coroutines.delay(5000)
             if (distinct.isNotEmpty() && !pagerState.isScrollInProgress) {
@@ -1367,10 +1395,8 @@ private fun QuickPicksHeroCarousel(
     ) { page ->
         val card = distinct[page]
         val isActive = card.isSong && card.videoId == vm.currentVideoId
-        // A refresh should re-fetch the hero art even when the first card (and its
-        // thumbnail URL) hasn't changed — otherwise Coil serves the stale disk cache
-        // and the big thumbnail looks frozen. refreshNonce (from HomeViewModel)
-        // suffixes the Coil cache keys below so each refresh forces a fresh fetch.
+        // Artwork loads by URL, like Echo's hero: a refresh shuffles WHICH song
+        // sits on this page, so the big thumbnail changes with the song.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1405,15 +1431,11 @@ private fun QuickPicksHeroCarousel(
                     // (Echo's resize(1200)) instead of stretching the stored
                     // ~544px thumbnail across ~1240px, which read as blur.
                     // A failed hi-res request falls back to the stored URL.
-                    var heroUrl by remember(card.videoId, card.thumbnailUrl, refreshNonce) {
+                    var heroUrl by remember(card.videoId, card.thumbnailUrl) {
                         mutableStateOf(hiResArtUrl(card.thumbnailUrl) ?: card.thumbnailUrl)
                     }
-                    coil3.compose.AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(heroUrl)
-                            .memoryCacheKey("${card.videoId}#$refreshNonce")
-                            .diskCacheKey("${card.videoId}#$refreshNonce")
-                            .build(),
+                    AsyncImage(
+                        model = heroUrl,
                         contentDescription = card.title,
                         contentScale = ContentScale.Crop,
                         onError = { heroUrl = card.thumbnailUrl },

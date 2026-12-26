@@ -121,6 +121,7 @@ import jukebox.music.ui.screens.download.DownloadQueueScreen
 import jukebox.music.ui.screens.DownloadedPlaylistScreen
 import jukebox.music.ui.screens.HomeScreen
 import jukebox.music.ui.screens.CachedSongsScreen
+import jukebox.music.ui.screens.TopSongsScreen
 import jukebox.music.ui.screens.HistoryScreen
 import jukebox.music.ui.screens.OnboardingScreen
 import jukebox.music.ui.screens.LocalSongsScreen
@@ -738,7 +739,10 @@ class MainActivity : ComponentActivity() {
                                                 playlistId = id
                                                 screen = "playlist"
                                             },
-                                            onOpenCachedSongs = { screen = "cached" }
+                                            onOpenCachedSongs = { screen = "cached" },
+                                            // Echo's My Top 50 is virtual (live
+                                            // history query), not a created playlist.
+                                            onOpenTop50 = { screen = "top50" }
                                         )
                                         "local" -> LocalSongsScreen(
                                             playerVm = vm,
@@ -753,6 +757,11 @@ class MainActivity : ComponentActivity() {
                                             onOpenDownloads = { screen = "downloads" }
                                         )
                                         "cached" -> CachedSongsScreen(
+                                            playerVm = vm,
+                                            onBack = { screen = "playlists" },
+                                            onPlayDone = { showSheet = true }
+                                        )
+                                        "top50" -> TopSongsScreen(
                                             playerVm = vm,
                                             onBack = { screen = "playlists" },
                                             onPlayDone = { showSheet = true }

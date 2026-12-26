@@ -132,6 +132,8 @@ fun PlaylistsScreen(
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenLocal: () -> Unit = {},
     onOpenCachedSongs: () -> Unit = {},
+    // My Top 50 is a virtual screen (Echo), not a persisted playlist.
+    onOpenTop50: () -> Unit = {},
     onOpenLiked: () -> Unit = {},
     onOpenYtPlaylist: (String, String) -> Unit = { _, _ -> },
     onOpenArtist: (String, String) -> Unit = { _, _ -> }
@@ -342,131 +344,155 @@ fun PlaylistsScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // My Top 50 (Laya): rebuilt from play history on every tap.
-        val top50Click: () -> Unit = {
-            scope.launch {
-                // Already built: just open it like every other entry. Only
-                // the first tap creates it (from history, below).
-                playlists.firstOrNull { it.playlist.name == "My Top 50" }?.let {
-                    onOpenPlaylist(it.playlist.id)
-                    return@launch
-                }
-                val songs = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching {
-                        val rows = jukebox.music.data.db.JukeboxDatabase
-                            .getDatabase(context.applicationContext)
-                            .playHistoryDao().observeAll().first()
-                        rows.filter { it.videoId.isNotBlank() && !it.videoId.startsWith("local:") }
-                            .groupBy { it.videoId }
-                            .values
-                            .sortedByDescending { it.size }
-                            .take(50)
-                            .map { group ->
-                                val e = group.maxByOrNull { it.playedAt } ?: group.first()
-                                jukebox.music.data.models.SearchResult(
-                                    videoId = e.videoId,
-                                    title = e.title,
-                                    artist = e.artist,
-                                    thumbnailUrl = e.thumbnailUrl?.takeIf { it.isNotBlank() }
-                                        ?: "https://i.ytimg.com/vi/${e.videoId}/mqdefault.jpg"
-                                )
-                            }
-                    }.getOrDefault(emptyList())
-                }
-                if (songs.isEmpty()) {
-                    android.widget.Toast.makeText(context, "Play some songs first — your Top 50 builds from history", android.widget.Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                val id = vm.createWithSongs("My Top 50", songs)
-                if (id != null) onOpenPlaylist(id)
-            }
-        }
+        // My Top 50 (Echo): a virtual screen computed live from play history
+        // (Echo's mostPlayedSongs query behind TopPlaylistScreen) — never a
+        // persisted playlist, so it tracks listening instead of freezing a
+        // first-tap snapshot into the library.
         if (horizontalMode) {
             LayaEntryRow(
                 icon = Icons.Filled.Favorite,
                 title = "My Top 50",
                 subtitle = "Your most-played songs",
-                onClick = top50Click
+                onClick = onOpenTop50
             )
         } else {
-            Top50EntryCard(onClick = top50Click)
+            Top50EntryCard(onClick = onOpenTop50)
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // The account's own YouTube playlists, under the same gate. Tapping
-        // a row opens getDetail on its browseId, so they play like any album.
-        // "Sync with YouTube" off hides this whole section: without it the
-        // switch would stop writes but still surface the account's library.
+        // Account state is collected unconditionally (cheap StateFlows) so the
+        // merged Playlists section below can combine local + YouTube rows like
+        // Echo's single synced list. The sync switch still gates the YouTube
+        // rows: without it the switch would stop writes but still surface the
+        // account's library.
         val syncOn by AppSettings.youtubeSync.state.collectAsState()
-        if (syncOn && YtCookieStore.hasSapisid()) {
-            val ytPlaylists by AccountLibrary.playlists.collectAsState()
-            val loadFailed by AccountLibrary.loadFailed.collectAsState()
-            val loaded = ytPlaylists
-            // Dedup: filter out YouTube playlists whose name contains "liked"
-            // since we already show "YouTube liked songs" as a separate entry.
-            val filteredYt = loaded?.filter { !it.title.contains("liked", ignoreCase = true) }
-            LaunchedEffect(Unit) { AccountLibrary.load() }
-            when {
-                filteredYt != null && filteredYt.isNotEmpty() -> {
-                    Text(
-                        "YOUR YOUTUBE PLAYLISTS",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
-                    )
-                    if (horizontalMode) {
-                        // Laya/Echo horizontal mode: scrolling square cards, same
-                        // shape as the local-playlists row below — not vertical rows.
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 16.dp)
-                        ) {
-                            items(filteredYt, key = { "hyt-" + it.browseId + it.title }) { row ->
-                                HorizontalYtPlaylistCard(
-                                    title = row.title,
-                                    subtitle = row.subtitle,
-                                    thumbnailUrl = row.thumbnailUrl,
-                                    onClick = { onOpenYtPlaylist(row.browseId, row.title) }
-                                )
-                            }
-                        }
-                    } else {
-                        filteredYt.forEach { row ->
-                            YtPlaylistRowItem(
-                                title = row.title,
-                                subtitle = row.subtitle,
-                                thumbnailUrl = row.thumbnailUrl,
-                                onClick = { onOpenYtPlaylist(row.browseId, row.title) }
+        val ytSignedIn = syncOn && YtCookieStore.hasSapisid()
+        val ytPlaylists by AccountLibrary.playlists.collectAsState()
+        val loadFailed by AccountLibrary.loadFailed.collectAsState()
+        val loaded = ytPlaylists
+        // Dedup: filter out YouTube playlists whose name contains "liked"
+        // since we already show "YouTube liked songs" as a separate entry.
+        val filteredYt = if (ytSignedIn) {
+            loaded?.filter { !it.title.contains("liked", ignoreCase = true) }
+        } else {
+            null
+        }
+        LaunchedEffect(ytSignedIn) { if (ytSignedIn) AccountLibrary.load() }
+        // (Liked albums + subscriptions render after the merged Playlists section.)
+
+        // Echo parity: ONE merged Playlists list — local playlists (pinned
+        // first, as before) followed by the account's YouTube playlists —
+        // instead of separate Your YouTube / Your Playlists sections. Echo
+        // syncs YouTube playlists into its DB for the same single list; here
+        // the two sources combine at render time (AccountLibrary rows carry
+        // no local id/timestamp to sort by). System rows (Downloaded) stay
+        // out: they are already the fixed entries above.
+        val mergedPlaylists = remember(visiblePlaylists, filteredYt) {
+            visiblePlaylists.map { MergedPlaylist.Local(it) } +
+                filteredYt.orEmpty().map { MergedPlaylist.Yt(it) }
+        }
+        if (mergedPlaylists.isNotEmpty()) {
+            Text(
+                "PLAYLISTS",
+                fontWeight = FontWeight.Black,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
+            )
+            if (horizontalMode) {
+                // Echo's Library GRID: two square cards per row, everything
+                // reachable by scrolling the tab — not a sideways-only row.
+                PlaylistGridRows(mergedPlaylists) { item ->
+                    when (item) {
+                        is MergedPlaylist.Local -> HorizontalPlaylistCard(
+                            entry = item.entry,
+                            onClick = { onOpenPlaylist(item.entry.playlist.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        is MergedPlaylist.Yt -> HorizontalYtPlaylistCard(
+                            title = item.row.title,
+                            subtitle = item.row.subtitle,
+                            thumbnailUrl = item.row.thumbnailUrl,
+                            onClick = { onOpenYtPlaylist(item.row.browseId, item.row.title) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    mergedPlaylists.forEachIndexed { index, item ->
+                        when (item) {
+                            is MergedPlaylist.Local -> PlaylistCard(
+                                playlist = item.entry,
+                                accent = tileAccents[index % tileAccents.size],
+                                isPinned = pinned.any { it.playlistId == item.entry.playlist.id },
+                                onClick = { onOpenPlaylist(item.entry.playlist.id) },
+                                menu = { dismiss ->
+                                    PlaylistOptionsWindow(
+                                        entry = item.entry,
+                                        pinnedNow = pinned.any { it.playlistId == item.entry.playlist.id },
+                                        vm = vm,
+                                        playerVm = playerVm,
+                                        onDismiss = dismiss,
+                                        onRename = { renameFor = item.entry },
+                                        onDelete = { deleteFor = item.entry }
+                                    )
+                                }
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            is MergedPlaylist.Yt -> YtPlaylistRowItem(
+                                title = item.row.title,
+                                subtitle = item.row.subtitle,
+                                thumbnailUrl = item.row.thumbnailUrl,
+                                onClick = { onOpenYtPlaylist(item.row.browseId, item.row.title) }
+                            )
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
                 }
-                // Empty and still-loading used to look identical — the section
-                // simply vanished, so "no playlists" could not be told apart
-                // from "not signed in".
-                filteredYt != null -> Text(
-                    "No playlists in this account yet",
+            }
+            // Account-status line (was the old YouTube section's empty states):
+            // shown while the merged list has no YouTube rows yet, so a
+            // signed-in user can tell loading/offline apart from signed-out.
+            if (ytSignedIn && filteredYt.isNullOrEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    when {
+                        loadFailed && loaded == null -> "You're offline — your playlists will load when you're back online. Pull down to retry."
+                        loaded == null -> "Loading your playlists…"
+                        else -> "No playlists in this account yet"
+                    },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                )
-                loadFailed && loaded == null -> Text(
-                    "You're offline — your playlists will load when you're back online. Pull down to retry.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                )
-                else -> Text(
-                    "Loading your playlists…",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                    modifier = Modifier.padding(start = 4.dp)
                 )
             }
+        } else if (ytSignedIn && (loaded == null || loadFailed)) {
+            // Nothing local either: surface the account load state instead of
+            // an empty screen (same texts the old YouTube section used).
+            Text(
+                when {
+                    loadFailed && loaded == null -> "You're offline — your playlists will load when you're back online. Pull down to retry."
+                    else -> "Loading your playlists…"
+                },
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Button(onClick = { showAddDialog = true }) {
+                    Text("Create your first playlist")
+                }
+            }
+        }
+
+        if (ytSignedIn) {
             // Liked albums + artist subscriptions ride the same account sync
             // (AccountLibrary reads all three lists). Shown only when the
             // synced list actually has rows: an account without either reads
@@ -475,6 +501,7 @@ fun PlaylistsScreen(
             val likedAlbums by AccountLibrary.likedAlbums.collectAsState()
             val subscriptions by AccountLibrary.subscriptions.collectAsState()
             if (!likedAlbums.isNullOrEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     "LIKED ALBUMS",
                     fontWeight = FontWeight.Black,
@@ -483,18 +510,14 @@ fun PlaylistsScreen(
                     modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
                 )
                 if (horizontalMode) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 16.dp)
-                    ) {
-                        items(likedAlbums!!.take(50), key = { "hal-" + it.browseId + it.title }) { row ->
-                            HorizontalYtPlaylistCard(
-                                title = row.title,
-                                subtitle = row.subtitle,
-                                thumbnailUrl = row.thumbnailUrl,
-                                onClick = { onOpenYtPlaylist(row.browseId, row.title) }
-                            )
-                        }
+                    PlaylistGridRows(likedAlbums!!.take(50)) { row ->
+                        HorizontalYtPlaylistCard(
+                            title = row.title,
+                            subtitle = row.subtitle,
+                            thumbnailUrl = row.thumbnailUrl,
+                            onClick = { onOpenYtPlaylist(row.browseId, row.title) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 } else {
                     likedAlbums!!.take(50).forEach { row ->
@@ -510,6 +533,7 @@ fun PlaylistsScreen(
                 Spacer(modifier = Modifier.height(4.dp))
             }
             if (!subscriptions.isNullOrEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     "SUBSCRIPTIONS",
                     fontWeight = FontWeight.Black,
@@ -518,18 +542,14 @@ fun PlaylistsScreen(
                     modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
                 )
                 if (horizontalMode) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 16.dp)
-                    ) {
-                        items(subscriptions!!.take(50), key = { "hsub-" + it.browseId + it.title }) { row ->
-                            HorizontalYtPlaylistCard(
-                                title = row.title,
-                                subtitle = row.subtitle,
-                                thumbnailUrl = row.thumbnailUrl,
-                                onClick = { onOpenArtist(row.browseId, row.title) }
-                            )
-                        }
+                    PlaylistGridRows(subscriptions!!.take(50)) { row ->
+                        HorizontalYtPlaylistCard(
+                            title = row.title,
+                            subtitle = row.subtitle,
+                            thumbnailUrl = row.thumbnailUrl,
+                            onClick = { onOpenArtist(row.browseId, row.title) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 } else {
                     subscriptions!!.take(50).forEach { row ->
@@ -545,65 +565,6 @@ fun PlaylistsScreen(
                 Spacer(modifier = Modifier.height(4.dp))
             }
             Spacer(modifier = Modifier.height(14.dp))
-        }
-
-        if (horizontalMode && visiblePlaylists.isNotEmpty()) {
-            // Horizontal mode (Laya): your playlists as a scrolling card row.
-            Text(
-                "YOUR PLAYLISTS",
-                fontWeight = FontWeight.Black,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)
-            )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 16.dp)
-            ) {
-                items(visiblePlaylists, key = { "hpl-" + it.playlist.id }) { entry ->
-                    HorizontalPlaylistCard(
-                        entry = entry,
-                        onClick = { onOpenPlaylist(entry.playlist.id) }
-                    )
-                }
-            }
-        } else if (visiblePlaylists.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Button(onClick = { showAddDialog = true }) {
-                    Text("Create your first playlist")
-                }
-            }
-        } else {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                // Skip system playlists (e.g. Downloaded) — they are already
-                // shown as fixed entries above, so listing them again here
-                // would duplicate them.
-                visiblePlaylists.forEachIndexed { index, playlist ->
-                    PlaylistCard(
-                        playlist = playlist,
-                        accent = tileAccents[index % tileAccents.size],
-                        isPinned = pinned.any { it.playlistId == playlist.playlist.id },
-                        onClick = { onOpenPlaylist(playlist.playlist.id) },
-                        menu = { dismiss ->
-                            PlaylistOptionsWindow(
-                                entry = playlist,
-                                pinnedNow = pinned.any { it.playlistId == playlist.playlist.id },
-                                vm = vm,
-                                playerVm = playerVm,
-                                onDismiss = dismiss,
-                                onRename = { renameFor = playlist },
-                                onDelete = { deleteFor = playlist }
-                            )
-                        }
-                    )
-                }
-            }
         }
 
         // Horizontal mode (Laya): action tiles pinned at the bottom of the
@@ -1424,17 +1385,40 @@ private fun LayaActionTile(
     }
 }
 
+/**
+ * Echo's Library GRID shape: two square cards per row inside the tab's
+ * vertical scroll (chunked rows — a nested LazyVerticalGrid would need its
+ * own bounded height inside this Column). Odd tail row keeps column alignment.
+ */
+@Composable
+private fun <T> PlaylistGridRows(items: List<T>, content: @Composable (T) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        items.chunked(2).forEach { pair ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                pair.forEach { item ->
+                    Box(modifier = Modifier.weight(1f)) { content(item) }
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
 /** Square playlist card for the horizontal layout's scrolling row. */
 @Composable
 private fun HorizontalPlaylistCard(
     entry: jukebox.music.data.db.dao.PlaylistWithCount,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(150.dp)
 ) {
     val glassOn = glassEnabled()
     Column(
-        modifier = Modifier
-            .width(150.dp)
-            .clickable(onClick = onClick)
+        modifier = modifier.clickable(onClick = onClick)
     ) {
         Box {
         if (!glassOn) {
@@ -1508,6 +1492,12 @@ private fun HorizontalPlaylistCard(
     }
 }
 
+/** One row of the merged Playlists section: a local playlist or a YouTube account playlist. */
+private sealed interface MergedPlaylist {
+    data class Local(val entry: PlaylistWithCount) : MergedPlaylist
+    data class Yt(val row: YtPlaylistRow) : MergedPlaylist
+}
+
 /**
  * Horizontal-mode (Laya/Echo) card for a YouTube account playlist / liked
  * album / subscription: the same square-cover anatomy as [HorizontalPlaylistCard]
@@ -1519,13 +1509,12 @@ private fun HorizontalYtPlaylistCard(
     title: String,
     subtitle: String,
     thumbnailUrl: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(150.dp)
 ) {
     val glassOn = glassEnabled()
     Column(
-        modifier = Modifier
-            .width(150.dp)
-            .clickable(onClick = onClick)
+        modifier = modifier.clickable(onClick = onClick)
     ) {
         Box {
         if (!glassOn) {

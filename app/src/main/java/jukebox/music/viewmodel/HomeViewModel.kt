@@ -40,8 +40,11 @@ class HomeViewModel(
 
     private val _selectedChip = MutableStateFlow<String?>(null)
     val selectedChip: StateFlow<String?> = _selectedChip.asStateFlow()
-    private val _refreshToken = MutableStateFlow(0)
-    val refreshToken: StateFlow<Int> = _refreshToken.asStateFlow()
+    // Echo parity (carouselShuffleSeed): pull-to-refresh re-seeds the hero
+    // carousel shuffle, so the hero order — and its first/big thumbnail —
+    // changes on every refresh instead of replaying the feed's stable order.
+    private val _heroShuffleSeed = MutableStateFlow(kotlin.random.Random.nextInt())
+    val heroShuffleSeed: StateFlow<Int> = _heroShuffleSeed.asStateFlow()
 
     private val _isLoadingMore = MutableStateFlow(false)
     val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
@@ -131,7 +134,7 @@ class HomeViewModel(
 
     /** Pull-to-refresh keeps the active chip filter — or the personalized feed when unfiltered. */
     fun refresh() {
-        _refreshToken.value = _refreshToken.value + 1
+        _heroShuffleSeed.value = kotlin.random.Random.nextInt()
         val chip = _selectedChip.value
         if (chip != null) load(chip) else reloadDefault()
     }
