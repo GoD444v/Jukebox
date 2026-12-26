@@ -4,7 +4,11 @@ Release notes for Jukebox. The in-app "What's New" screen reads
 [`release/changelog.json`](release/changelog.json) — this file is the
 human-readable mirror of the latest release.
 
-## [v2.1.0] — Phase 1: Cheap Wins (planned — not yet in the 2.5.0 build)
+![Jukebox player themes: Retro Style, Liquid Glass, and Nothing Style](assets/Screenshots/Themes.png)
+
+## [v2.1.0] — 2026-11-22 — Phase 1: Cheap Wins
+
+> Planned — not yet in the 2.5.0 build. Verification pending (see "What we will do next" below).
 
 ### What's new
 
