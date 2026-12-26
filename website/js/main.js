@@ -168,6 +168,13 @@
     targets.forEach(function (el) {
       observer.observe(el);
     });
+    // Safety: never leave text hidden if an observer event is missed
+    // (hash jumps, smooth-scroll, background tabs).
+    window.setTimeout(function () {
+      targets.forEach(function (el) {
+        el.classList.add("is-visible");
+      });
+    }, 2500);
   }
 
   /* ---------- Hero phone: tilt + cycle ---------- */
@@ -715,17 +722,8 @@
 
   /* ---------- FAQ accordion ---------- */
   function initFaq() {
-    const items = $$(".faq-item");
-    if (!items.length) return;
-
-    items.forEach(function (item) {
-      item.addEventListener("toggle", function () {
-        if (!item.open) return;
-        items.forEach(function (other) {
-          if (other !== item) other.open = false;
-        });
-      });
-    });
+    // Answers start open and toggle independently (native <details>);
+    // no exclusivity, so no answer text stays hidden behind another.
   }
 
   /* ---------- Download dialog ---------- */

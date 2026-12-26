@@ -3020,12 +3020,13 @@ h1,
 .js .reveal {
   opacity: 0;
   transform: translateY(22px);
-  transition: opacity 0.55s var(--ease), transform 0.55s var(--ease);
 }
 
+/* Transition only on entry: avoids a fade-out flash when JS adds .reveal. */
 .js .reveal.is-visible {
   opacity: 1;
   transform: none;
+  transition: opacity 0.55s var(--ease), transform 0.55s var(--ease);
 }
 
 @keyframes spin {
