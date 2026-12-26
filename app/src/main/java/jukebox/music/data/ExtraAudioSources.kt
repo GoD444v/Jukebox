@@ -51,7 +51,9 @@ object ExtraAudioSources {
 
     private const val SAAVN_API = "https://www.jiosaavn.com/api.php"
     private const val SAAVN_MEDIA_KEY = "38346591"
-    private const val MONOCHROME_SERVER = "https://tracks.monochrome.st"
+    // tracks.monochrome.st now 308-redirects here; go direct (search is public,
+    // the track stream itself still wants a session and 401s anonymously).
+    private const val MONOCHROME_SERVER = "https://apiv2.monochrome.st/default"
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
 
@@ -60,7 +62,8 @@ object ExtraAudioSources {
         artist: String,
         durationMs: Long = 0L,
         option: AudioSourceOption = AppSettings.audioSource.value,
-        allowJioSaavn: Boolean = true
+        allowJioSaavn: Boolean = true,
+        allowMonochrome: Boolean = true
     ): ExtraStreamResult? = withContext(Dispatchers.IO) {
         if (option == AudioSourceOption.YOUTUBE) return@withContext null
         if (title.isBlank() || artist.isBlank()) return@withContext null
@@ -70,7 +73,7 @@ object ExtraAudioSources {
         // Monochrome's track endpoint needs one, so Auto tries JioSaavn first
         // and keeps its retry budget quick. Monochrome remains available as an
         // explicit preference (and as a first try there) with fallback after.
-        if (option == AudioSourceOption.MONOCHROME) {
+        if (allowMonochrome && option == AudioSourceOption.MONOCHROME) {
             resolveMonochrome(queries, title, artist, durationMs)?.let { return@withContext it }
         }
         if (allowJioSaavn && (option == AudioSourceOption.AUTO || option == AudioSourceOption.JIOSAAVN ||
@@ -78,7 +81,7 @@ object ExtraAudioSources {
         ) {
             resolveJioSaavn(queries, title, artist, durationMs)?.let { return@withContext it }
         }
-        if (option == AudioSourceOption.AUTO) {
+        if (allowMonochrome && option == AudioSourceOption.AUTO) {
             resolveMonochrome(queries, title, artist, durationMs)?.let { return@withContext it }
         }
         // Explicit JioSaavn request falls back to YouTube at the caller. A

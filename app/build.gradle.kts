@@ -193,12 +193,10 @@ dependencies {
     // ships) is the fast path — pure-Java LAME took minutes per song on-device.
     implementation("de.sciss:jump3r:1.0.5")
     implementation("com.arthenica:ffmpeg-kit-audio:6.0-2")
-    // Exactly Echo's pin: same artifact + version as Echo's build, so stream
-    // extraction behaviour (client catalog, cipher tiers) matches upstream.
-    implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0")
-    // QuickJS engine backing innertubex's EJS n-token solver (Echo ships the same dep);
-    // without it every ciphered format is rejected as "unresolved n".
-    implementation("io.github.dokar3:quickjs-kt-android:1.0.14")
+    // v0.7.0's bundled EJS solver cannot solve YouTube's current player
+    // (hash e03ac44d): every stream mint failed and songs sat on "Loading...".
+    // v0.11.9 solves ciphers via QuackJS and mints in ~0.5s (verified on device).
+    implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.11.9")
     // Echo's lyrics romanizers (LyricsUtils): kuromoji for Japanese readings,
     // tinypinyin for Chinese. Same pins as Echo.
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")

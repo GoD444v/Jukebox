@@ -5872,6 +5872,7 @@ private fun AudioDownloadsSection(pal: VoxPalette) {
     val downloadQuality by AppSettings.downloadQuality.state.collectAsState()
     val audioSource by AppSettings.audioSource.state.collectAsState()
     val jioSaavnOn by AppSettings.jioSaavnEnabled.state.collectAsState()
+    val monochromeOn by AppSettings.monochromeEnabled.state.collectAsState()
     val parallel by AppSettings.downloadLimit.state.collectAsState()
     val autoLiked by AppSettings.autoDownloadLiked.state.collectAsState()
     val autoFrequent by AppSettings.autoDownloadFrequent.state.collectAsState()
@@ -5931,6 +5932,14 @@ private fun AudioDownloadsSection(pal: VoxPalette) {
             subtitle = "Race JioSaavn against YouTube Music — first answer plays. Off = YouTube Music only",
             checked = jioSaavnOn
         ) { AppSettings.jioSaavnEnabled.set(it) }
+        GroupDivider()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.Waves,
+            title = "Monochrome (FLAC)",
+            subtitle = "Try Monochrome lossless FLAC before YouTube Music — falls back automatically when it has no session",
+            checked = monochromeOn
+        ) { AppSettings.monochromeEnabled.set(it) }
         GroupDivider()
         ChoiceRow(
             pal = pal,

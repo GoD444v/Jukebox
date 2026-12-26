@@ -1612,11 +1612,16 @@ fun addToQueue(item: SearchResult) {
             PlaybackEngineOption.AUTO -> AppSettings.audioSource.value
         }
         val jioEnabled = AppSettings.jioSaavnEnabled.value
-        // Toggle off = YouTube only (Echo's JioSaavn switch), except an
-        // explicit Monochrome choice, which races Monochrome alone.
+        val monoEnabled = AppSettings.monochromeEnabled.value
+        // Echo-style per-catalogue switches: both off = YouTube only; a pinned
+        // choice whose switch is off demotes to the other catalogue, then YouTube.
         val extraOption = when {
             option == AudioSourceOption.YOUTUBE -> AudioSourceOption.YOUTUBE
-            !jioEnabled && option != AudioSourceOption.MONOCHROME -> AudioSourceOption.YOUTUBE
+            !jioEnabled && !monoEnabled -> AudioSourceOption.YOUTUBE
+            option == AudioSourceOption.MONOCHROME && !monoEnabled ->
+                if (jioEnabled) AudioSourceOption.JIOSAAVN else AudioSourceOption.YOUTUBE
+            option == AudioSourceOption.JIOSAAVN && !jioEnabled ->
+                if (monoEnabled) AudioSourceOption.MONOCHROME else AudioSourceOption.YOUTUBE
             else -> option
         }
         val extraAllowed = allowExtra && !AppSettings.dataSaver.value &&
@@ -1668,7 +1673,8 @@ fun addToQueue(item: SearchResult) {
                             artist = item.artist,
                             durationMs = 0L,
                             option = extraOption,
-                            allowJioSaavn = jioEnabled
+                            allowJioSaavn = jioEnabled,
+                            allowMonochrome = monoEnabled
                         )
                     }
                 } catch (e: CancellationException) {

@@ -183,6 +183,8 @@ object AppSettings {
     )
     /** Echo-style master switch for the JioSaavn catalogue (races YouTube when on). */
     val jioSaavnEnabled = BoolSetting("jio_saavn_enabled", true)
+    /** Echo-style master switch for the Monochrome catalogue (FLAC when it answers). */
+    val monochromeEnabled = BoolSetting("monochrome_enabled", true)
     val audioSource = EnumSetting(
         "audio_source", AudioSourceOption.entries, AudioSourceOption.AUTO
     )
@@ -317,6 +319,7 @@ object AppSettings {
         downloadQuality.load(p)
         audioSource.load(p)
         jioSaavnEnabled.load(p)
+        monochromeEnabled.load(p)
         autoDownloadLiked.load(p)
         autoDownloadFrequent.load(p)
         downloadLimit.load(p)
