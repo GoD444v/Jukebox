@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/app-icons/icon2-glass-finish.png" alt="Jukebox Logo" width="120"/>
+  <img src="assets/Screenshots/Themes.png" alt="Jukebox player themes: Retro Style, Liquid Glass, and Nothing Style" width="640"/>
 
   <h1>Jukebox</h1>
 
@@ -59,7 +59,14 @@ mobile loads without a build step.
 
 ## Screenshots
 
-Screenshots of the current UI are on the project site:
+| | | |
+|---|---|---|
+| <img src="assets/Screenshots/Home%20Screen.png" alt="Jukebox home screen" width="220"> | <img src="assets/Screenshots/Player%20Screen.png" alt="Jukebox now playing screen" width="220"> | <img src="assets/Screenshots/Lyrics.png" alt="Jukebox synced lyrics screen" width="220"> |
+| **Home** | **Now playing** | **Lyrics** |
+| <img src="assets/Screenshots/Search%20Screen.png" alt="Jukebox search screen" width="220"> | <img src="assets/Screenshots/Playlist%20Screen.png" alt="Jukebox playlist screen" width="220"> |
+| **Search** | **Playlist** |
+
+More screenshots are on the project site:
 [god444v.github.io/Jukebox/#screens](https://god444v.github.io/Jukebox/#screens).
 
 
