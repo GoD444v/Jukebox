@@ -264,6 +264,17 @@ object UpdateChecker {
         return ParsedChangelog(description, imageUrl, sections)
     }
 
+    /** Strips inline Markdown so raw `code`, **bold**, links and \[escapes\] never reach the UI. */
+    private fun cleanInline(text: String): String =
+        text.replace(Regex("!\\[[^\\]]*\\]\\([^)]*\\)"), "")
+            .replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)"), "$1")
+            .replace("\\[", "[")
+            .replace("\\]", "]")
+            .replace("\\*", "*")
+            .replace("**", "")
+            .replace("`", "")
+            .trim()
+
     /** Minimal Markdown release-note parser: headings, bullets, intro text. */
     private fun parseMarkdown(body: String): ParsedChangelog? {
         val imageRegex = Regex("!\\[[^\\]]*\\]\\((https?://[^)\\s]+)\\)")
@@ -286,22 +297,22 @@ object UpdateChecker {
         }
 
         cleaned.lineSequence().forEach { raw ->
-            val line = raw.trim()
+            val line = raw.trim().removePrefix(">").trim()
             when {
                 line.isEmpty() -> Unit
                 line.startsWith("# ") || line.startsWith("## ") || line.startsWith("### ") -> {
                     flush()
-                    title = line.trimStart('#').trim()
+                    title = cleanInline(line.trimStart('#').trim())
                 }
                 line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> {
-                    items += line.drop(2).trim()
+                    items += cleanInline(line.drop(2).trim())
                 }
                 boldHeading.matches(line) -> {
                     flush()
-                    title = line.removeSurrounding("**").removeSuffix(":").trim()
+                    title = cleanInline(line.removeSurrounding("**").removeSuffix(":").trim())
                 }
-                title != null || items.isNotEmpty() -> items += line
-                else -> intro += line
+                title != null || items.isNotEmpty() -> items += cleanInline(line)
+                else -> intro += cleanInline(line)
             }
         }
         flush()

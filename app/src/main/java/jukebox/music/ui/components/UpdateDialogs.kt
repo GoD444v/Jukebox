@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -161,25 +162,33 @@ fun ChangelogBody(
     sections: List<ChangelogSection>,
     description: String? = null
 ) {
+    // On dark glass the theme's onSurface/primary wash out over the artwork
+    // backdrop (titles and bullets vanished); use white tones there.
+    val darkMenu = LocalDarkGlassMenu.current
+    val titleColor = if (darkMenu) Color.White else MaterialTheme.colorScheme.primary
+    val bodyColor = if (darkMenu) Color.White else MaterialTheme.colorScheme.onSurface
+    val descColor = if (darkMenu) Color.White.copy(alpha = 0.82f)
+        else MaterialTheme.colorScheme.onSurfaceVariant
+
     description?.takeIf { it.isNotBlank() }?.let {
         Text(
-            it,
+            it.replace("`", ""),
             fontSize = 13.sp,
-            lineHeight = 19.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            lineHeight = 20.sp,
+            color = descColor
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
     }
 
     sections.forEach { section ->
         if (section.title.isNotBlank()) {
             Text(
-                section.title,
+                section.title.replace("`", ""),
                 fontWeight = FontWeight.Black,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.primary
+                fontSize = 13.sp,
+                color = titleColor
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(5.dp))
         }
         section.items.forEach { item ->
             Row(
@@ -190,20 +199,20 @@ fun ChangelogBody(
             ) {
                 Text(
                     "•",
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.primary
+                    color = titleColor
                 )
                 Text(
-                    item,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    item.replace("`", ""),
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                    color = bodyColor,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
     }
 }
 
