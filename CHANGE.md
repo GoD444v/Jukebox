@@ -1,5 +1,7 @@
 # Jukebox — Change Log
 
+![Jukebox player themes: Retro Style, Liquid Glass, and Nothing Style](assets/Screenshots/Themes.png)
+
 ## [v2.5.0] — 2026-12-26
 
 Our biggest update yet — the first release under the new name, with the Nothing player style, a full lyrics overhaul, the six original themes, glass and dynamic color, a proper Local songs hold menu, YouTube ringtone making, Song DNA, a sleep timer, QR room invites, Stats achievement badges, a much richer Song info, and Echo-parity Home/Search/Playlists.
