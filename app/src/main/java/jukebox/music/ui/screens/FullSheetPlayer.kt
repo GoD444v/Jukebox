@@ -136,6 +136,10 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.SubcomposeAsyncImage
 import jukebox.music.data.AppSettings
+import jukebox.music.data.CanvasArtwork
+import jukebox.music.data.CanvasStore
+import jukebox.music.data.CustomLyricsStore
+import jukebox.music.ui.components.CanvasArtworkPlayer
 import jukebox.music.data.KatePlayerPrefs
 import jukebox.music.ui.components.AudioVisualizer
 import jukebox.music.ui.components.VinylPanel
@@ -604,6 +608,18 @@ private fun FullSheetPlayerContent(
                 }
             )
         }
+        // Echo-style animated canvas (player only): a real looping clip over
+        // the album art when the live providers have one for this song.
+        val canvasEnabled by AppSettings.canvasEnabled.state.collectAsState()
+        var canvasArtwork by remember(vm.currentVideoId) { mutableStateOf<CanvasArtwork?>(null) }
+        LaunchedEffect(vm.currentVideoId, canvasEnabled) {
+            val song = vm.currentSong()
+            canvasArtwork = if (canvasEnabled && song != null && !song.videoId.startsWith("local:")) {
+                CanvasStore.fetch(context, song.videoId, song.title, song.artist)
+            } else {
+                null
+            }
+        }
         Box(
             modifier = Modifier
                 .width(360.dp)
@@ -641,6 +657,7 @@ private fun FullSheetPlayerContent(
                     vm.currentVideoId,
                     vm.currentSong()?.thumbnailUrl,
                     playing = vm.isPlaying,
+                    canvas = canvasArtwork,
                     modifier = Modifier.alpha(artAlpha).then(swipeModifier).then(sheetPullModifier).then(artGestures)
                 )
             }
@@ -1205,7 +1222,7 @@ private fun FullSheetPlayerContent(
 
 
 @Composable
-private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: String? = null, playing: Boolean = false, modifier: Modifier = Modifier) {
+private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: String? = null, playing: Boolean = false, canvas: CanvasArtwork? = null, modifier: Modifier = Modifier) {
     val glassOn = glassEnabled()
     val shape = RoundedCornerShape(24.dp)
     // modifier rides the OUTER box so the alpha fades the art and its extrusion together.
@@ -1230,6 +1247,18 @@ private fun ArtBox(side: Dp, title: String, videoId: String, thumbnailUrl: Strin
             contentAlignment = Alignment.Center
         ) {
             ArtImage(artUrls(videoId, thumbnailUrl), title, animate = playing)
+            // Animated canvas (Echo): looping clip over the cover when one
+            // was fetched for this song; absent -> static art stays.
+            if (canvas != null) {
+                CanvasArtworkPlayer(
+                    primaryUrl = canvas.animated,
+                    fallbackUrl = canvas.videoUrl,
+                    isPlaying = playing,
+                    clipStartMs = canvas.clipStartMs,
+                    clipEndMs = canvas.clipEndMs,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             // Nothing hardware crop marks over the cover, under the ink frame.
             if (isNothingTheme()) {
                 NothingCropMarks(Modifier.fillMaxSize())
@@ -1571,6 +1600,7 @@ private fun PlayerSharedDialogs(
     var showingInfo by remember { mutableStateOf<SearchResult?>(null) }
     var offsetFor by remember { mutableStateOf<SearchResult?>(null) }
     var showLyricsProviderPicker by remember { mutableStateOf(false) }
+    var showEditLyrics by remember { mutableStateOf(false) }
 
     if (showSongMenu && menuSong != null) {
         SongMenuSheet(
@@ -1610,6 +1640,7 @@ private fun PlayerSharedDialogs(
             onOpenAmbient = onOpenAmbient?.let { ambient -> { onDismissMenu(); ambient() } },
             onAdjustLyricsOffset = { offsetFor = menuSong; onDismissMenu() },
             onLyricsProvider = { onDismissMenu(); showLyricsProviderPicker = true },
+            onEditLyrics = { onDismissMenu(); showEditLyrics = true },
             onViewArtist = {
                 onDismissMenu()
                 val bid = menuSong.artistBrowseId
@@ -1660,6 +1691,27 @@ private fun PlayerSharedDialogs(
             onReset = { vm.clearLyricsProviderOverride() },
             states = vm.lyricsProviderStates
         )
+    }
+
+    if (showEditLyrics) {
+        val editSong = menuSong ?: vm.currentSong()
+        if (editSong != null) {
+            EditLyricsDialog(
+                initialText = CustomLyricsStore.get(context, editSong.videoId)
+                    ?: currentLyricsResponse?.plainText.orEmpty(),
+                hasCustom = CustomLyricsStore.has(context, editSong.videoId),
+                onDismiss = { showEditLyrics = false },
+                onSave = { text ->
+                    CustomLyricsStore.put(context, editSong.videoId, text)
+                    if (editSong.videoId == vm.currentVideoId) vm.refreshLyricsAfterCustomEdit()
+                    showEditLyrics = false
+                },
+                onReset = {
+                    vm.clearCustomLyricsForCurrent()
+                    showEditLyrics = false
+                }
+            )
+        }
     }
 
     showingInfo?.let { song ->

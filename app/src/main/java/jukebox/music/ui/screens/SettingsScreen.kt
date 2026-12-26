@@ -1887,6 +1887,17 @@ private fun PlayerStyleHubSection(pal: VoxPalette, onOpen: (String) -> Unit) {
             onClick = { onOpen("player_lyrics_motion") }
         )
         GroupDivider()
+        val canvasOn by AppSettings.canvasEnabled.state.collectAsState()
+        SwitchRow(
+            pal = pal,
+            icon = Icons.Filled.PlayArrow,
+            title = "Animated canvas",
+            subtitle = "Looping artist clip over the player artwork when available",
+            checked = canvasOn
+        ) { enabled ->
+            AppSettings.canvasEnabled.set(enabled)
+        }
+        GroupDivider()
         HubRow(
             pal = pal,
             icon = Icons.Filled.Refresh,

@@ -40,7 +40,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -460,6 +462,65 @@ private fun InstrumentalDots(
  * picker never re-probes. Shared by the lyrics header tap and the player
  * overflow row.
  */
+/**
+ * Per-song custom lyrics editor (Echo's SongEditorDialog lyrics section,
+ * sized down to the player's overflow): the text field starts from the
+ * saved custom lyrics, or the fetched plain lyrics when none exist. Save
+ * stores it on device (blank clears the override); Reset drops the custom
+ * text and refetches from providers. Lines may carry [mm:ss.xx] stamps.
+ */
+@Composable
+internal fun EditLyricsDialog(
+    initialText: String,
+    hasCustom: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onReset: () -> Unit
+) {
+    var text by remember { mutableStateOf(initialText) }
+    jukebox.music.ui.components.ChunkyWindow(
+        title = "Edit lyrics",
+        onDismissRequest = onDismiss,
+        scrollContent = true,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Saved on this device for this song only. Lines may start with [mm:ss.xx] timestamps; plain lines are spread across the song.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("Lyrics") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 160.dp, max = 320.dp),
+                minLines = 6
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            jukebox.music.ui.components.ChunkyAction(
+                label = "Save lyrics",
+                onClick = { onSave(text) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (hasCustom) {
+                    TextButton(onClick = onReset) { Text("Reset to provider lyrics") }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun LyricsProviderPickerDialog(
     currentProviderLabel: String?,

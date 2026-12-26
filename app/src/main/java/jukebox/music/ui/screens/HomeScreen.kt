@@ -443,7 +443,11 @@ fun HomeScreen(
                             // (carouselShuffleSeed), so the pager keeps its
                             // position while the songs — and thumbnails — rotate.
                             QuickPicksHeroCarousel(
-                                cards = heroSection.cards.filter { it.isPlayableSong },
+                                // Pool = every section's playable songs (Echo builds
+                                // its hero from recent/library/recommendations, so
+                                // the selected 20 actually change membership on
+                                // refresh instead of reshuffling the same set).
+                                cards = currentFeed.sections.flatMap { it.cards }.filter { it.isPlayableSong },
                                 vm = vm,
                                 shuffleSeed = shuffleSeed,
                                 onMore = { card ->

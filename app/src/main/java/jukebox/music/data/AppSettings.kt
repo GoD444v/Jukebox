@@ -159,6 +159,9 @@ object AppSettings {
      */
     val youtubeSync = BoolSetting("youtube_sync", true)
 
+    /** Animated canvas over the player artwork (Echo's canvas pref; Jukebox defaults on). */
+    val canvasEnabled = BoolSetting("canvas_enabled", true)
+
     /** Search tab source: false = online (YouTube), true = library (on-device). */
     val searchLibraryMode = BoolSetting("search_library_mode", false)
 
@@ -305,6 +308,7 @@ object AppSettings {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
         youtubeSync.load(p)
+        canvasEnabled.load(p)
         searchLibraryMode.load(p)
         dataSaver.load(p)
         audioQualityWifi.load(p)
