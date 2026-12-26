@@ -1187,9 +1187,10 @@ fun ChunkyPlayButton(
     modifier: Modifier = Modifier,
     shadowOffset: Dp = 4.dp,
     // Which surface's glass toggle governs this button: the full player by
-    // default; the mini player passes its own capsule state so its play
+    // default (effective = master switch, like every other player control);
+    // the mini player passes its own capsule state so its play
     // button follows the Mini toggle, not the Player one.
-    glassSurface: Boolean = PlayerAppearancePrefs.liquidPlayer
+    glassSurface: Boolean = PlayerAppearancePrefs.liquidPlayerEffective
 ) {
     KatePlayerPrefs.version
     val preset = KatePlayerPrefs.buttonPreset

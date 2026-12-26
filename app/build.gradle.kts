@@ -161,6 +161,10 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.media3.exoplayer)
+    // HLS for animated canvas: Apple/Tidal motion artwork is .m3u8 only, and
+    // DefaultMediaSourceFactory reflectively loads HlsMediaSource$Factory —
+    // without this artifact opening the player on a canvas song crashes.
+    implementation("androidx.media3:media3-exoplayer-hls:1.6.1")
     // Media3 cache for offline playback
     implementation("androidx.media3:media3-datasource:1.6.1")
     // Room for local song database

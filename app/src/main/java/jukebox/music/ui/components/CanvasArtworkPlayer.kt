@@ -147,9 +147,18 @@ fun CanvasArtworkPlayer(
         }
         exoPlayer.stop()
         isVideoReady = false
-        exoPlayer.setMediaItem(mediaItemBuilder.build())
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = isPlaying
+        // Never crash the player for a bad/unplayable canvas source: fall
+        // back to the secondary URL, else stay invisible over the static art.
+        runCatching {
+            exoPlayer.setMediaItem(mediaItemBuilder.build())
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = isPlaying
+        }.onFailure {
+            val next = if (currentUrl == primary) fallback else null
+            if (!next.isNullOrBlank()) {
+                currentUrl = next
+            }
+        }
     }
 
     DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
