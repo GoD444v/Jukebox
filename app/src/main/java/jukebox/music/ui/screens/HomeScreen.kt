@@ -128,32 +128,57 @@ fun HomeScreen(
     val shuffleSeed by homeVm.heroShuffleSeed.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    // Hero pool extras (Echo's recently-played source): your most-played
-    // songs from history. Personal by definition — the previous
-    // all-sections pool pulled in unrelated explore content.
-    var recentHeroCards by remember { mutableStateOf<List<HomeCard>>(emptyList()) }
+    // Hero sources (Echo): recently played, your library (local playlist
+    // songs) and your YouTube account's cached playlist tracks. Loaded once;
+    // the carousel interleaves these with the feed recommendations and
+    // seed-shuffles library/account per refresh, like Echo.
+    var heroRecentCards by remember { mutableStateOf<List<HomeCard>>(emptyList()) }
+    var heroLibraryCards by remember { mutableStateOf<List<HomeCard>>(emptyList()) }
+    var heroAccountCards by remember { mutableStateOf<List<HomeCard>>(emptyList()) }
     LaunchedEffect(Unit) {
         runCatching {
-            val rows = jukebox.music.data.db.JukeboxDatabase
+            val db = jukebox.music.data.db.JukeboxDatabase
                 .getDatabase(context.applicationContext)
-                .playHistoryDao().observeAll().first()
-            recentHeroCards = rows
+            fun heroCard(videoId: String, title: String, artist: String, thumb: String?) = HomeCard(
+                title = title,
+                subtitle = artist,
+                thumbnailUrl = thumb?.takeIf { it.isNotBlank() }
+                    ?: "https://i.ytimg.com/vi/$videoId/mqdefault.jpg",
+                videoId = videoId,
+                pageType = "MUSIC_PAGE_TYPE_SONG"
+            )
+            val history = db.playHistoryDao().observeAll().first()
+            heroRecentCards = history
                 .filter { it.videoId.isNotBlank() && !it.videoId.startsWith("local:") }
                 .groupBy { it.videoId }
                 .values
-                .sortedByDescending { it.size }
-                .take(100)
+                .sortedByDescending { group -> group.maxOf { it.playedAt } }
+                .take(40)
                 .map { group ->
                     val e = group.maxByOrNull { it.playedAt } ?: group.first()
-                    HomeCard(
-                        title = e.title,
-                        subtitle = e.artist,
-                        thumbnailUrl = e.thumbnailUrl?.takeIf { it.isNotBlank() }
-                            ?: "https://i.ytimg.com/vi/${e.videoId}/mqdefault.jpg",
-                        videoId = e.videoId,
-                        pageType = "MUSIC_PAGE_TYPE_SONG"
-                    )
+                    heroCard(e.videoId, e.title, e.artist, e.thumbnailUrl)
                 }
+            val librarySongs = mutableListOf<HomeCard>()
+            val localPlaylists = db.playlistDao().observePlaylists().first()
+                .filter { !it.playlist.isSystem }
+                .take(20)
+            for (p in localPlaylists) {
+                librarySongs += db.playlistDao().observeSongs(p.playlist.id).first()
+                    .filter { it.videoId.isNotBlank() && !it.videoId.startsWith("local:") }
+                    .map { heroCard(it.videoId, it.title, it.artist, it.thumbnailUrl) }
+                if (librarySongs.size >= 200) break
+            }
+            heroLibraryCards = librarySongs.distinctBy { it.videoId }.take(200)
+            val accountSongs = mutableListOf<HomeCard>()
+            val accountRows = jukebox.music.data.auth.AccountLibrary.playlists.value.orEmpty()
+            for (row in accountRows.take(10)) {
+                val page = jukebox.music.data.PlaylistDetailCache.get(row.browseId) ?: continue
+                accountSongs += page.tracks
+                    .filter { it.videoId.isNotBlank() && !it.isVideoSong }
+                    .map { heroCard(it.videoId, it.title, it.artist, it.thumbnailUrl) }
+                if (accountSongs.size >= 200) break
+            }
+            heroAccountCards = accountSongs.distinctBy { it.videoId }.take(200)
         }
     }
     // Settings → Playback → Home icons toggles for the top-bar shortcuts.
@@ -472,11 +497,13 @@ fun HomeScreen(
                             // (carouselShuffleSeed), so the pager keeps its
                             // position while the songs — and thumbnails — rotate.
                             QuickPicksHeroCarousel(
-                                // Pool = your hero section (QuickPicks-style recs)
-                                // plus your most-played history songs — Echo's
-                                // personal sources, so the selected 20 change
-                                // membership on refresh without explore leakage.
-                                cards = (heroSection.cards + recentHeroCards).filter { it.isPlayableSong },
+                                // Echo's sources: recents + library + account
+                                // (loaded above) interleaved with the feed's
+                                // recommendation sections inside the carousel.
+                                recent = heroRecentCards,
+                                library = heroLibraryCards,
+                                account = heroAccountCards,
+                                recommendations = currentFeed.sections.flatMap { it.cards }.filter { it.isPlayableSong },
                                 vm = vm,
                                 shuffleSeed = shuffleSeed,
                                 onMore = { card ->
@@ -1371,22 +1398,36 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun QuickPicksHeroCarousel(
-    cards: List<HomeCard>,
+    recent: List<HomeCard>,
+    library: List<HomeCard>,
+    account: List<HomeCard>,
+    recommendations: List<HomeCard>,
     vm: PlayerViewModel,
     shuffleSeed: Int = 0,
     onMore: (HomeCard) -> Unit
 ) {
     val glassOn = glassEnabled()
-    if (cards.isEmpty()) return
-    // Echo's selectHeroCarouselSongs shape: dedup by id, shuffle by the refresh
-    // seed (new random on every pull-to-refresh), then prefer unique artwork —
-    // a refresh can never land on a card whose thumbnail duplicates the page
-    // already showing (funk edits often share art, which read as "not
-    // refreshing"). Repeats only fill the list when unique art runs out.
-    // Remembered on the seed + input so recompositions don't reshuffle.
-    val distinct = remember(cards, shuffleSeed) {
-        val pool = cards.distinctBy { it.videoId.ifBlank { it.title } }
-            .shuffled(kotlin.random.Random(shuffleSeed))
+    if (recent.isEmpty() && library.isEmpty() && account.isEmpty() && recommendations.isEmpty()) return
+    // Echo's selectHeroCarouselSongs: library+account reshuffle by the
+    // refresh seed, sources interleave (recent first, recommendations last),
+    // artwork-unique selection fills 20. Remembered on inputs+seed so
+    // recompositions don't reshuffle under the pager.
+    val distinct = remember(recent, library, account, recommendations, shuffleSeed) {
+        fun interleave(sources: List<List<HomeCard>>): List<HomeCard> = buildList {
+            val maxSize = sources.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxSize) {
+                sources.forEach { src -> src.getOrNull(i)?.let { add(it) } }
+            }
+        }
+        val recentShuffled = recent.shuffled(kotlin.random.Random(shuffleSeed))
+        val libraryShuffled = library.shuffled(kotlin.random.Random(shuffleSeed))
+        val accountShuffled = account.shuffled(kotlin.random.Random(shuffleSeed))
+        val sources = listOf(
+            recentShuffled,
+            interleave(listOf(libraryShuffled, accountShuffled)),
+            recommendations
+        ).map { src -> src.distinctBy { it.videoId.ifBlank { it.title } } }
+        val pool = interleave(sources).distinctBy { it.videoId.ifBlank { it.title } }
         val seenArtwork = mutableSetOf<String>()
         val picked = mutableListOf<HomeCard>()
         val repeatedArtwork = mutableListOf<HomeCard>()
