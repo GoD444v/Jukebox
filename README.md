@@ -131,8 +131,13 @@ Release notes and the current roadmap live in
   progress notification and cancel action.
 - **WiFi-Only Downloads** — Reduce data consumption when on cellular networks.
 - **Seamless Playback** — Mini player + full-sheet now-playing screen.
+- **Search** — Infinite pagination on every tab, a Top result card, and
+  track-first result ranking (Echo-style track promotion).
 - **Apple Music Inspo Player** — A softened artwork wash behind Jukebox's
   chunky controls, with a wavy seek bar and a wavy play/pause stamp.
+- **Animated Canvas** — A real looping artist clip over the player artwork
+  (Apple Music / Tidal motion artwork, artist-validated and cached on
+  device; toggle in Settings → Player style).
 - **Player Appearance** — Background style, button colors, slider style, and
   a hide-volume-slider switch in Settings.
 - **Ringtone Maker** — Set any YouTube song as ringtone: trimmer with live
@@ -164,6 +169,14 @@ Release notes and the current roadmap live in
   first search hit wins each line.
 - **CSV Export + Share** — Echo-compatible CSV or plain-text share from the
   playlist overflow.
+- **Merged Playlists Grid** — Local and YouTube playlists in one Echo-style
+  two-column grid (horizontal-scroll layout); Liked Albums and
+  Subscriptions follow the same grid.
+- **My Top 50** — A virtual most-played screen computed live from your play
+  history (Echo-style period filters); never a saved playlist.
+- **Playlist Actions** — Overflow menu: Add to queue, Save all as MP3/m4a,
+  Export CSV, Sync to YouTube Music, and Modify with AI in place (via your
+  configured AI provider).
 
 - **Albums Browser** — Explore albums with detail pages.
 - **Local Media** — Scan and play on-device audio files. Press and hold any
@@ -181,6 +194,9 @@ Release notes and the current roadmap live in
 - **Because You Like Y** — Related tracks grown from picked artists.
 - **Home Visibility** — Master switch plus per-playlist toggles in Settings;
   the Downloaded mirror stays off Home by default.
+- **Hero Carousel** — Big-thumbnail carousel built Echo-style from recently
+  played + your library + your YouTube account playlists + recommendations
+  (artwork-deduped, reshuffled on pull-to-refresh).
 
 </details>
 
@@ -199,6 +215,9 @@ Release notes and the current roadmap live in
 <summary><b>Lyrics</b></summary>
 
 - **Synced Lyrics** — Real-time synchronized lyrics from multiple providers.
+- **Edit Lyrics** — From the player ⋮ menu: your own per-song lyrics saved
+  on this device (optional `[mm:ss.xx]` timestamps); Reset returns to the
+  provider lyrics.
 - **Word-by-Word Timings** — Precise per-word synchronization where available.
 - **Ten Animation Styles** — None, Fade, Glow, Slide, Karaoke, Apple Music,
   Apple Music V2 (letter by letter), Vivi Music (fluid), Lyrics V2 (fluid),

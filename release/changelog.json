@@ -16,7 +16,16 @@
         "Nothing theme and its player style, plus the Apple Music-inspired player: artwork wash, wavy seek bar, wavy play/pause stamp, player background/button/slider styles, hide-volume-slider switch",
         "Fullscreen lyrics: Modern naming, syllable joining, gradient and romanization (Korean Revised Romanization), position/blur/auto-scroll, highlight window, Re-sync fixes",
         "Ten word-by-word lyric styles (None, Fade, Glow, Slide, Karaoke, Apple Music, Apple Music V2, Vivi Music, Lyrics V2, MetroLyrics) with style/font/highlight customization and an on-device English translation option",
-        "New lyrics providers and a provider registry with priorities and on/off toggles; lyric lag and provider fixes throughout"
+        "New lyrics providers and a provider registry with priorities and on/off toggles; lyric lag and provider fixes throughout",
+        "Animated canvas in the player: a real looping artist clip over the artwork (Apple Music motion artwork / Tidal video covers, artist-validated and cached on device; toggle in Settings → Player style)",
+        "Edit lyrics from the player ⋮ menu: your own per-song lyrics saved on this device (optional [mm:ss.xx] timestamps), Reset returns to provider lyrics"
+      ]
+    },
+    {
+      "title": "Home hero & search",
+      "items": [
+        "Echo-style hero carousel on Home: big-thumbnail carousel built from recently played + your library + your YouTube account playlists + recommendations, artwork-deduped, and reshuffled on pull-to-refresh (resets to the new first card)",
+        "Search now paginates infinitely on every tab, shows a Top result card in All, and ranks tracks ahead of videos (Echo-style track promotion)"
       ]
     },
     {
@@ -32,7 +41,8 @@
         "Glass surfaces on lyrics/player cards with a reduce-dynamic-blur option, and Material You dynamic color from the wallpaper in place of the picked palette.",
         "Sleep timer in the player: stop after the current track or after a chosen time, with a live countdown and an End shortcut.",
         "QR code invite for listen-together rooms (generate-only; encodes the room join link).",
-        "Stats page achievement badges earned from the play history (play milestones, listening hours, day streaks, night/early-bird and explorer/loyal-fan badges)."
+        "Stats page achievement badges earned from the play history (play milestones, listening hours, day streaks, night/early-bird and explorer/loyal-fan badges).",
+        "Liquid Glass now covers the play/pause button too — with Liquid Glass on, every player control is glass, not just the title row"
       ]
     },
     {
@@ -64,7 +74,10 @@
       "items": [
         "Faster downloads and export from every song menu; real MP3 export with title/artist tags and cover art, plus .m4a export",
         "Playlist management polish: rename, delete, sort, remove/add songs, save a local copy, bulk download",
-        "Faster first load of the offline library at app start and sharper local artwork"
+        "Faster first load of the offline library at app start and sharper local artwork",
+        "Playlists tab is now one merged Echo-style grid: local and YouTube playlists together in two columns (horizontal-scroll layout), with Liked Albums and Subscriptions in the same grid",
+        "My Top 50 is a virtual screen computed live from your play history (Echo-style, with All time / 24h / Week / Month / Year filters) — never a saved playlist; the playlist older builds auto-created on first tap is removed once on upgrade",
+        "Playlist overflow now matches Echo: Add to queue, Save all as MP3 or m4a, Export CSV, Sync to YouTube Music, and Modify with AI (in place, via your configured AI provider)"
       ]
     },
     {
