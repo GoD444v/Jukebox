@@ -59,6 +59,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -127,6 +128,34 @@ fun HomeScreen(
     val shuffleSeed by homeVm.heroShuffleSeed.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    // Hero pool extras (Echo's recently-played source): your most-played
+    // songs from history. Personal by definition — the previous
+    // all-sections pool pulled in unrelated explore content.
+    var recentHeroCards by remember { mutableStateOf<List<HomeCard>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        runCatching {
+            val rows = jukebox.music.data.db.JukeboxDatabase
+                .getDatabase(context.applicationContext)
+                .playHistoryDao().observeAll().first()
+            recentHeroCards = rows
+                .filter { it.videoId.isNotBlank() && !it.videoId.startsWith("local:") }
+                .groupBy { it.videoId }
+                .values
+                .sortedByDescending { it.size }
+                .take(100)
+                .map { group ->
+                    val e = group.maxByOrNull { it.playedAt } ?: group.first()
+                    HomeCard(
+                        title = e.title,
+                        subtitle = e.artist,
+                        thumbnailUrl = e.thumbnailUrl?.takeIf { it.isNotBlank() }
+                            ?: "https://i.ytimg.com/vi/${e.videoId}/mqdefault.jpg",
+                        videoId = e.videoId,
+                        pageType = "MUSIC_PAGE_TYPE_SONG"
+                    )
+                }
+        }
+    }
     // Settings → Playback → Home icons toggles for the top-bar shortcuts.
     val showPodcastsIcon by AppSettings.showPodcastsHomeIcon.state.collectAsState()
     val showChartsIcon by AppSettings.showChartsHomeIcon.state.collectAsState()
@@ -443,11 +472,11 @@ fun HomeScreen(
                             // (carouselShuffleSeed), so the pager keeps its
                             // position while the songs — and thumbnails — rotate.
                             QuickPicksHeroCarousel(
-                                // Pool = every section's playable songs (Echo builds
-                                // its hero from recent/library/recommendations, so
-                                // the selected 20 actually change membership on
-                                // refresh instead of reshuffling the same set).
-                                cards = currentFeed.sections.flatMap { it.cards }.filter { it.isPlayableSong },
+                                // Pool = your hero section (QuickPicks-style recs)
+                                // plus your most-played history songs — Echo's
+                                // personal sources, so the selected 20 change
+                                // membership on refresh without explore leakage.
+                                cards = (heroSection.cards + recentHeroCards).filter { it.isPlayableSong },
                                 vm = vm,
                                 shuffleSeed = shuffleSeed,
                                 onMore = { card ->

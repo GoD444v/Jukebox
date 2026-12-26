@@ -354,6 +354,19 @@ private fun FullSheetPlayerContent(
     // (This was hqdefault-only: the big Apple artwork stretched a 480px
     // landscape slice to a full portrait screen and read as flat blur.)
     val backdropArt = artUrls(vm.currentVideoId, vm.currentSong()?.thumbnailUrl).firstOrNull()
+    // Animated canvas (Echo, player only): fetched once per song here at the
+    // common parent so both layouts (Apple-Inspired backdrop, classic ArtBox)
+    // can overlay it; null keeps the static artwork.
+    val canvasEnabled by AppSettings.canvasEnabled.state.collectAsState()
+    var canvasArtwork by remember(vm.currentVideoId) { mutableStateOf<CanvasArtwork?>(null) }
+    LaunchedEffect(vm.currentVideoId, canvasEnabled) {
+        val song = vm.currentSong()
+        canvasArtwork = if (canvasEnabled && song != null && !song.videoId.startsWith("local:")) {
+            CanvasStore.fetch(context, song.videoId, song.title, song.artist)
+        } else {
+            null
+        }
+    }
     val (transportFill, transportInk) = if (nothingStyle) {
         nothingTokens.textPrimary to nothingTokens.canvas
     } else {
@@ -408,6 +421,21 @@ private fun FullSheetPlayerContent(
                 artUrl = backdropArt,
                 modifier = Modifier.fillMaxSize()
             )
+        }
+        // Animated canvas (Echo): looping clip over the Apple-Inspired
+        // backdrop art when one was fetched for this song. The classic
+        // layout overlays its ArtBox instead, so this stays Apple-only.
+        if (appleInspired) {
+            canvasArtwork?.let { canvas ->
+                CanvasArtworkPlayer(
+                    primaryUrl = canvas.animated,
+                    fallbackUrl = canvas.videoUrl,
+                    isPlaying = vm.isPlaying,
+                    clipStartMs = canvas.clipStartMs,
+                    clipEndMs = canvas.clipEndMs,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
         // Echo page: thumbnail-colour gradient behind the whole player while
         // lyrics are on. Crossfade it OVER the player backdrop instead of
@@ -607,18 +635,6 @@ private fun FullSheetPlayerContent(
                     }
                 }
             )
-        }
-        // Echo-style animated canvas (player only): a real looping clip over
-        // the album art when the live providers have one for this song.
-        val canvasEnabled by AppSettings.canvasEnabled.state.collectAsState()
-        var canvasArtwork by remember(vm.currentVideoId) { mutableStateOf<CanvasArtwork?>(null) }
-        LaunchedEffect(vm.currentVideoId, canvasEnabled) {
-            val song = vm.currentSong()
-            canvasArtwork = if (canvasEnabled && song != null && !song.videoId.startsWith("local:")) {
-                CanvasStore.fetch(context, song.videoId, song.title, song.artist)
-            } else {
-                null
-            }
         }
         Box(
             modifier = Modifier

@@ -631,6 +631,7 @@ object CanvasStore {
         artist: String
     ): CanvasArtwork? = withContext(Dispatchers.IO) {
         if (videoId.isBlank() || title.isBlank() || artist.isBlank()) return@withContext null
+        Log.d(CANVAS_TAG, "canvas fetch start for $videoId ($title / $artist)")
         memoryCache[videoId]?.let { return@withContext it }
         runCatching {
             val file = File(context.filesDir, "canvas_$videoId.json")
