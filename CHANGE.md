@@ -4,6 +4,113 @@ Release notes for Jukebox. The in-app "What's New" screen reads
 [`release/changelog.json`](release/changelog.json) — this file is the
 human-readable mirror of the latest release.
 
+## Unreleased — Phase 1 (planned, not yet shipped)
+
+> These items are **not** in the current 2.5.0 build. They are tracked here
+> until implemented and verified on device; do not treat this section as
+> release notes. Notes adapted from the Nebula-era Phase 1 plan
+> (`nebula.music.*` paths below renamed to this codebase's
+> `jukebox.music.*`).
+
+### What's new (planned)
+
+- **Data Saver (cellular quality downshift)**
+  - `NetworkQualityMonitor`: `ConnectivityManager.NetworkCallback` reports
+    metered (cellular) vs unmetered (Wi-Fi/Ethernet) + internet reachability.
+  - `AudioQualitySelector`: four tiers (HIGH 256k, STANDARD 160k, SAVER 128k,
+    LOW 70k) with per-network itag preferences.
+  - Quality auto-switches when network changes; persisted per-network
+    preference in DataStore (`PlaybackPrefs`).
+  - Stream URL cache keyed by quality tier so player & downloader stay in step.
+  - Status in this codebase: a beta Data Saver toggle exists
+    (`StreamQuality.setDataSaver`, Settings → "Data Saver Mode (Beta)");
+    the `NetworkQualityMonitor`/`AudioQualitySelector` design above is not
+    yet implemented.
+
+- **Sleep Timer (time + track-count)**
+  - `SleepTimerManager`: runs in `PlaybackService`, survives process death
+    via DataStore-persisted end-time.
+  - Time-based: `AlarmManager.setExactAndAllowWhileIdle` →
+    `SleepTimerReceiver` BroadcastReceiver pauses playback.
+  - Track-based: counts tracks via `onTrackStarted()`; pauses when count
+    reaches zero.
+  - Mutually exclusive modes; settings UI in Playback settings.
+  - Status in this codebase: a simpler sleep timer already ships in 2.5.0
+    (`PlayerViewModel.startSleepTimer`/`cancelSleepTimer`, player dialog);
+    the `SleepTimerManager` design above is not yet implemented.
+
+- **Audio Focus + Mute/Headset Handling**
+  - `AudioFocusManager`: requests `AUDIOFOCUS_GAIN`; handles all focus
+    changes (gain, loss, transient, duck, exclusive).
+  - Auto-pause on permanent/transient loss; auto-resume on gain; duck to 20%
+    on transient-can-duck.
+  - `HeadsetObserver`: `ACTION_AUDIO_BECOMING_NOISY` + `ACTION_HEADSET_PLUG`
+    + Bluetooth SCO disconnect → pause playback.
+  - Status in this codebase: not yet implemented.
+
+- **YouTube Shorts Filter**
+  - `SearchRepository.filterShortsEnabled` toggle (default ON, persisted in
+    DataStore).
+  - Filters Shorts in `search()`, `searchContinuation()`, and
+    `getRelatedSongs()` by checking `musicVideoType` for "SHORTS".
+  - Status in this codebase: not yet implemented.
+
+- **Searchable Settings (§14.1) [Done]**
+  - Settings screen now has a search bar that filters all settings items in
+    real-time.
+  - Works across hub and all sub-screens (Playback, Home, Downloads, Storage,
+    Backup, etc.).
+  - Covers 30+ settings including: Data saver, Sleep timer, Audio focus,
+    Headset handling, Shorts filter, Autoplay, Crossfade, Pause history,
+    Music genres, Blocked songs, Playlists on Home, Horizontal scroll
+    layout, Equalizer, Clear cache, WiFi-only downloads, Export/Import
+    backup, and all About items.
+  - Status in this codebase: the Settings search field is present
+    (`SettingsScreen.kt`); full coverage to re-verify per item.
+
+### Files to add (planned)
+
+- `app/src/main/java/jukebox/music/player/AudioFocusManager.kt`
+- `app/src/main/java/jukebox/music/player/HeadsetObserver.kt`
+- `app/src/main/java/jukebox/music/player/SleepTimerReceiver.kt`
+
+### Files to modify (planned)
+
+- `app/src/main/java/jukebox/music/player/PlaybackService.kt` — Phase 1 feature integration
+- `app/src/main/java/jukebox/music/player/SleepTimerManager.kt` — to be created
+- `app/src/main/java/jukebox/music/data/NetworkQualityMonitor.kt` — to be created
+- `app/src/main/java/jukebox/music/data/PlaybackPrefs.kt` — DataStore keys for Phase 1
+- `app/src/main/java/jukebox/music/data/SearchRepository.kt` — Shorts filter + quality-tiered stream cache
+- `app/src/main/java/jukebox/music/ui/screens/SettingsScreen.kt` — searchable settings (§14.1)
+
+### How to test in Android Studio
+
+1. Build & run the app on a device/emulator (API 24+).
+2. **Data Saver**: Settings → Playback → enable "Data Saver"; switch between
+   Wi-Fi and mobile data (or simulate via
+   `adb shell cmd connectivity set-metered-network <network> true/false`);
+   verify quality tier changes in logcat.
+3. **Sleep Timer**: Settings → Playback → Sleep Timer → set 5 minutes or
+   3 tracks; start playback; verify auto-pause.
+4. **Audio Focus**: Play music → trigger a phone call or notification →
+   verify duck/pause/resume behaviour.
+5. **Headset**: Play music → unplug wired headphones or disconnect Bluetooth
+   → verify auto-pause.
+6. **Shorts Filter**: Settings → Playback → toggle "Filter YouTube Shorts";
+   search for a known Shorts artist → verify Shorts are hidden.
+7. **Searchable Settings**: Open Settings → type in the search bar (e.g.
+   "cache", "autoplay", "shorts", "backup", "data saver") → verify filtered
+   results appear in real-time; tap a result to navigate to that section.
+
+### What we will do next
+
+- Phase 1 verification: test build on device/emulator, confirm all 6
+  features work (Data Saver, Sleep Timer, Audio Focus, Headset Handling,
+  Shorts Filter, Searchable Settings).
+- Move Phase 1 items to `[Done]` above after confirmation.
+- Begin Phase 2: Audio Quality & Gapless (itags UI, crossfade engine,
+  gapless via MediaSource concatenation).
+
 ## 2.5.0
 
 Our biggest update yet — the first release under the new name, with the

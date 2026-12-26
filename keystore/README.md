@@ -78,3 +78,33 @@ apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk
 Release builds use the separate key from `keystore.properties` at the repo
 root. That file, `*.jks`, and `*.keystore` are gitignored. The only exception is
 `keystore/debug.keystore`, which is deliberately public.
+
+## Release signing key (private — never commit it)
+
+> [!WARNING]
+> The private release keystore and its passwords must **never** be committed
+> to this repository or embedded in the app. Anyone with them can sign
+> malicious updates as you. Keep offline, encrypted backups instead.
+
+A release key was generated on the maintainer PC on 2026-12-26 because no
+private release key was present on that machine. Only its **public**
+fingerprint is recorded here:
+
+- Keystore file (local only, gitignored): `jukebox-release.jks` at repo root
+- Credentials file (local only, gitignored): `keystore.properties` at repo root
+- Key alias: `jukebox-release`
+- Certificate owner: `CN=GoD444v, O=Jukebox, C=IN`
+- Key algorithm: RSA 4096-bit, SHA384withRSA, validity 10,000 days
+- Certificate SHA-256:
+  `5D:30:5C:AD:D4:D6:22:D0:06:36:B4:2F:39:85:4F:26:D6:21:CE:1D:90:EF:28:E3:7C:C0:80:05:42:9`
+- Certificate SHA-256 (unformatted, as printed by `apksigner`):
+  `5d305cadd4d622d00636b42f39854f26d621ce1d90ef28e37cc217cc08005429`
+- Certificate SHA-1:
+  `18:30:FF:82:F4:B7:32:DA:6D:4B:E8:4C:FD:F8:F3:1F:0A:C6`
+
+This is a **new signer identity**: APKs signed with it do not update in place
+over installs signed with any earlier release/debug key. Back up
+`jukebox-release.jks` together with `keystore.properties` (which holds the
+passwords) in at least two secure, offline locations. Losing them repeats
+the v2.0.0 lost-key problem: no future build could ever update over installs
+signed with this key.
