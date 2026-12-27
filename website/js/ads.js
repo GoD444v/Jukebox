@@ -11,7 +11,7 @@
   const adConfig = siteConfig.ads || {};
   const provider = adConfig.provider || "house";
   const consentKey = adConfig.consentKey || "jukebox-ads-consent";
-  const slotNames = ["top", "inline", "modal", "mid1", "mid2", "mid3", "mid4", "prefaq", "footer"];
+  const slotNames = ["top", "inline", "modal", "mid1", "mid2", "mid3", "mid4", "prefaq", "footer", "mid0", "top2", "mid8", "postfaq", "sticky"];
   const slotElements = new Map();
   const renderTokens = new Map();
   let adsensePromise = null;

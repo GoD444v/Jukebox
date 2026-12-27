@@ -104,6 +104,26 @@ window.JUKEBOX_CONFIG = {
       footer: {
         mode: "iframe", height: 286,
         html: "<script>atOptions={'key':'b5afc153f04a9e2a596512d41f8274f9','format':'iframe','height':250,'width':300,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/b5afc153f04a9e2a596512d41f8274f9\"></script>"
+      },
+      mid0: {
+        mode: "iframe", height: 118,
+        html: "<script>atOptions={'key':'1e43d70f703d5d0548940648099f6459','format':'iframe','height':90,'width':728,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/1e43d70f703d5d0548940648099f6459\"></script>"
+      },
+      top2: {
+        mode: "iframe", height: 118,
+        html: "<script>atOptions={'key':'1e43d70f703d5d0548940648099f6459','format':'iframe','height':90,'width':728,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/1e43d70f703d5d0548940648099f6459\"></script>"
+      },
+      mid8: {
+        mode: "iframe", height: 286,
+        html: "<script>atOptions={'key':'b5afc153f04a9e2a596512d41f8274f9','format':'iframe','height':250,'width':300,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/b5afc153f04a9e2a596512d41f8274f9\"></script>"
+      },
+      postfaq: {
+        mode: "iframe", height: 118,
+        html: "<script>atOptions={'key':'1e43d70f703d5d0548940648099f6459','format':'iframe','height':90,'width':728,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/1e43d70f703d5d0548940648099f6459\"></script>"
+      },
+      sticky: {
+        mode: "iframe", height: 50,
+        html: "<script>atOptions={'key':'f1fc7ee42267ce6a458a21e22cbd40ce','format':'iframe','height':50,'width':320,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/f1fc7ee42267ce6a458a21e22cbd40ce\"></script>"
       }
     }
   }

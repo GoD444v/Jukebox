@@ -3174,3 +3174,5 @@ html:not(.js) .marquee__group[aria-hidden="true"] {
 .hero--center h1{font-size:clamp(2.4rem,6vw,4.2rem);line-height:1.05;margin:0}
 .hero-actions--center{justify-content:center}
 .hero-meta--center{justify-content:center}
+
+.ad-slot--sticky{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:999;max-width:96vw}
