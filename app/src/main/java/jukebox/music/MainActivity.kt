@@ -356,6 +356,9 @@ class MainActivity : ComponentActivity() {
             // which is a YouTube browseId for AlbumDetailScreen — the two id spaces are
             // unrelated, so sharing one variable would invite a Long/String mixup.
             var playlistId by remember { mutableStateOf<Long?>(null) }
+            // Where Back from a local playlist detail returns to: the tab it was
+            // opened from (Home/Search/Playlists), not always Playlists.
+            var playlistReturnTab by remember { mutableStateOf("playlists") }
 
             // Incoming links (Echo's handleDeepLinkIntent): tapped YouTube
             // links and share-to-Jukebox text route into playback/detail.
@@ -598,9 +601,8 @@ class MainActivity : ComponentActivity() {
                     // switch animation, which is what used to flash Home for half a
                     // second on the way back to Playlists.
                     detailId != null -> { detailId = null; detailTitle = "" }
-                    // A playlist detail screen is reached from the Playlists tab, so back
-                    // returns there rather than to Home.
-                    screen == "playlist" -> { playlistId = null; screen = "playlists" }
+                    // Back returns to whichever tab opened this playlist detail.
+                    screen == "playlist" -> { playlistId = null; screen = playlistReturnTab }
                     // Downloads is entered from Playlists, so back goes there.
                     screen == "downloads" -> screen = "playlists"
                     screen == "cached" -> screen = "playlists"
@@ -687,6 +689,7 @@ class MainActivity : ComponentActivity() {
                                                     // playlist opened from Home behaves
                                                     // identically to one opened from the list.
                                                     onOpenPlaylist = { id ->
+                                                        playlistReturnTab = "home"
                                                         playlistId = id
                                                         screen = "playlist"
                                                     },
@@ -710,6 +713,7 @@ class MainActivity : ComponentActivity() {
                                             onListenTogether = { screen = "listen_together" },
                                             onOpenCharts = { screen = "charts" },
                                             onOpenLocalPlaylist = { id ->
+                                                playlistReturnTab = "search"
                                                 playlistId = id
                                                 screen = "playlist"
                                             }
@@ -736,6 +740,7 @@ class MainActivity : ComponentActivity() {
                                                 detailTitle = title
                                             },
                                             onOpenPlaylist = { id ->
+                                                playlistReturnTab = "playlists"
                                                 playlistId = id
                                                 screen = "playlist"
                                             },
@@ -751,7 +756,7 @@ class MainActivity : ComponentActivity() {
                                         "playlist" -> DownloadedPlaylistScreen(
                                             vm = playlistsVm,
                                             playerVm = vm,
-                                            onBack = { playlistId = null; screen = "playlists" },
+                                            onBack = { playlistId = null; screen = playlistReturnTab },
                                             playlistId = playlistId,
                                             onListenTogether = { screen = "listen_together" },
                                             onOpenDownloads = { screen = "downloads" }

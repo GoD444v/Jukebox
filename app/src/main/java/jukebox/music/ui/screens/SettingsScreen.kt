@@ -244,13 +244,19 @@ fun SettingsScreen(
         stack = stack.dropLast(1)
     }
 
+    // Hoisted OUTSIDE AnimatedContent on purpose: the hub page's saveable holder
+    // inside AnimatedContent is keyed by the null target state and never
+    // restored, so Back from a sub-screen always landed at the top. Living at
+    // this level, the hub position survives every push/pop below.
+    val hubScrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+
     // The page is taller than the viewport (CLEAR CACHE sat below the fold, so the tap
     // never landed and its window never opened), hence the verticalScroll — but it now
     // lives INSIDE AnimatedContent, one per page. When the hub and every sub-screen
     // shared a single ScrollState, opening a section started already scrolled to
     // wherever the hub was (its top cut off), and Back returned to that same offset.
-    // rememberSaveable keyed by section gives each page its own position: sub-screens
-    // open at the top, and the hub is restored exactly where it was left.
+    // Each page keeps its own position: sub-screens rememberSaveable by section
+    // (open at the top first time), the hub uses the hoisted hubScrollState above.
     // Order matters: .background() stays OUTSIDE the scroll so it still paints the full
     // screen when the content is shorter than the viewport, and .padding() stays inside
     // it so the 16dp gutter scrolls away with the content. fillMaxSize() before
@@ -287,10 +293,8 @@ fun SettingsScreen(
             },
             label = "settings-nav"
         ) { section ->
-          val scrollState = rememberSaveable(
-              section ?: "settings_hub",
-              saver = ScrollState.Saver
-          ) { ScrollState(0) }
+          val scrollState = if (section == null) hubScrollState
+              else rememberSaveable(section, saver = ScrollState.Saver) { ScrollState(0) }
           Column(
               modifier = Modifier
                   .fillMaxSize()
@@ -1911,7 +1915,7 @@ private fun PlayerStyleHubSection(pal: VoxPalette, onOpen: (String) -> Unit) {
                 PlayerAppearancePrefs.setButtonStyle(context, PlayerButtonStyle.DEFAULT)
                 PlayerAppearancePrefs.setSliderStyle(context, PlayerSliderStyle.WAVY)
                 PlayerAppearancePrefs.setMiniPlayerStyle(context, MiniPlayerStyle.LIQUID_GLASS)
-                PlayerAppearancePrefs.setHideVolumeSlider(context, false)
+                PlayerAppearancePrefs.setHideVolumeSlider(context, true)
                 PlayerAppearancePrefs.setAppleMusicInspired(context, true)
                 PlayerAppearancePrefs.setSwipeToChangeSong(context, true)
                 PlayerAppearancePrefs.setNothingStyle(context, false)
@@ -1970,6 +1974,8 @@ private fun PlayerLayoutSection(pal: VoxPalette) {
                 PlayerAppearancePrefs.setBackgroundStyle(context, PlayerBackgroundStyle.APPLE_MUSIC)
                 // Apple layout has no room for a volume slider by default.
                 PlayerAppearancePrefs.setHideVolumeSlider(context, true)
+                // Apple Inspired pairs with the Modern (horizontal) equalizer.
+                PlayerAppearancePrefs.setEqStyle(context, EqStyle.MODERN)
             } else {
                 // Classic layout has no artwork-wash backdrop: turning
                 // Apple Inspired off resets the player background to Default.
