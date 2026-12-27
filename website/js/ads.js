@@ -305,6 +305,7 @@
         renderSlot(name);
       }
     });
+    renderSocialBar();
   }
 
   function refresh(name) {
