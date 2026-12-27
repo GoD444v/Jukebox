@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import jukebox.music.JukeboxApplication
 import jukebox.music.data.db.JukeboxDatabase
@@ -69,6 +72,7 @@ fun CachedSongsScreen(
     val glassOn = glassEnabled()
     val context = LocalContext.current
     val db = remember(context) { JukeboxDatabase.getDatabase(context.applicationContext) }
+    val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<PlayHistoryEntity>?>(null) }
 
     LaunchedEffect(db) {
@@ -137,6 +141,19 @@ fun CachedSongsScreen(
                                 playerVm.playFromHere(songs[index], songs.drop(index + 1))
                                 onPlayDone()
                             }
+                        },
+                        onClear = {
+                            // Evict just this song's spans from the streaming
+                            // cache (keyed by videoId); downloads live in their
+                            // own cache and are never touched from here.
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        JukeboxApplication.getCache().removeResource(entry.videoId)
+                                    }
+                                }
+                                entries = entries?.filterNot { it.videoId == entry.videoId }
+                            }
                         }
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -155,7 +172,12 @@ private fun PlayHistoryEntity.toCachedSearchResult(): SearchResult = SearchResul
 )
 
 @Composable
-private fun CachedSongRow(entry: PlayHistoryEntity, glassOn: Boolean, onPlay: () -> Unit) {
+private fun CachedSongRow(
+    entry: PlayHistoryEntity,
+    glassOn: Boolean,
+    onPlay: () -> Unit,
+    onClear: () -> Unit = {}
+) {
     val letterFallback: @Composable () -> Unit = {
         Text(
             entry.title.firstOrNull()?.uppercase() ?: "?",
@@ -232,6 +254,15 @@ private fun CachedSongRow(entry: PlayHistoryEntity, glassOn: Boolean, onPlay: ()
                     fontSize = 12.sp,
                     maxLines = 1,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            IconButton(onClick = onClear) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = "Clear cached audio for ${entry.title}",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

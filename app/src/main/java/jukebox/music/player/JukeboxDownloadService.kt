@@ -20,9 +20,9 @@ import jukebox.music.data.download.JukeboxDownloads
  * Foreground service that keeps downloads alive and shows their progress.
  *
  * Media3 builds the progress notification via [DownloadNotificationHelper]; this
- * subclass adds only what the base class lacks: a "remove all" action, and a
- * terminal notification when a download fails so a silent background stall is
- * visible to the user.
+ * subclass adds only what the base class lacks: a "remove all" action, and
+ * terminal notifications when a download completes or fails, so a download
+ * that finishes off-screen is visible instead of silently vanishing.
  *
  * The scheduler is [PlatformScheduler] (JobScheduler), not WorkManager — the
  * reference implementation makes the same choice, and Media3 already persists its
@@ -92,26 +92,46 @@ class JukeboxDownloadService : DownloadService(
         ).build()
     }
 
-    /** One-off failure notification, so a download that dies off-screen is visible. */
+    /**
+     * Terminal notifications: the foreground progress notification disappears
+     * when the last download finishes, so without these a completed (or
+     * failed) download that nobody watched would leave no trace.
+     */
     private val terminalListener = object : DownloadManager.Listener {
         override fun onDownloadChanged(
             downloadManager: DownloadManager,
             download: Download,
             finalException: Exception?
         ) {
-            if (download.state != Download.STATE_FAILED) return
             val label = JukeboxDownloads.titleOf(download)
-            val n = notificationHelper.buildDownloadFailedNotification(
-                this@JukeboxDownloadService,
-                NOTIFICATION_ICON,
-                /* contentIntent= */ null,
-                label
-            )
-            NotificationUtil.setNotification(
-                this@JukeboxDownloadService,
-                FAILURE_ID_BASE + (download.request.id.hashCode() and 0xFF),
-                n
-            )
+            when (download.state) {
+                Download.STATE_COMPLETED -> {
+                    val n = notificationHelper.buildDownloadCompletedNotification(
+                        this@JukeboxDownloadService,
+                        NOTIFICATION_ICON,
+                        /* contentIntent= */ null,
+                        label
+                    )
+                    NotificationUtil.setNotification(
+                        this@JukeboxDownloadService,
+                        COMPLETED_ID_BASE + (download.request.id.hashCode() and 0xFF),
+                        n
+                    )
+                }
+                Download.STATE_FAILED -> {
+                    val n = notificationHelper.buildDownloadFailedNotification(
+                        this@JukeboxDownloadService,
+                        NOTIFICATION_ICON,
+                        /* contentIntent= */ null,
+                        label
+                    )
+                    NotificationUtil.setNotification(
+                        this@JukeboxDownloadService,
+                        FAILURE_ID_BASE + (download.request.id.hashCode() and 0xFF),
+                        n
+                    )
+                }
+            }
         }
     }
 
@@ -142,6 +162,7 @@ class JukeboxDownloadService : DownloadService(
         const val ACTION_REMOVE_ALL = "jukebox.music.action.REMOVE_ALL_DOWNLOADS"
         private const val FOREGROUND_UPDATE_INTERVAL_MS = 1000L
         private const val FAILURE_ID_BASE = 2000
+        private const val COMPLETED_ID_BASE = 3000
         private const val NOTIFICATION_ICON = android.R.drawable.stat_sys_download
     }
 }

@@ -50,3 +50,9 @@
 # (doubleArrayTrie.bin next to its classes); renaming the package breaks the
 # lookup and crashes Japanese romanization in release builds. Echo keeps it too.
 -keep class com.atilika.kuromoji.** { *; }
+# PoToken WebView bridge: JS calls these methods by name from po_token.html;
+# renamed methods silently break token minting in release builds (Echo keeps
+# its JavascriptInterface members the same way).
+-keepclassmembers class jukebox.music.data.potoken.** {
+    @android.webkit.JavascriptInterface <methods>;
+}
