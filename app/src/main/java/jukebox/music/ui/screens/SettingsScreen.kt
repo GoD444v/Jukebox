@@ -616,7 +616,7 @@ private fun SettingsHub(
     Spacer(modifier = Modifier.height(12.dp))
     Spacer(modifier = Modifier.height(12.dp))
     AboutRow(
-        icon = Icons.Filled.Share,
+        icon = Icons.Filled.BugReport,
         title = "Export crash report",
         subtitle = "Share the last crash log if Jukebox ever dies",
         onClick = {
