@@ -614,6 +614,20 @@ private fun SettingsHub(
         onClick = { launchUrl(context, "https://github.com/GoD444v/Jukebox/issues") }
     )
     Spacer(modifier = Modifier.height(12.dp))
+    Spacer(modifier = Modifier.height(12.dp))
+    AboutRow(
+        icon = Icons.Filled.Share,
+        title = "Export crash report",
+        subtitle = "Share the last crash log if Jukebox ever dies",
+        onClick = {
+            if (!jukebox.music.CrashHandler.shareLastCrash(context)) {
+                android.widget.Toast.makeText(
+                    context, "No crash recorded yet", android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    )
+    Spacer(modifier = Modifier.height(12.dp))
     AboutRow(
         icon = Icons.Filled.Info,
         title = "About the app",

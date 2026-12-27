@@ -160,6 +160,9 @@ class JukeboxApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        // Before everything: a crash during startup init must also funnel into
+        // the shareable crash screen instead of vanishing into logcat.
+        CrashHandler.install(this)
         appInstance = this
         // First: every other component below reads a setting (download ceiling,
         // playback automation, sync switch), and they read them synchronously.

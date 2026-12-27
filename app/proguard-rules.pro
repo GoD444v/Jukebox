@@ -22,7 +22,7 @@
 # --- Jukebox release keeps (2.5.0, minification on) ---
 # kotlinx.serialization: generated serializers are looked up reflectively,
 # innertubex models included.
--keepattributes Signature, InnerClasses, EnclosingMethod
+-keepattributes Signature, InnerClasses, EnclosingMethod, SourceFile, LineNumberTable
 -if class * {
     @kotlinx.serialization.Serializable class *;
 }
