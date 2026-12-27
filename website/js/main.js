@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JUKEBOX SITE — interactions
+   JUKEBOX SITE â€” interactions
    Vanilla JS, no build step. Every feature degrades to a working link.
    ========================================================================== */
 
@@ -425,75 +425,6 @@
     targets.forEach(function (target) {
       observer.observe(target);
     });
-  }
-
-  /* ---------- Pinned flight scene ---------- */
-  function initFlightScene() {
-    const scene = $("[data-flight]");
-    if (!scene) return;
-
-    const steps = $$("[data-flight-step]", scene);
-    const screens = $$("[data-flight-screen]", scene);
-    if (!steps.length) return;
-    if (prefersReducedMotion()) return;
-
-    scene.classList.add("is-enhanced");
-
-    const alt = $("[data-flight-alt]", scene);
-    const route = $("[data-flight-route]", scene);
-    const routes = ["Drop", "Spin", "Pocket"];
-    let ticking = false;
-    let activeIndex = -1;
-    let lastAlt = -1;
-    let overScene = null;
-
-    function update() {
-      ticking = false;
-
-      const viewport = window.innerHeight;
-      const distance = Math.max(1, scene.offsetHeight - viewport);
-      const rect = scene.getBoundingClientRect();
-      const progress = Math.min(1, Math.max(0, -rect.top / distance));
-      scene.style.setProperty("--p", progress.toFixed(4));
-
-      const inScene = rect.top <= 0 && rect.bottom >= viewport;
-      if (inScene !== overScene) {
-        overScene = inScene;
-        document.body.classList.toggle("is-in-flight", inScene);
-      }
-
-      const index = Math.min(steps.length - 1, Math.floor(progress * steps.length));
-      if (index !== activeIndex) {
-        activeIndex = index;
-        steps.forEach(function (step, i) {
-          step.classList.toggle("is-active", i === index);
-        });
-        screens.forEach(function (screen, i) {
-          screen.classList.toggle("is-active", i === index);
-        });
-        if (route) route.textContent = routes[index] || routes[0];
-      }
-
-      scene.classList.toggle("is-done", progress > 0.9);
-
-      if (alt) {
-        const value = Math.round(progress * 78);
-        if (value !== lastAlt) {
-          lastAlt = value;
-          alt.textContent = String(value).padStart(2, "0");
-        }
-      }
-    }
-
-    function requestUpdate() {
-      if (ticking) return;
-      ticking = true;
-      window.requestAnimationFrame(update);
-    }
-
-    window.addEventListener("scroll", requestUpdate, { passive: true });
-    window.addEventListener("resize", requestUpdate);
-    update();
   }
 
   /* ---------- Scroll orbit + mobile progress ---------- */
@@ -1245,7 +1176,6 @@
     initMasks();
     initKickers();
     initDrawn();
-    initFlightScene();
     initScrollJourney();
     initMediaLoaders();
     initDownloadRing();
