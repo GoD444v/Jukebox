@@ -1270,7 +1270,7 @@ object EchoRomanizers {
           }
         katakanaToRomaji(currentReading, nextTokenReading)
       }
-      romanizedTokens.joinToString(" ")
+      return romanizedTokens.joinToString(" ")
     }
 
   fun katakanaToRomaji(katakana: String?, nextKatakana: String? = null): String {
