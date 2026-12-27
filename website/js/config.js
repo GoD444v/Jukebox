@@ -38,18 +38,14 @@ window.JUKEBOX_CONFIG = {
        "custom"   → paste any network's tag into custom.<slot>.html.
                     Use mode "iframe" for tags built on document.write
                     (Adsterra, Monetag, PropellerAds banners often are).
-     Slots: "top", "inline", "modal".
-     Network ads only load after the visitor accepts the consent banner.
+     Slots: "top", "inline", "modal". (Only these 3 ads run on the site.)
+     Network ads load immediately — no consent prompt.
      ------------------------------------------------------------------------ */
   ads: {
     // Adsterra-ready: paste each banner's invocation code into custom.<slot>.html
     // below and ads go live on the next deploy (house card shows until then).
     provider: "custom",
     consentKey: "jukebox-ads-consent",
-
-    // Adsterra Social Bar (sticky bar, page-level — not a slot). Loads only
-    // after the visitor accepts ads; empty = disabled.
-    socialBarSrc: "https://bicea.org/14/143b24b781c017d713a0b1b62a473e8d",
 
     house: {
       title: "The app is free. The ads keep it that way.",

@@ -945,9 +945,8 @@
       });
     }
 
-    if (window.JukeboxAds.needsConsent() && !window.JukeboxAds.getConsent()) {
-      banner.hidden = false;
-    }
+    // No consent prompt: network ads load immediately (3 banner slots only).
+    banner.hidden = true;
 
     $$("[data-consent]", banner).forEach(function (button) {
       button.addEventListener("click", function () {

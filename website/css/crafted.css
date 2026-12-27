@@ -3166,3 +3166,11 @@ html:not(.js) .marquee__group[aria-hidden="true"] {
     overflow-x: clip;
   }
 }
+
+/* Echo-style centered hero */
+.hero--center{min-height:auto;padding:88px 16px 48px}
+.hero-center{max-width:780px;margin:0 auto;display:flex;flex-direction:column;align-items:center;text-align:center;gap:16px}
+.hero-center__logo{width:96px;height:96px;border-radius:24px}
+.hero--center h1{font-size:clamp(2.4rem,6vw,4.2rem);line-height:1.05;margin:0}
+.hero-actions--center{justify-content:center}
+.hero-meta--center{justify-content:center}
