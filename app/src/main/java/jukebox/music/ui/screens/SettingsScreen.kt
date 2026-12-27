@@ -417,7 +417,10 @@ private fun SettingsHub(
     // Search sits directly under the banner and replaces EVERY group while it has a
     // query, which is the one thing a 3,400-line settings page needs: a way in that is
     // not "remember which of seven categories holds the switch".
-    var query by remember { mutableStateOf("") }
+    // Saveable: the hub leaves composition while a sub-screen is open, and the
+    // query must still be here (with its results) when Back returns — Echo
+    // keeps it the same way instead of making the user type it again.
+    var query by rememberSaveable { mutableStateOf("") }
     Spacer(modifier = Modifier.height(14.dp))
     Box(modifier = Modifier.fillMaxWidth()) {
         // 3D offset shadow, same idiom as every SettingsGroup card.
@@ -770,6 +773,8 @@ private val settingDestinations = listOf(
     SettingDestination("Theme & colours", "Palette, dark mode, AMOLED", "theme_colours", Icons.Filled.Palette, "theme palette colour color dark amoled custom background"),
     SettingDestination("Player style", "Background, slider, buttons, mini player", "player_style", Icons.Filled.PlayArrow, "player background slider buttons mini apple liquid glass layout"),
     SettingDestination("Equalizer", "Studio EQ, presets, preamp and spatial FX", "playback_home", Icons.Filled.PlayArrow, "equalizer eq bass treble preamp studio sound spatial surround reverb"),
+    SettingDestination("Modern equalizer", "Echo-style horizontal EQ sliders", "player_layout", Icons.Filled.Equalizer, "modern equalizer eq horizontal sliders"),
+    SettingDestination("Equalizer button", "Show the EQ button in the player", "player_layout", Icons.Filled.Equalizer, "equalizer button player show toolbar"),
     SettingDestination("Audio extensions", "Your own 320/lossless servers", "audio_downloads", Icons.Filled.PlayArrow, "extension server addon 320 lossless custom audio source"),
     SettingDestination("App icon", "Change the launcher icon", "theme_colours", Icons.Filled.Star, "icon launcher logo"),
     SettingDestination("Appearance", "Everything visual", "appearance", Icons.Filled.Palette, "appearance themes look"),

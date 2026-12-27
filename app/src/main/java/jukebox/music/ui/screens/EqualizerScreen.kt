@@ -177,8 +177,8 @@ private fun VoxBanner(text: String) {
         Box(
             modifier = Modifier
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.surfaceContainer))
+                .border(if (glassOn) GlassEdgeWidth else 1.dp, if (glassOn) GlassEdgeColor else MaterialTheme.colorScheme.outline, shape)
                 .padding(horizontal = 14.dp, vertical = 7.dp)
         ) {
             Text(
@@ -187,7 +187,7 @@ private fun VoxBanner(text: String) {
                 fontSize = 12.sp,
                 letterSpacing = 2.sp,
                 maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (glassOn) glassOnColor() else MaterialTheme.colorScheme.onSurface
             )
         }
         return
@@ -232,8 +232,8 @@ private fun EqIconBtn(icon: ImageVector, description: String, bg: Color, onClick
             modifier = Modifier
                 .size(44.dp)
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.surfaceContainer))
+                .border(if (glassOn) GlassEdgeWidth else 1.dp, if (glassOn) GlassEdgeColor else MaterialTheme.colorScheme.outline, shape)
         ) {
             Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurface)
         }
@@ -273,11 +273,14 @@ private fun EqChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .clip(shape)
-                .background(
-                    if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surfaceContainer
+                .then(
+                    if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = if (selected) glassIndicatorTint() else null)
+                    else Modifier.background(
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceContainer
+                    )
                 )
-                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .border(if (glassOn) GlassEdgeWidth else 1.dp, if (glassOn) GlassEdgeColor else MaterialTheme.colorScheme.outline, shape)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 9.dp)
         ) {
@@ -286,8 +289,11 @@ private fun EqChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 fontWeight = FontWeight.Black,
                 fontSize = 11.sp,
                 maxLines = 1,
-                color = if (selected) MaterialTheme.colorScheme.onPrimary
-                else MaterialTheme.colorScheme.onSurface
+                color = when {
+                    glassOn && selected -> glassOnColor()
+                    selected -> MaterialTheme.colorScheme.onPrimary
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
             )
         }
         return
@@ -476,14 +482,15 @@ private fun EqCard() {
  */
 @Composable
 private fun ModernEqCard() {
+    val glassOn = glassEnabled()
     val bands = JukeboxEqualizer.bands
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.surfaceContainer))
+            .border(if (glassOn) GlassEdgeWidth else 1.dp, if (glassOn) GlassEdgeColor else MaterialTheme.colorScheme.outline, shape)
             .padding(16.dp)
     ) {
         Row(
@@ -736,8 +743,8 @@ private fun SpatialCard() {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .then(if (glassOn) Modifier.lightweightGlassSurface(shape, surfaceTint = glassIndicatorTint()) else Modifier.background(MaterialTheme.colorScheme.surfaceContainer))
+                .border(if (glassOn) GlassEdgeWidth else 1.dp, if (glassOn) GlassEdgeColor else MaterialTheme.colorScheme.outline, shape)
                 .padding(16.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

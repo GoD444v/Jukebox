@@ -1191,6 +1191,11 @@ private fun FullSheetPlayerContent(
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, v.toInt(), 0)
                 },
                 valueRange = 0f..volMax.toFloat(),
+                colors = if (glassOn) SliderDefaults.colors(
+                    thumbColor = androidx.compose.ui.graphics.Color.White,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = glassIndicatorTint()
+                ) else SliderDefaults.colors(),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -2480,6 +2485,11 @@ private fun AppleInspiredPlayerBody(
                                 value = vol.toFloat().coerceIn(0f, volMax.toFloat()),
                                 onValueChange = { v -> onVolChange(v.toInt()) },
                                 valueRange = 0f..volMax.toFloat(),
+                                colors = if (glassOn) SliderDefaults.colors(
+                                    thumbColor = androidx.compose.ui.graphics.Color.White,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                                    inactiveTrackColor = glassIndicatorTint()
+                                ) else SliderDefaults.colors(),
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(

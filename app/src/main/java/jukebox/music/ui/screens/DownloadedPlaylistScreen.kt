@@ -520,13 +520,16 @@ private fun DownloadedPlaylistContent(
             )
 
             Spacer(modifier = Modifier.weight(1f))
-            // Download queue, moved here from the Playlists banner where it read
-            // as a playlist entry. Same button, same badge, new home.
-            DownloadsIconButton(
-                activeCount = activeDownloads,
-                onClick = onOpenDownloads
-            )
-            Spacer(modifier = Modifier.width(10.dp))
+            // Download queue shortcut: only on the built-in Downloaded playlist
+            // (canEditSongs is false exactly there) — imported/user playlists
+            // have no downloads of their own to queue-manage from here.
+            if (!canEditSongs) {
+                DownloadsIconButton(
+                    activeCount = activeDownloads,
+                    onClick = onOpenDownloads
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+            }
             // 3-dots overflow menu, in the top right corner of the header, opposite
             // the Back button. It belongs to the screen rather than to the title, so
             // it sits above everything instead of interrupting the name and the cover.
