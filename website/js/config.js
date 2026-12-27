@@ -47,6 +47,10 @@ window.JUKEBOX_CONFIG = {
     provider: "custom",
     consentKey: "jukebox-ads-consent",
 
+    // Adsterra Social Bar (sticky bar, page-level — not a slot). Loads only
+    // after the visitor accepts ads; empty = disabled.
+    socialBarSrc: "https://bicea.org/14/143b24b781c017d713a0b1b62a473e8d",
+
     house: {
       title: "The app is free. The ads keep it that way.",
       text: "This space is ready for a sponsor. Until then, a star on GitHub helps keep the lights on.",

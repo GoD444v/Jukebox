@@ -54,8 +54,27 @@
 
   function usesNetwork() {
     if (provider === "adsense") return adsenseConfigured();
-    if (provider === "custom") return slotNames.some(customConfigured);
+    if (provider === "custom") return slotNames.some(customConfigured) || !!adConfig.socialBarSrc;
     return false;
+  }
+
+  // Page-level units (e.g. Adsterra Social Bar) run in the page context, not in
+  // a slot iframe, and only once the visitor has accepted ads.
+  function renderSocialBar() {
+    const src = adConfig.socialBarSrc;
+    const consented = getConsent() === "granted";
+    const existing = document.querySelector("script[data-jukebox-socialbar]");
+    if (!src || !consented) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing) return;
+    const script = document.createElement("script");
+    script.async = true;
+    script.dataset.cfasync = "false";
+    script.dataset.jukeboxSocialbar = "true";
+    script.src = src;
+    document.body.appendChild(script);
   }
 
   function activeProvider(name) {
@@ -279,6 +298,7 @@
 
   function renderAll() {
     slotNames.forEach(renderSlot);
+    renderSocialBar();
   }
 
   function init() {
