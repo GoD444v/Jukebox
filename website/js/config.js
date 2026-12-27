@@ -42,7 +42,9 @@ window.JUKEBOX_CONFIG = {
      Network ads only load after the visitor accepts the consent banner.
      ------------------------------------------------------------------------ */
   ads: {
-    provider: "house",
+    // Adsterra-ready: paste each banner's invocation code into custom.<slot>.html
+    // below and ads go live on the next deploy (house card shows until then).
+    provider: "custom",
     consentKey: "jukebox-ads-consent",
 
     house: {
