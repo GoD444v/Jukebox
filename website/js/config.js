@@ -38,7 +38,7 @@ window.JUKEBOX_CONFIG = {
        "custom"   → paste any network's tag into custom.<slot>.html.
                     Use mode "iframe" for tags built on document.write
                     (Adsterra, Monetag, PropellerAds banners often are).
-     Slots: "top", "inline", "modal". (Only these 3 ads run on the site.)
+     Slots: top, inline, modal, mid1..mid4, prefaq, footer (+ socialBarSrc).
      Network ads load immediately — no consent prompt.
      ------------------------------------------------------------------------ */
   ads: {
@@ -46,6 +46,9 @@ window.JUKEBOX_CONFIG = {
     // below and ads go live on the next deploy (house card shows until then).
     provider: "custom",
     consentKey: "jukebox-ads-consent",
+
+    // Adsterra Social Bar (sticky bar, page-level). Empty = disabled.
+    socialBarSrc: "https://bicea.org/14/143b24b781c017d713a0b1b62a473e8d",
 
     house: {
       title: "The app is free. The ads keep it that way.",
@@ -76,6 +79,30 @@ window.JUKEBOX_CONFIG = {
       },
       modal: {
         mode: "iframe", height: 270,
+        html: "<script>atOptions={'key':'b5afc153f04a9e2a596512d41f8274f9','format':'iframe','height':250,'width':300,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/b5afc153f04a9e2a596512d41f8274f9\"></script>"
+      },
+      mid1: {
+        mode: "iframe", height: 286,
+        html: "<script>atOptions={'key':'b5afc153f04a9e2a596512d41f8274f9','format':'iframe','height':250,'width':300,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/b5afc153f04a9e2a596512d41f8274f9\"></script>"
+      },
+      mid2: {
+        mode: "iframe", height: 118,
+        html: "<script>atOptions={'key':'1e43d70f703d5d0548940648099f6459','format':'iframe','height':90,'width':728,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/1e43d70f703d5d0548940648099f6459\"></script>"
+      },
+      mid3: {
+        mode: "iframe", height: 286,
+        html: "<script>atOptions={'key':'b5afc153f04a9e2a596512d41f8274f9','format':'iframe','height':250,'width':300,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/b5afc153f04a9e2a596512d41f8274f9\"></script>"
+      },
+      mid4: {
+        mode: "iframe", height: 118,
+        html: "<script>atOptions={'key':'1e43d70f703d5d0548940648099f6459','format':'iframe','height':90,'width':728,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/1e43d70f703d5d0548940648099f6459\"></script>"
+      },
+      prefaq: {
+        mode: "iframe", height: 118,
+        html: "<script>atOptions={'key':'1e43d70f703d5d0548940648099f6459','format':'iframe','height':90,'width':728,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/1e43d70f703d5d0548940648099f6459\"></script>"
+      },
+      footer: {
+        mode: "iframe", height: 286,
         html: "<script>atOptions={'key':'b5afc153f04a9e2a596512d41f8274f9','format':'iframe','height':250,'width':300,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/b5afc153f04a9e2a596512d41f8274f9\"></script>"
       }
     }

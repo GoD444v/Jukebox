@@ -11,7 +11,7 @@
   const adConfig = siteConfig.ads || {};
   const provider = adConfig.provider || "house";
   const consentKey = adConfig.consentKey || "jukebox-ads-consent";
-  const slotNames = ["top", "inline", "modal"];
+  const slotNames = ["top", "inline", "modal", "mid1", "mid2", "mid3", "mid4", "prefaq", "footer"];
   const slotElements = new Map();
   const renderTokens = new Map();
   let adsensePromise = null;
@@ -54,8 +54,21 @@
 
   function usesNetwork() {
     if (provider === "adsense") return adsenseConfigured();
-    if (provider === "custom") return slotNames.some(customConfigured);
+    if (provider === "custom") return slotNames.some(customConfigured) || !!adConfig.socialBarSrc;
     return false;
+  }
+
+  // Page-level units (Adsterra Social Bar) run in the page context, not in a
+  // slot iframe. No consent gate: loads on page init like the banners.
+  function renderSocialBar() {
+    const src = adConfig.socialBarSrc;
+    if (!src || document.querySelector("script[data-jukebox-socialbar]")) return;
+    const script = document.createElement("script");
+    script.async = true;
+    script.dataset.cfasync = "false";
+    script.dataset.jukeboxSocialbar = "true";
+    script.src = src;
+    document.body.appendChild(script);
   }
 
   function activeProvider(name) {
@@ -279,6 +292,7 @@
 
   function renderAll() {
     slotNames.forEach(renderSlot);
+    renderSocialBar();
   }
 
   function init() {
