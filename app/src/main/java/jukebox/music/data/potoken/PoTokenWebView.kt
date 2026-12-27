@@ -24,6 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import jukebox.music.BuildConfig
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -340,7 +341,9 @@ private constructor(
 
   companion object {
     private const val TAG = "PoTokenWebView"
-    private const val GOOGLE_API_KEY = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw"
+    // From gitignored local.properties via BuildConfig (google.api.key) —
+    // never hardcode the literal here (GitHub secret scanning + rotation).
+    private val GOOGLE_API_KEY: String = BuildConfig.GOOGLE_API_KEY
     private const val REQUEST_KEY = "O43z0dpjhgX20SCx4KAo"
     private const val USER_AGENT =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
@@ -350,6 +353,11 @@ private constructor(
     private val httpClient = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).build()
 
     suspend fun getNewPoTokenGenerator(context: Context): PoTokenWebView {
+      if (GOOGLE_API_KEY.isBlank()) {
+        throw PoTokenException(
+          "GOOGLE_API_KEY empty: set google.api.key in gitignored local.properties; PoToken disabled",
+        )
+      }
       return withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
           val potWv = PoTokenWebView(context, cont)

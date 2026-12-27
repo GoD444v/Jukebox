@@ -34,6 +34,19 @@ val releaseSigning = Properties().apply {
 val hasReleaseSigning = releaseSigning.getProperty("storeFile") != null &&
         releaseSigning.getProperty("keyAlias") != null
 
+// YouTube client API key for the PoToken BotGuard header (PoTokenWebView).
+// Kept OUT of committed source (GitHub secret scanning flags the literal):
+// put google.api.key=<value> in the gitignored local.properties at the repo
+// root. Missing/empty disables PoToken only — playback falls back to the
+// no-PoToken clients (SearchRepository catches the failure). Debug and
+// release builds alike use whatever value is present at build time.
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val googleApiKey = localProps.getProperty("google.api.key", "")
+    .replace("\\", "\\\\").replace("\"", "\\\"")
+
 android {
     namespace = "jukebox.music"
     compileSdk = 37
@@ -57,6 +70,7 @@ android {
         targetSdk = 36
         versionCode = 4
         versionName = "2.5.0"
+        buildConfigField("String", "GOOGLE_API_KEY", "\"$googleApiKey\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -117,6 +131,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         // android.util.Log is unmocked by default and the repository's diag()
