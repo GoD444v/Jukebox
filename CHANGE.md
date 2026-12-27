@@ -54,8 +54,17 @@ Our biggest update yet — the first release under the new name, with the Nothin
 ### Fixed in this build (re-release of v2.5.0)
 
 - **Songs stuck on Loading… — fixed.** The stream extractor was upgraded (innertubex v0.7.0 → v0.11.9): YouTube rotated its player cipher and the old bundled solver could no longer mint stream URLs, so every song waited forever. Streams now resolve in under a second.
+- **Crash playing Japanese songs — fixed.** The Japanese romanizer dictionary was being renamed away by release minification, crashing the app when lyrics loaded. It is kept now, with a safe fallback.
 - **Animated canvas is now off by default** (Settings → Player style to enable).
 - **Audio providers:** JioSaavn (320 kbps) and Monochrome (FLAC) now each have their own switch in Settings → Audio source, next to the Audio source picker and Audio extensions (your own addon servers). Monochrome now uses its current apiv2 host.
+- **Download-finished notification:** completed downloads now post a notification (failures already did).
+- **Cached songs:** clear any single song's cached audio from its row (Library → Cached songs) without wiping the whole cache.
+- **Settings search:** the query survives going into a setting and back (Echo-style), and Equalizer button / Modern equalizer results now land in the right place.
+- **Navigation:** Back from a playlist opened on Home returns to Home (likewise Search), and the Settings hub restores its scroll position after a sub-screen.
+- **Reset player style** now resets Hide volume slider to on (the Apple Inspired default) instead of off; selecting Apple Inspired also sets the Modern equalizer.
+- **Liquid Glass** now covers the volume sliders and the Modern equalizer surfaces, not just the player chrome.
+- **Download-queue icon** on playlist headers now shows only on the Downloaded playlist, not on imported/user playlists.
+- **Crash reports:** if the app ever crashes, a report screen offers Share/Copy, and the last crash can be exported anytime from Settings → About → Export crash report.
 
 ### Everything in this build
 
