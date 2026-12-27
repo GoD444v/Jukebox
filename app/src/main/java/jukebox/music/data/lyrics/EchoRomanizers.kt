@@ -1246,6 +1246,13 @@ object EchoRomanizers {
 
   suspend fun romanizeJapanese(text: String): String =
     withContext(Dispatchers.Default) {
+      // A dictionary load failure must degrade to the original text, never
+      // crash the lyrics coroutine (and with it the app) mid-playback.
+      runCatching { romanizeJapaneseTokens(text) }
+        .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else text }
+    }
+
+  private fun romanizeJapaneseTokens(text: String): String {
       val tokens = kuromojiTokenizer.tokenize(text)
       val romanizedTokens = tokens.mapIndexed { index, token ->
         val currentReading =

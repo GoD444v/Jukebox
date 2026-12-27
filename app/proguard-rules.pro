@@ -46,3 +46,7 @@
 # Room-generated implementations (kept by the library rules too; belt and braces).
 -keep class * extends androidx.room.RoomDatabase { *; }
 -keep class **_Impl { *; }
+# kuromoji loads its dictionary by relative classpath resource
+# (doubleArrayTrie.bin next to its classes); renaming the package breaks the
+# lookup and crashes Japanese romanization in release builds. Echo keeps it too.
+-keep class com.atilika.kuromoji.** { *; }
