@@ -78,6 +78,9 @@
     <symbol id="i-file" viewBox="0 0 24 24">
       <path d="M6 2h8l4 4v16H6Z"/><path d="M14 2v5h5"/>
     </symbol>
+    <symbol id="i-close" viewBox="0 0 24 24">
+      <path d="m6 6 12 12M18 6 6 18"/>
+    </symbol>
   </svg>
 
   <header class="site-header">
@@ -91,7 +94,7 @@
           <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>
           Back to site
         </a>
-        <a class="btn btn--pink btn--sm" href="https://github.com/GoD444v/Jukebox/releases/latest">
+        <a class="btn btn--pink btn--sm" href="https://github.com/GoD444v/Jukebox/releases/latest" data-download>
           <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
           Download
         </a>
@@ -126,6 +129,13 @@
     <div class="trust-wrap">
       <div class="container">
 
+        <div class="ad-wrap">
+          <div class="ad-slot" data-ad-slot="sec1">
+            <span class="ad-label">Advertisement</span>
+            <div class="ad-body"></div>
+          </div>
+        </div>
+
         <article class="legal-card trust-panel" id="verify">
           <div class="release-head">
             <div>
@@ -133,7 +143,7 @@
               <h2>Jukebox v2.5.0</h2>
               <p>Published 27 December 2026. This is the build this page currently verifies. The APK is served by GitHub Releases, not by a third-party mirror, and is signed with the maintainer's private release key (fingerprint below). Older builds — v2.0.0 was debug-signed under the old Nebula name — are listed under “Signing status” for reference.</p>
             </div>
-            <a class="btn btn--pink" href="https://github.com/GoD444v/Jukebox/releases/download/v2.5.0/Jukebox-v2.5.0-release.apk">
+            <a class="btn btn--pink" href="https://github.com/GoD444v/Jukebox/releases/download/v2.5.0/Jukebox-v2.5.0-release.apk" data-download>
               <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
               Download the APK
             </a>
@@ -280,6 +290,13 @@
             </div>
           </div>
         </article>
+
+        <div class="ad-wrap">
+          <div class="ad-slot" data-ad-slot="sec2">
+            <span class="ad-label">Advertisement</span>
+            <div class="ad-body"></div>
+          </div>
+        </div>
 
         <article class="legal-card trust-panel" id="permissions">
           <h2>What the app can access</h2>
@@ -435,6 +452,13 @@
           <p>v2.5.0 uses the new private release key and the <code>jukebox.music</code> package, so it will not update over v2.0.0. To move to it, back up your library and playlists, uninstall the old app, then install the new APK. Building from source with your own key is also fine for personal use. Do not install a “fixed” build from an unofficial mirror.</p>
         </article>
 
+        <div class="ad-wrap">
+          <div class="ad-slot" data-ad-slot="sec3">
+            <span class="ad-label">Advertisement</span>
+            <div class="ad-body"></div>
+          </div>
+        </div>
+
         <article class="legal-card trust-panel" id="free">
           <h2>Why is it free?</h2>
           <p>Jukebox is free software under GPL-3.0, not a trial, a demo, or a funnel for a subscription. There is no paid tier and no plan to add one.</p>
@@ -497,6 +521,58 @@
   </footer>
 
   <div class="visually-hidden" role="status" aria-live="polite" data-copy-status></div>
+  <dialog class="dl-modal" id="download-dialog" aria-labelledby="dl-title" aria-describedby="dl-desc">
+    <div class="dl-head">
+      <strong>Jukebox · <span data-release-version>v2.5.0</span></strong>
+      <button class="dl-close" type="button" data-dl-close aria-label="Close download dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div class="dl-body">
+      <div class="dl-copy" role="status" aria-live="polite">
+        <h2 id="dl-title">Preparing your download</h2>
+        <p id="dl-desc">The timer keeps this site online. Your APK is served straight from GitHub.</p>
+      </div>
+
+      <div class="dl-timer" data-dl-timer>
+        <span class="dl-timer__label" aria-hidden="true">spinning up…</span>
+        <div class="dl-dial" data-dl-dial style="--p:0">
+          <span class="dl-dial__needle" aria-hidden="true"></span>
+          <div class="dl-dial__inner">
+            <span class="dl-count" data-dl-count aria-hidden="true">30</span>
+            <span class="dl-count-label">seconds</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="dl-ready" data-dl-ready hidden>
+        <span class="dl-ready__stamp" aria-hidden="true">Ready</span>
+        <a class="btn btn--pink btn--wide" href="https://github.com/GoD444v/Jukebox/releases/latest" data-dl-link>
+          <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+          Download Jukebox — <span data-release-size>61 MB</span>
+        </a>
+        <small>Your download should start automatically. If not, tap the button above.</small>
+      </div>
+
+      <div class="dl-meta">
+        <span>Android 7.0+</span>
+        <span><span data-release-size>61 MB</span> APK</span>
+        <span>GPL-3.0</span>
+        <span>No account needed</span>
+      </div>
+
+      <div class="ad-slot" data-ad-slot="modal">
+        <span class="ad-label">Advertisement</span>
+        <div class="ad-body"></div>
+      </div>
+
+      <p class="dl-direct">The APK is served by GitHub Releases. The countdown keeps the site online.</p>
+    </div>
+  </dialog>
+
+  <script src="js/config.js" defer></script>
+  <script src="js/ads.js" defer></script>
+  <script src="js/main.js" defer></script>
   <script src="js/trust.js" defer></script>
 </body>
 </html>

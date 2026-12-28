@@ -148,6 +148,18 @@ window.JUKEBOX_CONFIG = {
       x6: {
         mode: "iframe", height: 286,
         html: "<script>atOptions={'key':'b5afc153f04a9e2a596512d41f8274f9','format':'iframe','height':250,'width':300,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/b5afc153f04a9e2a596512d41f8274f9\"></script>"
+      },
+      sec1: {
+        mode: "iframe", height: 118,
+        html: "<script>atOptions={'key':'1e43d70f703d5d0548940648099f6459','format':'iframe','height':90,'width':728,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/1e43d70f703d5d0548940648099f6459\"></script>"
+      },
+      sec2: {
+        mode: "iframe", height: 286,
+        html: "<script>atOptions={'key':'b5afc153f04a9e2a596512d41f8274f9','format':'iframe','height':250,'width':300,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/b5afc153f04a9e2a596512d41f8274f9\"></script>"
+      },
+      sec3: {
+        mode: "iframe", height: 118,
+        html: "<script>atOptions={'key':'1e43d70f703d5d0548940648099f6459','format':'iframe','height':90,'width':728,'params':{}};</script><script data-cfasync=\"false\" src=\"https://bicea.org/22/1e43d70f703d5d0548940648099f6459\"></script>"
       }
     }
   }
